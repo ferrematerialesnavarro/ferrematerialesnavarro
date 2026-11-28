@@ -182,6 +182,22 @@ function buildTicket(){
 // V30.3: folio humano compartido. UUID se conserva para tickets, stock y reportes.
 const FOLIO_ACTIVE='navarro-v303-folios-activos',FOLIO_PENDING='navarro-v303-folio-pendiente:',FOLIO_ACK='navarro-v303-folio-ack:';
 const FOLIO_BOXES=['COMPUTADORA','PABLO','DIANA','GOLI'];
+// No reutilizar ni confirmar por cuenta propia una reserva anterior.
+function archiveAttempt(prefix,id,value){
+ const k=prefix+id,raw=JSON.stringify(value);
+ localStorage.setItem(k,raw);
+ if(localStorage.getItem(k)!==raw)throw Error('No se pudo conservar el intento anterior. Revisa el almacenamiento del dispositivo.');
+}
+const ORDER_KEY='navarro-pedido-invitado-pendiente',ORDER_ARCHIVE='navarro-pedido-anterior:';
+function archiveOrder(p){
+ if(!p?.record?.id)throw Error('Pedido anterior inválido. No se modificó su registro.');
+ archiveAttempt(ORDER_ARCHIVE,p.record.id,{...p,archivedAt:new Date().toISOString()});
+}
+function nextOrder(p,signature,record,job){
+ if(p?.signature===signature)return p;
+ if(p)archiveOrder(p);
+ return {signature,record:{...record,id:job.jobId,at:job.at}};
+}
 function folioContext(){
  if(!pair)return null;
  const i=window.NAVARRO_INVENTARIO_V22?.estado?.(),box=String(i?.caja||assignedBox()||'').toUpperCase();
@@ -212,7 +228,10 @@ async function allocateFolio(job,method,mode){
   const hash=await saleHash(job,method,mode),key=FOLIO_PENDING+ctx.box;
   let pending=read(key);
   if(pending.job&&pending.hash!==hash){
-   if(!pending.done&&!confirm('Hay una venta anterior con folio reservado. ¿Abandonar ese intento y reservar un folio nuevo? El folio anterior no se reutilizará.'))throw Error('Se conservó la venta pendiente.');
+   if(!pending.done){
+    if(mode==='domicilio')archiveAttempt('navarro-folio-anterior:'+ctx.box+':',pending.job,{...pending,archivedAt:new Date().toISOString()});
+    else if(!confirm('Hay una venta anterior con folio reservado. ¿Abandonar ese intento y reservar un folio nuevo? El folio anterior no se reutilizará.'))throw Error('Se conservó la venta pendiente.');
+   }
    pending={};
   }
   if(pending.done&&pending.hash===hash)throw Error('Esta venta ya se finalizó. Vacía el carrito antes de una nueva venta.');
@@ -427,13 +446,10 @@ async function confirmGuestOrder(method){
   if(!labels[method])throw Error('Selecciona una forma de pago.');
   const record={caja:assignedBox()||'SIN_ASIGNAR',vendedor:reportSeller(),estado:'cobrar',metodo:'credit',reference:labels[method],address:job.address,phone:job.phone,subtotal:job.subtotal,flete:job.flete,rows:job.rows.map(({id,name,qty,unit,total})=>({id,name,qty,unit,total}))};
   if(pair)record.pagoMostrador=method;
-  const key='navarro-pedido-invitado-pendiente',signature=JSON.stringify([record,job.address,job.phone]);
-  let pending=JSON.parse(localStorage.getItem(key)||'null');
-  if(pending&&pending.signature!==signature)throw Error('Hay un pedido anterior pendiente de confirmar. Revisa Tickets recientes o el panel y recupera los datos originales antes de enviar otro.');
-  if(!pending){
-   record.id=job.jobId;record.at=job.at;
-   pending={signature,record};localStorage.setItem(key,JSON.stringify(pending));
-  }
+  const key=ORDER_KEY,signature=JSON.stringify([record,job.address,job.phone]);
+  const previous=JSON.parse(localStorage.getItem(key)||'null');
+  let pending=nextOrder(previous,signature,record,job);
+  if(pending!==previous)localStorage.setItem(key,JSON.stringify(pending));
   job.jobId=pending.record.id;job.at=pending.record.at;
   job.state=pair&&method!=='credit'?'pagado':'cobrar';
   job.reference=job.state==='pagado'?'Pagado en mostrador. Entregar sin cobrar.':labels[method];
@@ -460,11 +476,23 @@ async function confirmGuestOrder(method){
   if(typeof share==='function')share(job,method,!pair);
   await confirmFolio(job);
   resetPrintedSale(job,version,false);
-  if(!Object.keys(read('navarro_cart_v1')).length)localStorage.removeItem(key);
+  if(!Object.keys(read('navarro_cart_v1')).length&&read(key).record?.id===job.jobId)localStorage.removeItem(key);
   return {folio:job.folio||job.jobId};
  }finally{busy=false}
 }
 window.NAVARRO_CONFIRMAR_PEDIDO=confirmGuestOrder;
+// Si el vendedor vacía el carrito deliberadamente, el intento no debe bloquear
+// ni confundirse con una compra nueva de productos idénticos.
+document.addEventListener('click',e=>{
+ if(busy||!e.target?.closest?.('#clear-cart'))return;
+ const old=read(ORDER_KEY);if(!old.record?.id)return;
+ setTimeout(()=>{
+  if(busy||Object.keys(read('navarro_cart_v1')).length||read(ORDER_KEY).record?.id!==old.record.id)return;
+  try{archiveOrder(old);localStorage.removeItem(ORDER_KEY);
+   const ctx=folioContext();if(ctx){const k=FOLIO_PENDING+ctx.box,p=read(k);if(p.job===old.record.id){archiveAttempt('navarro-folio-anterior:'+ctx.box+':',p.job,p);localStorage.removeItem(k)}}
+  }catch(e){status(e.message,true)}
+ },0);
+},true);
 async function sendReviews(){
  if(reviewing)return;
  reviewing=true;
@@ -541,6 +569,23 @@ function setupReports(button){
  collections.target='_blank';collections.rel='noopener';
  collections.textContent='Consultar pendientes y abonar';
  controls.appendChild(collections);
+ const previousOrders=document.createElement('details');previousOrders.style.cssText='margin:8px 0;font:12px system-ui';
+ const summary=document.createElement('summary');summary.textContent='Pedidos anteriores por revisar';previousOrders.appendChild(summary);
+ const previousList=document.createElement('div');previousOrders.appendChild(previousList);
+ function showPrevious(){
+  previousList.replaceChildren();
+  const keys=Object.keys(localStorage).filter(k=>k.startsWith(ORDER_ARCHIVE));
+  previousOrders.hidden=!keys.length;
+  if(!keys.length)return;
+  const note=document.createElement('p');note.textContent='Intentos conservados en este dispositivo. Comprueba el panel antes de volver a enviarlos; no se reenvían solos.';previousList.appendChild(note);
+  for(const k of keys.reverse()){
+   const p=read(k),r=p.record;if(!r)continue;
+   const line=document.createElement('p');line.textContent=(r.at||'')+' · '+(r.address||'Sin dirección')+' · '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((Number(r.subtotal)+Number(r.flete))/100)+' · ID: '+r.id;previousList.appendChild(line);
+  }
+ }
+ previousOrders.addEventListener('toggle',()=>{if(previousOrders.open)showPrevious()});
+ controls.appendChild(previousOrders);showPrevious();
+ setInterval(()=>{if(previousOrders.open)showPrevious();else previousOrders.hidden=!Object.keys(localStorage).some(k=>k.startsWith(ORDER_ARCHIVE))},3000);
  refLabel.appendChild(ref);
  controls.appendChild(refLabel);
  const syncRef=()=>{const method=$('nv-ce-v2-method');refLabel.hidden=method?method.value!=='credit':$('nv-ticket-status')?.value!=='cobrar';};
