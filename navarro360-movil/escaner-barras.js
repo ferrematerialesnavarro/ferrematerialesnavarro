@@ -12,6 +12,7 @@ var altLoading=null,altTimer=null,altEpoch=0,altState='sin iniciar';
 var altHits=0,altFrames=0,altCandidate='',altCandidateAt=0,altConfirmations=0,primaryHits=0,diagVisible=false;
 const MIN_BETWEEN_PRODUCTS_MS=750;
 let inventoryMode=false,closing=false;
+const inventoryTarget=()=>inventoryMode==='receipt'?window.NAVARRO_RECEPCION:window.NAVARRO_CONTEO_FISICO;
 var pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function createBarcodeReader(host,formats){
  // Safari iOS puede detectar mal las barras con BarcodeDetector nativo.
@@ -27,7 +28,7 @@ function setStatus(msg,error){
 }
 function productFor(value){
  var code=String(value||'').trim().replace(/[\s-]/g,'');
- if(inventoryMode)return window.NAVARRO_CONTEO_FISICO?.buscar?.(code)||null;
+ if(inventoryMode)return inventoryTarget()?.buscar?.(code)||null;
  if(!/^[0-9]{5,}$/.test(code)||!Array.isArray(window.NAVARRO_DB))return null;
  var candidates=[code];
  if(code.length===13&&code.charAt(0)==='0')candidates.push(code.slice(1));
@@ -78,7 +79,7 @@ function cartFingerprint(){
 }
 async function addFound(p,token){
  if(closed||token!==session)return {ok:false,reason:'Lectura cancelada'};
- if(inventoryMode){try{return window.NAVARRO_CONTEO_FISICO?.sumar?.(p.code)||{ok:false,reason:'Conteo no disponible'};}catch(e){return {ok:false,reason:e.message||'No se guardó el conteo'};}}
+ if(inventoryMode){try{return await inventoryTarget()?.sumar?.(p.code)||{ok:false,reason:'Conteo no disponible'};}catch(e){return {ok:false,reason:e.message||'No se guardó el conteo'};}}
  // El carrito real decide y persiste la cantidad. No fingir toques ni recargar.
  if(typeof window.NAVARRO_ESCANER_AGREGAR==='function'){
   try{
@@ -169,7 +170,7 @@ function updateProgress(){
 function confirmedAdd(p){
  sessionUnits++;sessionCodes.add(p.code);lastProduct=p;
  updateProgress();
- setStatus('✓ +1 '+p.name+' ('+p.code+'). '+(inventoryMode?'✓ Conteo guardado':'✓ Carrito actualizado')+' · 📷 LISTO PARA EL SIGUIENTE CÓDIGO.');
+ setStatus('✓ +1 '+p.name+' ('+p.code+'). '+(inventoryMode==='receipt'?'✓ Entrada en borrador':inventoryMode?'✓ Conteo guardado':'✓ Carrito actualizado')+' · 📷 LISTO PARA EL SIGUIENTE CÓDIGO.');
  if(navigator.vibrate)try{navigator.vibrate(60)}catch(_){}
  playSuccessSound();
 }
@@ -424,16 +425,16 @@ async function scanPhoto(file){
 }
 async function open(mode=false){
  if(opening||busy||closing||!closed)return;
- if(mode&&!window.NAVARRO_CONTEO_FISICO?.activo?.())return;
+ if(mode&&!(mode==='receipt'?window.NAVARRO_RECEPCION:window.NAVARRO_CONTEO_FISICO)?.activo?.())return;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){
   window.alert('Abre la tienda con HTTPS y permite el acceso a la cámara en Safari o Chrome.');
   return;
  }
  ensureOverlay();
- inventoryMode=mode===true;
+ inventoryMode=mode==='receipt'?'receipt':mode===true;
  overlay.style.zIndex=inventoryMode?'2147483646':'';
- overlay.querySelector('.nav-scan-head strong').textContent=inventoryMode?'📷 Inventario físico · Solo conteo':'📷 Escáner continuo · iPhone V8';
- overlay.querySelector('.nav-scan-help').textContent=inventoryMode?'Cada código distinto suma una unidad al borrador. Para repetir el mismo producto, pulsa +1. No se modifica el carrito ni las existencias.':'Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.';
+ overlay.querySelector('.nav-scan-head strong').textContent=inventoryMode==='receipt'?'📷 Recibir mercancía · Solo borrador':inventoryMode?'📷 Inventario físico · Solo conteo':'📷 Escáner continuo · iPhone V8';
+ overlay.querySelector('.nav-scan-help').textContent=inventoryMode==='receipt'?'Escanea para sumar unidades recibidas. Pulsa +1 para repetir el mismo código. No se actualiza el stock hasta confirmar.':inventoryMode?'Cada código distinto suma una unidad al borrador. Para repetir el mismo producto, pulsa +1. No se modifica el carrito ni las existencias.':'Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.';
  var token=++session;
  opening=true;closed=false;lastCode='';lastProduct=null;sessionUnits=0;sessionCodes=new Set();
  primaryHits=0;altHits=0;altFrames=0;altCandidate='';altConfirmations=0;altState='esperando';diagVisible=false;
@@ -468,7 +469,7 @@ async function open(mode=false){
   }
   if(closed||token!==session){await stop();return}
   setupCameraControls();showDiagnostic();void startAlternative(token);
-  setStatus(inventoryMode?'📷 Conteo activo. Escanea materiales; solo se guardan en el borrador.':'📷 Lector continuo V8 activo. Escanea un código; se agregará al carrito y la cámara seguirá lista para el siguiente.');
+  setStatus(inventoryMode==='receipt'?'📷 Recepción activa. Solo se guarda el borrador.':inventoryMode?'📷 Conteo activo. Escanea materiales; solo se guardan en el borrador.':'📷 Lector continuo V8 activo. Escanea un código; se agregará al carrito y la cámara seguirá lista para el siguiente.');
  }catch(err){
   if(closed||token!==session)return;
   var msg=String(err?.message||err||'');
@@ -479,7 +480,7 @@ async function open(mode=false){
 function attach(){
  var inputs=[...new Set([...document.querySelectorAll('#search,#search-mobile,input[type="search"]')])];
  for(var input of inputs){
-  if(input.dataset.navarroScanAttached)continue;
+  if(input.dataset.navarroScanAttached||input.dataset.noCartScanner==='1')continue;
   var host=input.parentElement;if(!host)continue;
   input.dataset.navarroScanAttached='1';
   host.style.position='relative';
@@ -501,5 +502,6 @@ function install(){
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 window.NAVARRO_ESCANER_CONTEO=()=>{unlockAudio();return open(true)};
+window.NAVARRO_ESCANER_RECEPCION=()=>{unlockAudio();return open('receipt')};
 window.NAVARRO_ESCANER_PROBAR_CODIGO=decoded;
 })();
