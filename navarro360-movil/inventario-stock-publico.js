@@ -233,6 +233,39 @@
   }finally{counting=false;}
  }
 
+ // Recepción: solo sobre una existencia privada versionada; jamás sumar al catálogo orientativo.
+ function receiptIntent(code,amount,current){
+  if(!codeRE.test(code)||['00000','7777000010'].includes(code)||!Number.isFinite(amount)||amount<=0||Math.abs(amount*1000-Math.round(amount*1000))>1e-5)throw Error('Cantidad de entrada inválida.');
+  if(!current?.known||!current.confirmed||current.source!=='windows'||typeof current.version!=='string'||!current.version||!Number.isFinite(current.stock)||current.stock<0)throw Error('Primero confirma la existencia física del producto en Windows; no se sumará a un stock orientativo.');
+  const target=Math.round((current.stock+amount)*1000)/1000;
+  if(target<=current.stock||target>100000000)throw Error('Existencia resultante inválida.');
+  return {code,amount,before:current.stock,after:target,previous:current.version,version:crypto.randomUUID(),box};
+ }
+ async function prepareReceipt(code,amount){
+  const current=await preparePhysical(code);return receiptIntent(code,amount,current);
+ }
+ async function inspectReceipt(intent){
+  const current=await preparePhysical(intent.code);
+  if(intent.box!==box)throw Error('La caja cambió.');
+  return {applied:current.known&&current.version===intent.version&&current.stock===intent.after,current};
+ }
+ async function applyReceipt(intent){
+  if(counting)throw Error('Hay otro ajuste en curso.');
+  counting=true;
+  try{
+   const current=await preparePhysical(intent.code);
+   if(intent.box!==box)throw Error('La caja cambió.');
+   if(current.known&&current.version===intent.version&&current.stock===intent.after)return {ok:true,stock:intent.after};
+   const checked=receiptIntent(intent.code,intent.amount,current);
+   if(checked.previous!==intent.previous||checked.before!==intent.before||checked.after!==intent.after||!uuidRE.test(intent.version))throw Error('La existencia cambió; no se aplicó la entrada. Revisa el registro antes de continuar.');
+   await post({action:'count',code:intent.code,qty:intent.after,previous:intent.previous,version:intent.version});
+   overrides.set(intent.code,[intent.code,intent.after,intent.version,new Date().toISOString()]);
+   windowsAt=new Date().toISOString();windowsFailed=false;windowsUrl=printer()?.url||'';
+   paint();notifyStock();
+   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code:intent.code,name:intent.name||intent.code,before:intent.before,after:intent.after,box}}));
+   return {ok:true,stock:intent.after};
+  }finally{counting=false}
+ }
  document.addEventListener('click',async event=>{
   const button=event.target.closest('[data-inventory-edit]');
   if(!button)return;
@@ -274,5 +307,5 @@
  refreshPublic();
  if(printer())refresh().catch(()=>{});
  setInterval(()=>{if(document.hidden)return;refreshPublic();if(printer())refresh().catch(()=>{});},30000);
- window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
+ window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
 })();
