@@ -472,6 +472,8 @@ async function confirmGuestOrder(method){
   job.state=pair&&method!=='credit'?'pagado':'cobrar';
   job.reference=job.state==='pagado'?'Pagado en mostrador. Entregar sin cobrar.':labels[method];
   if(!window.NAVARRO_HISTORIAL?.record(job,method))throw Error('Pedido recibido. Conservamos el carrito para guardar su ticket en este dispositivo.');
+  // Seguimiento complementario: no interrumpe el pedido confirmado.
+  try{if(pair)window.dispatchEvent(new CustomEvent('navarro:pedido-confirmado',{detail:{job,method,box:window.NAVARRO_INVENTARIO_V22?.estado?.()?.caja}}))}catch(_){}
   const share=window.NAVARRO_CAJA_EXPRES_V3?.guardarTicketPedido;
   if(typeof share==='function')share(job,method,!pair);
   await confirmFolio(job);
