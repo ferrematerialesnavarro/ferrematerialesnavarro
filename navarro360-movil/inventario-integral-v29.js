@@ -10,7 +10,14 @@ function inventoryCore(){
   for(const p of map.values())Object.assign(p,read(p.code));
   return [...map.values()];
  }
- function restock(rows,min,target){return rows.filter(p=>p.confirmed===true&&p.stock!==null&&p.stock<=min).map(p=>({...p,need:Math.max(0,Math.ceil((target-p.stock)*1000)/1000)})).sort((a,b)=>a.stock-b.stock||a.name.localeCompare(b.name));}
+ const physical=p=>!['00','00000','7777000010'].includes(String(p.code));
+ const known=p=>p.confirmed===true&&Number.isFinite(p.stock)&&p.stock>=0&&!p.negative;
+ function groups(rows,cfg){
+  const all=rows.filter(physical),available=all.filter(p=>known(p)&&p.stock>0),zero=all.filter(p=>known(p)&&p.stock===0),unknown=all.filter(p=>!known(p));
+  const low=cfg?available.filter(p=>p.stock<=cfg.min).sort((a,b)=>a.stock-b.stock||a.name.localeCompare(b.name)):[];
+  return {all,available,zero,unknown,low,restock:cfg?restock(all,cfg.min,cfg.target):[]};
+ }
+ function restock(rows,min,target){return rows.filter(p=>physical(p)&&known(p)&&p.stock<=min).map(p=>({...p,need:Math.max(0,Math.ceil((target-p.stock)*1000)/1000)})).sort((a,b)=>a.stock-b.stock||a.name.localeCompare(b.name));}
  function similar(rows,name,code){
   const q=norm(name);if(q.length<4&&String(code||'').length<5)return [];
   const words=new Set(q.split(' ').filter(Boolean));
@@ -23,7 +30,7 @@ function inventoryCore(){
   for(const [code,p] of a)if(!b.has(code))out.push({at,code,name:p.name,type:'Ya no aparece en publicación'});
   return out;
  }
- return {norm,validCode,combine,restock,similar,changes};
+ return {norm,validCode,combine,restock,groups,known,similar,changes};
 }
 
 (function(){
@@ -77,22 +84,32 @@ async function refresh(){
  try{await window.NAVARRO_INVENTARIO_V22?.recargarTodo?.()}catch{}
  finally{busy=false;rebuild();render();showSimilar();}
 }
-let area,status,stats,minField,targetField,search,filter,results,historyBox,more,actions;
+let area,status,stats,minField,targetField,search,filter,results,historyBox,more,actions,matchCount;
+const tiles=new Map();
+const filters=[['all','Todos','Catálogo de mercancía','#345d53'],['available','Disponibles','Existencia mayor a cero','#17643e'],['low','Stock bajo','Existencia positiva hasta el mínimo','#8a5207'],['zero','Agotados','Existencia confirmada en cero','#a62d2d'],['restock','Por resurtir','Agotados y stock bajo','#80530c'],['unknown','Por verificar','Sin existencia reciente válida','#53616d']];
 function settings(){const min=Number(minField?.value),target=Number(targetField?.value);return Number.isFinite(min)&&Number.isFinite(target)&&min>=0&&target>min&&target<=100000000&&minField?.value!==''&&targetField?.value!==''?{min,target}:null}
 function render(){
  if(!area)return;
  const ok=allowed();actions.hidden=!ok;status.textContent=ok?'Caja autorizada · '+(busy?'Consultando…':publicError||('Altas públicas: '+(publicFresh?'consulta correcta':'sin verificar')+' · '+(publicAt||'sin fecha'))):'Verifica la vinculación en Permisos para usar las herramientas.';
  if(!ok){stats.textContent='';results.replaceChildren();historyBox.replaceChildren();return;}
  rebuild();
- const cfg=settings();const low=cfg?core.restock(all,cfg.min,cfg.target):[];
- const unknown=all.filter(p=>!p.confirmed).length;
- stats.textContent=all.length.toLocaleString('es-MX')+' productos · '+all.filter(p=>p.confirmed&&p.stock===0).length+' agotados confirmados · '+low.length+' por resurtir · '+unknown+' por verificar. Misma fuente que la ficha: Windows de la caja vinculada, publicación pública y catálogo anterior, en ese orden. Solo existencias recientes y no negativas generan resurtido.';
- const q=core.norm(search.value);let list=filter.value==='low'?low:filter.value==='zero'?all.filter(p=>p.confirmed&&p.stock===0):filter.value==='unknown'?all.filter(p=>!p.confirmed):all;
+ const cfg=settings(),g=core.groups(all,cfg);
+ stats.textContent='Selecciona una tarjeta para filtrar. Las cifras corresponden a todo el catálogo; Disponibles incluye Stock bajo. Las existencias antiguas o negativas se clasifican en Por verificar.';
+ for(const [id,t] of tiles){
+  const disabled=!cfg&&['low','restock'].includes(id);t.btn.disabled=disabled;
+  t.count.textContent=disabled?'—':g[id].length.toLocaleString('es-MX');
+  t.btn.setAttribute('aria-pressed',String(filter.value===id));
+ }
+ const q=core.norm(search.value);let list=g[filter.value]||g.all;
  if(q)list=list.filter(p=>core.norm(p.name+' '+p.code).includes(q));
+ matchCount.textContent=(filters.find(x=>x[0]===filter.value)?.[1]||'Todos')+' · '+list.length.toLocaleString('es-MX')+' resultados';
  results.replaceChildren();if(!cfg)el('p','Introduce un mínimo válido y un objetivo mayor al mínimo.',results);
+ if(!list.length)el('p','No hay productos que coincidan con este filtro y búsqueda.',results);
  for(const p of list.slice(0,limit)){
   const r=el('div',undefined,results);r.style.cssText='padding:10px 0;border-bottom:1px solid #dce5ec';
   el('strong',p.name+' · '+p.code,r);
+  const known=core.known(p),label=!known?'POR VERIFICAR':p.stock===0?'AGOTADO':cfg&&p.stock<=cfg.min?'STOCK BAJO':'DISPONIBLE';
+  const pill=el('span',label,r);pill.style.cssText='display:table;margin-top:6px;border-radius:7px;padding:4px 8px;font:800 12px system-ui;color:'+(known?p.stock===0?'#a62d2d':cfg&&p.stock<=cfg.min?'#8a5207':'#17643e':'#53616d')+';background:'+(known?p.stock===0?'#fde8e8':cfg&&p.stock<=cfg.min?'#fff1d6':'#e5f5e9':'#eef1f3');
   el('p',(p.stock===null?'Existencia por confirmar':'Existencia: '+p.stock)+(' · '+(p.source==='windows'?'Windows':p.source==='publico'?'Público':p.source==='catalogo'?'Catálogo anterior':'Sin fuente')+(p.confirmed?'':' · verificar'))+(p.source==='windows'&&p.publicFresh&&p.publicStock!==null&&p.publicStock!==p.stock?' · publicado: '+p.publicStock+' (diferente)':'')+(p.need!==undefined?' · sugerido: '+p.need:''),r).style.margin='4px 0';
   button('Buscar para ajustar stock',r,()=>{if(!allowed())return;$('nv26-close')?.click();const input=$('search')||$('search-mobile');if(input){input.value=p.code;input.dispatchEvent(new Event('input',{bubbles:true}));$('products')?.scrollIntoView({block:'start'});}});
  }
@@ -106,10 +123,18 @@ function download(name,content,type){const url=URL.createObjectURL(new Blob([con
 function csvCell(v){let s=String(v??'');if(/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 if(sec){
  area=el('section',undefined,sec);area.id='nv29-inventory';area.style.cssText='margin-top:16px;padding:12px;border:1px solid #b7d9c8;border-radius:12px;background:#fff';
- el('h3','Inventario inteligente · V29.1',area);
+ el('h3','Inventario inteligente',area);
  status=el('p','',area);status.setAttribute('role','status');
  stats=el('p','',area);
  actions=el('div',undefined,area);actions.hidden=true;
+ const tilesHost=el('div',undefined,actions);tilesHost.className='nv29-filter-grid';tilesHost.setAttribute('role','group');tilesHost.setAttribute('aria-label','Filtros rápidos de existencias');
+ const css=el('style');css.textContent='#nv29-inventory .nv29-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 16px}#nv29-inventory .nv29-filter-tile{box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;min-height:100px;padding:10px;border:1px solid #d2ded6;border-radius:12px;background:white;color:var(--nv29-accent);font:800 13px system-ui;cursor:pointer;overflow-wrap:anywhere}#nv29-inventory .nv29-filter-tile strong{font:850 25px system-ui;color:inherit}#nv29-inventory .nv29-filter-tile small{font:11px/1.3 system-ui;color:#4d6057}#nv29-inventory .nv29-filter-tile[aria-pressed=true]{outline:2px solid var(--nv29-accent);outline-offset:-2px;background:#edf6ef}#nv29-inventory .nv29-filter-tile:disabled{opacity:.55;cursor:default}';
+ document.head.append(css);
+ for(const [id,label,desc,color] of filters){
+  const btn=el('button',undefined,tilesHost);btn.type='button';btn.className='nv29-filter-tile';btn.style.setProperty('--nv29-accent',color);btn.setAttribute('aria-pressed','false');
+  el('span',label,btn);const count=el('strong','—',btn);el('small',desc,btn);tiles.set(id,{btn,count});
+  btn.addEventListener('click',()=>{if(!allowed())return;filter.value=id;limit=60;render()});
+ }
  el('p','Alertas y lista de resurtido son sugerencias, no órdenes de compra. Ajustes de stock siguen en el módulo autorizado.',actions);
  const saved=read(SET,{min:5,target:10});
  const field=(label,value)=>{const l=el('label',label,actions);const f=el('input',undefined,l);f.type='number';f.min='0';f.step='0.001';f.max='100000000';f.value=value;f.className='nv27-input';return f};
@@ -118,8 +143,9 @@ if(sec){
  button('Actualizar existencias y catálogo',actions,refresh);
  button('Descargar lista de resurtido CSV',actions,()=>{if(!allowed())return;const cfg=settings();if(!cfg)return;rebuild();const lines=[['Código','Producto','Existencia','Cantidad sugerida','Fuente'],...core.restock(all,cfg.min,cfg.target).map(p=>[p.code,p.name,p.stock,p.need,p.source==='windows'?'Windows':'Pública reciente'])];download('navarro-resurtido.csv','\uFEFF'+lines.map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')});
  search=el('input',undefined,actions);search.type='search';search.placeholder='Buscar código o nombre';search.className='nv27-input';search.setAttribute('aria-label','Buscar inventario');
- filter=el('select',undefined,actions);filter.className='nv27-input';filter.setAttribute('aria-label','Filtrar inventario');for(const [v,label] of [['low','Por resurtir'],['zero','Agotados'],['unknown','Por verificar'],['all','Todos']]){const o=el('option',label,filter);o.value=v;}
- for(const f of [search,filter])f.addEventListener('input',()=>{limit=60;render()});
+ filter=el('select',undefined,actions);filter.className='nv27-input';filter.setAttribute('aria-label','Filtrar inventario');for(const [v,label] of filters){const o=el('option',label,filter);o.value=v;}filter.value='all';filter.hidden=true;filter.style.display='none';
+ search.addEventListener('input',()=>{limit=60;render()});
+ matchCount=el('p','',actions);matchCount.setAttribute('role','status');
  results=el('div',undefined,actions);more=button('Ver más',actions,()=>{limit+=60;render()});
  el('h3','Historial de cambios observados',actions);
  el('p','Registro local de esta caja (hasta 500 eventos). Incluye cambios publicados observados y operaciones aceptadas registradas en esta sesión; no es auditoría central ni recupera cambios anteriores.',actions);
@@ -149,6 +175,6 @@ if(form){
  for(const field of [form.elements.name,form.elements.code])field.addEventListener('input',change);
  $('nv23-open')?.addEventListener('click',()=>{change();if(!publicFresh)refresh()});
 }
-window.NAVARRO_INVENTARIO_V29=Object.freeze({version:29,refresh});
+window.NAVARRO_INVENTARIO_V29=Object.freeze({version:3049,refresh});
 render();
 })();
