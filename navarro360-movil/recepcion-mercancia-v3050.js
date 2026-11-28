@@ -97,6 +97,26 @@ el('h3','Recepción de mercancía',panel);el('p','Captura lo que llegó, no el t
 const status=el('p','',panel);status.setAttribute('role','status');
 const supplier=field('Proveedor (opcional)',panel),reference=field('Factura o remisión (opcional)',panel);supplier.maxLength=100;reference.maxLength=100;
 supplier.onchange=()=>metadata().catch(e=>say(e.message));reference.onchange=()=>metadata().catch(e=>say(e.message));
+const orderLabel=el('label','Orden de compra (opcional)',panel);orderLabel.className='nv27-field';
+const orderSelect=el('select',undefined,orderLabel);orderSelect.className='nv27-input';
+function orderOptions(b,d){
+ orderSelect.replaceChildren();const empty=el('option','Sin orden de compra',orderSelect);empty.value='';
+ let options=[];try{options=window.NAVARRO_ORDENES_COMPRA?.options?.(b)||[]}catch(e){say(e.message)}
+ for(const o of options){const op=el('option',o.label,orderSelect);op.value=o.id}
+ if(d.orderId&&!options.some(o=>o.id===d.orderId)){const op=el('option','Orden vinculada (no disponible)',orderSelect);op.value=d.orderId}
+ orderSelect.value=d.orderId||'';
+ orderSelect.disabled=busy||Object.values(d.rows).some(x=>x.status!=='draft');
+}
+orderSelect.onchange=async()=>{
+ if(!active())return;const b=openedBox,id=orderSelect.value;
+ try{await locked(b,()=>{
+  const d=load(b);if(Object.values(d.rows).some(x=>x.status!=='draft'))throw Error('No cambies la orden después de confirmar una entrada.');
+  const o=(window.NAVARRO_ORDENES_COMPRA?.options?.(b)||[]).find(x=>x.id===id);
+  if(id&&!o)throw Error('La orden no está disponible.');
+  if(!confirm(id?'¿Vincular esta recepción a '+o.label+'?':'¿Quitar la vinculación de esta recepción?'))return;
+  save(b,{...d,orderId:id||null,supplier:o?.supplier||d.supplier});
+ });render(true)}catch(e){say(e.message);render(true)}
+};
 const search=field('Nombre o código de barras',panel);search.type='text';search.inputMode='search';search.autocomplete='off';search.dataset.noCartScanner='1';
 const suggestions=el('div',undefined,panel);
 function lookup(){
@@ -120,7 +140,7 @@ btn('📷 Escanear mercancía',panel,()=>{if(!active())return;if(typeof window.N
 const summary=el('strong','',panel),list=el('div',undefined,panel);
 function render(fields=false){
  if(panel.hidden)return;const b=openedBox;if(!b||box()!==b){panel.hidden=true;openedBox=null;return}
- const d=load(b);if(fields){supplier.value=d.supplier||'';reference.value=d.reference||''}
+ const d=load(b);if(fields){supplier.value=d.supplier||'';reference.value=d.reference||''}orderOptions(b,d);
  const rows=Object.values(d.rows);summary.textContent=rows.length+' productos · '+rows.filter(x=>x.status==='done').length+' confirmados · '+rows.filter(x=>x.status==='pending').length+' por verificar';
  list.replaceChildren();
  for(const r of rows){
