@@ -470,8 +470,10 @@ function mount(){
  if(cart)new MutationObserver(()=>{
   syncConfirmCart();
  }).observe(cart,{childList:true,subtree:false});
- document.addEventListener('change',e=>{if(!root.hidden&&e.target?.id?.startsWith('nv-cobro-'))render()},true);
- document.addEventListener('input',e=>{if(!root.hidden&&e.target?.id?.startsWith('nv-cobro-'))render()},true);
+ // Primero cobranza guarda el cambio de domicilio/flete; luego caja recalcula.
+ document.addEventListener('change',e=>{if(!root.hidden&&e.target?.id?.startsWith('nv-cobro-'))render()});
+ // En los checkbox, input ocurre antes de change: no recalcular hasta que se guarde la cortesía.
+ document.addEventListener('input',e=>{if(!root.hidden&&e.target?.id?.startsWith('nv-cobro-')&&e.target.type!=='checkbox')render()});
  document.addEventListener('click',e=>{
   if(e.target?.closest?.('#clear-cart'))setTimeout(()=>{if(!Object.keys(read(CART)).length){resetOnNewSale();syncConfirmCart()}},60);
  },true);
