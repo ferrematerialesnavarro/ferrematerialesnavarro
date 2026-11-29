@@ -14,16 +14,26 @@
       .replace(/\b(?:TRES|3)\s+OCTAVOS\b/g,' 3/8 ')
       .replace(/\b(?:TRES|3)\s+CUARTOS\b/g,' 3/4 ')
       .replace(/\b(?:UNO|UN|UNA|1)\s+CUARTO\b/g,' 1/4 ')
-      .replace(/\b(?:UNO|UN|UNA)\s+Y\s+MEDIA\b/g,' 1 1/2 ')
+      .replace(/\b(?:UNO|UN|UNA|1)\s+Y\s+MEDIA\b/g,' 1 1/2 ')
+      .replace(/\b(?:DOS|2)\s+Y\s+MEDIA\b/g,' 2 1/2 ')
+      .replace(/\b(?:TRES|3)\s+Y\s+MEDIA\b/g,' 3 1/2 ')
+      .replace(/\b(?:MEDIO|MITAD)\s+(?:DE\s+)?PULGADA[S]?\b/g,' 1/2 ')
+      .replace(/\b(?:UNO|UN|UNA|1)\s+OCTAVO\b/g,' 1/8 ')
       .replace(/\bMEDIA\b/g,' 1/2 ')
       .replace(/\b(\d+)\s*\/\s*(\d+)\b/g,'$1/$2')
       .replace(/(\d)([A-Z])/g,'$1 $2').replace(/([A-Z])(\d)/g,'$1 $2')
-      .replace(/[^A-Z0-9/]+/g,' ').trim().replace(/\s+/g,' ');
+      .replace(/(\d)[.,](?=\d)/g,'$1.')
+      .replace(/[^A-Z0-9/.]+/g,' ').trim().replace(/\s+/g,' ')
+      .replace(/(?<!\d)\.(?!\d)|(?<!\d)\.|\.(?!\d)/g,' ').trim().replace(/\s+/g,' ')
+      .replace(/\b(\d+)\s+(\d+\/\d+)\b/g,'$1+$2');
   }
   function root(w) {
     w = WORD_NUMBERS[w] || w;
     if (w === 'FOSET') return 'FOSSET';
-    if (w === 'DUPLES') return 'DUPLEX';
+    if (w === 'DUPLES' || w === 'DUPEX') return 'DUPLEX';
+    if (w === 'HIDRAULICA' || w === 'HIDRAULICAS' || w === 'HIDRAULICOS') return 'HIDRAULICO';
+    if (w === 'COPLE' || w === 'COPLES' || w === 'COPLA' || w === 'COPLAS') return 'COPLE';
+    if (w === 'TEE' || w === 'TEES') return 'TEE';
     if (/^[A-Z]{4,}S$/.test(w) && !/^(TRES|GRIS|PLUS)$/.test(w)) return w.slice(0,-1);
     return w;
   }
@@ -70,6 +80,53 @@
     prefixCache.set(token,found);
     return found;
   }
+  // Aproximar solo palabras largas sin coincidencia exacta/prefijo.
+  // Nunca cambiar números, medidas, códigos ni siglas de materiales.
+  const protectedTerms=new Set(['PVC','CPVC','PPR','PEX','ABS','HDPE','PEAD','POLIMEX','TRUPER','PRETUL','FOSET','FOSSET','HERMEX','VOLTECK','FIERO','KLINTEK','EXPERT','ULTRACRAFT']);
+  const fuzzyCache=new Map();
+  const fuzzyBuckets=new Map();
+  for(const word of vocabulary){
+    if(!/^[A-Z]{5,24}$/.test(word)||protectedTerms.has(word))continue;
+    const k=word[0]+':'+word.length;
+    if(!fuzzyBuckets.has(k))fuzzyBuckets.set(k,[]);
+    fuzzyBuckets.get(k).push(word);
+  }
+  function oneEdit(a,b){
+    if(a===b)return true;
+    if(Math.abs(a.length-b.length)>1)return false;
+    if(a.length===b.length){
+      const dif=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])dif.push(i);
+      return dif.length===1||(dif.length===2&&dif[1]===dif[0]+1&&a[dif[0]]===b[dif[1]]&&a[dif[1]]===b[dif[0]]);
+    }
+    const short=a.length<b.length?a:b,long=a.length<b.length?b:a;
+    let i=0;while(i<short.length&&short[i]===long[i])i++;
+    return short.slice(i)===long.slice(i+1);
+  }
+  function fuzzyWords(token){
+    if(fuzzyCache.has(token))return fuzzyCache.get(token);
+    if(!/^[A-Z]{5,24}$/.test(token)||protectedTerms.has(token))return [];
+    const words=[];
+    for(let n=token.length-1;n<=token.length+1;n++){
+      for(const word of fuzzyBuckets.get(token[0]+':'+n)||[]){
+        if(oneEdit(token,word))words.push(word);
+        if(words.length>3)return []; // Ambigüedad: pedir una búsqueda más específica.
+      }
+    }
+    if(fuzzyCache.size>=100)fuzzyCache.clear();
+    fuzzyCache.set(token,words);return words;
+  }
+  function matching(groups,dictionary){
+    if(!groups.length||groups.some(g=>!g.size))return [];
+    const sorted=[...groups].sort((a,b)=>a.size-b.size);
+    const selected=[];
+    for(const i of sorted[0]){
+      if(sorted.some(set=>!set.has(i)))continue;
+      const row=rows[i],current=dictionary.get(row.id);
+      if(current&&current.name===row.name)selected.push(row);
+    }
+    return selected;
+  }
+  let lastCorrection='';
   function score(row,q) {
     let value=0;
     for (const token of q.tk) value+=row.wordSet.has(token)?18:4;
@@ -83,19 +140,29 @@
     return value;
   }
   function searchByName(raw,dictionary,imgFor) {
+    lastCorrection='';
     const normalized=normalize(raw);
-    if (normalized.length<2 || /^\d+$/.test(normalized))return [];
+    if(normalized.length<2 || /^\d+$/.test(normalized))return [];
     const tk=tokens(raw);
-    if (!tk.length) return [];
-    const groups=tk.map(findToken).sort((a,b)=>a.size-b.size);
-    if (!groups.length||!groups[0].size)return [];
-    let selected=[];
-    for (const i of groups[0]) {
-      if (groups.some(set=>!set.has(i)))continue;
-      const row=rows[i];
-      const current=dictionary.get(row.id);
-      if (!current || current.name!==row.name)continue; // Evita reutilizar códigos cambiados.
-      selected.push(row);
+    if(!tk.length)return [];
+    const groups=tk.map(findToken);
+    let selected=matching(groups,dictionary);
+    if(!selected.length){
+      // Solo un término sin coincidencias puede corregirse automáticamente.
+      const missing=groups.map((g,i)=>g.size?null:i).filter(i=>i!==null);
+      if(missing.length===1){
+        const i=missing[0],alternatives=fuzzyWords(tk[i]),matches=[];
+        for(const word of alternatives){
+          const adjusted=groups.slice();adjusted[i]=new Set(tokenIndex.get(word)||[]);
+          const candidates=matching(adjusted,dictionary);
+          if(candidates.length)matches.push({word,candidates});
+        }
+        // Si hay varias correcciones plausibles, no adivinar.
+        if(matches.length===1){
+          selected=matches[0].candidates;lastCorrection=tk[i]+' → '+matches[0].word;
+          tk[i]=matches[0].word;
+        }
+      }
     }
     const q={tk,normalized};
     // No ocultar productos del Grupo Truper: mostrar todos los nombres relacionados.
@@ -113,7 +180,8 @@
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'2026-11-09-v4-indice-prefijos',
+    version:'3058-busqueda-precisa',
+    correction:()=>lastCorrection,
     total:rows.length,
     genericos:rows.filter(x=>x.generic).length,
     protegidos:rows.filter(x=>!x.generic).length,
