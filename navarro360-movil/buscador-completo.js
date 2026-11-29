@@ -24,8 +24,11 @@
       .replace(/(\d)([A-Z])/g,'$1 $2').replace(/([A-Z])(\d)/g,'$1 $2')
       .replace(/(\d)[.,](?=\d)/g,'$1.')
       .replace(/[^A-Z0-9/.]+/g,' ').trim().replace(/\s+/g,' ')
-      .replace(/(?<!\d)\.(?!\d)|(?<!\d)\.|\.(?!\d)/g,' ').trim().replace(/\s+/g,' ')
-      .replace(/\b(\d+)\s+(\d+\/\d+)\b/g,'$1+$2');
+      .replace(/(^|[^0-9])\./g,'$1 ').replace(/\.(?!\d)/g,' ').trim().replace(/\s+/g,' ')
+      .replace(/\b([1-9]|1[0-2])\s+([1-9]\d*\/[1-9]\d*)\b/g,(all,whole,frac)=>{
+        const [num,den]=frac.split('/').map(Number);
+        return num<den?whole+'+'+frac:all;
+      });
   }
   function root(w) {
     w = WORD_NUMBERS[w] || w;
@@ -220,6 +223,7 @@ for(const p of db){
  }
 }
 const vocab=[...posting.keys()],cache=new Map(),vocabPrefix=new Map();
+const suggestDictionary=new Map(db.map(p=>[String(p[0]),{id:String(p[0]),name:String(p[1]),price:Number(p[2])}]));
 for(const word of vocab){const key=word.slice(0,2);if(!vocabPrefix.has(key))vocabPrefix.set(key,[]);vocabPrefix.get(key).push(word);}
 function distance(a,b,max){
  if(Math.abs(a.length-b.length)>max)return max+1;
@@ -266,6 +270,12 @@ function suggest(raw){
  }
  if(/^\d+$/.test(normalized))return [];
  const tk=tokens(raw);if(!tk.length)return [];
+ const consistent=buscador.searchByName(raw,suggestDictionary,()=>null);
+ const correction=buscador.correction?.()||'';
+ // Medidas y correcciones siguen el motor principal, sin sugerir otra dimensión.
+ if(correction||/\d|[½¼¾]|\b(?:MEDIA|MEDIO|OCTAVO|OCTAVOS|CUARTO|CUARTOS)\b/i.test(raw)){
+   return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
+ }
  const matches=tk.map(expand);if(matches.some(x=>!x.matches.length))return [];
  const sets=matches.map(m=>{
   const s=new Set();for(const w of m.matches.slice(0,45))for(const pos of (posting.get(w)||[]))s.add(pos);
@@ -292,7 +302,7 @@ function suggest(raw){
   if(phrase!==normalized&&!out.some(x=>x.text===phrase))
    out.push({type:'word',text:phrase,corrected:last.corrected});
  }
- for(const {p} of items.slice(0,6))out.push({type:'product',...p});
+ for(const p of consistent.slice(0,6))out.push({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)});
  return out.slice(0,7);
 }
 window.NAVARRO_AUTOCOMPLETAR_V61=Object.freeze({suggest,items:rows.length,version:'61'});
