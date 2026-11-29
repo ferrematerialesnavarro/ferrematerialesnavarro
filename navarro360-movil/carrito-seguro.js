@@ -419,6 +419,7 @@ function nvEnviarFraccionado(e,snapshot){
 function captureSending(e){
  const trigger=e.target.closest('#send-whatsapp,#mobile-whatsapp');
  if(!trigger||trigger.disabled)return;
+ if(window.NAVARRO_CART_STORAGE_V3057?.ok?.()===false){e.preventDefault();e.stopImmediatePropagation();alert('No se confirmó el guardado del carrito. Recarga y revisa los productos e importes.');return;}
  const snapshot=readCart();
  if(!Object.keys(snapshot).length)return;
  const modified=priceOverridesInOrder(snapshot);
