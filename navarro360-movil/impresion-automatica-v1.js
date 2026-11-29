@@ -145,6 +145,7 @@ function buildTicket(){
  // La validación del domicilio puede quitar FLETE del carrito al alcanzar $1,000.
  // Debe ejecutarse ANTES de fotografiar las líneas que se imprimen.
  const info=window.NAVARRO_COBRANZA_ENTREGA?.snapshot?.()||null;
+ if(window.NAVARRO_CART_STORAGE_V3057?.ok?.()===false)throw Error('No se confirmó el guardado del carrito. Recarga y revisa productos e importes antes de finalizar.');
  const cart=read('navarro_cart_v1'),cl=read('navarro_clavos_importe_v1');
  const imp=read('navarro_importes_cents_v1'),over=read('navarro360_precio_caja_activa_v1');
  const db=window.NAVARRO_DB;
