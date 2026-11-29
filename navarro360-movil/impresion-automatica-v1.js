@@ -310,6 +310,26 @@ let reportsWindow=null,reportsReady=false,lastReady=0,reportDelivery=null,report
 function pendingReportKeys(){
  return Object.keys(localStorage).filter(key=>key.startsWith(REPORT_PREFIX));
 }
+// V3056: leer cada registro por separado; nunca borrar ni enviar uno ilegible.
+function inspectQueue(prefix){
+ const good=[],bad=[];
+ for(const key of Object.keys(localStorage).filter(k=>k.startsWith(prefix))){
+  const raw=localStorage.getItem(key);
+  if(raw===null)continue;
+  try{
+   const sale=JSON.parse(raw);
+   if(!sale||typeof sale.id!=='string'||!sale.id||key!==prefix+sale.id||typeof sale.caja!=='string'||!Number.isSafeInteger(sale.subtotal)||sale.subtotal<0||!Number.isSafeInteger(sale.flete)||sale.flete<0||!Array.isArray(sale.rows)||!sale.rows.length)throw Error('Registro inválido');
+   good.push({key,raw,sale});
+  }catch{bad.push(key)}
+ }
+ return {good,bad};
+}
+function removeAcknowledged(entry){
+ // Otra pestaña pudo modificar la cola mientras se esperaba el acuse.
+ if(localStorage.getItem(entry.key)===entry.raw)localStorage.removeItem(entry.key);
+}
+function queueWarning(n){return n?' · '+n+' registro(s) por revisar; conservados.':''}
+function itemRejected(e){return [400,409,413,422].includes(e?.status)}
 let automatic=null,sendingAuto=false;
 try{automatic=JSON.parse(localStorage.getItem('navarro-ventas-equipo'));}catch{}
 async function enrollAutomatic(){
@@ -328,20 +348,26 @@ async function enrollAutomatic(){
 }
 async function bridgePost(input){
  const r=await fetch(automatic.url+'/ventas/recibir',{method:'POST',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+automatic.token,'content-type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify(input),signal:AbortSignal.timeout(12000)});
- if(!r.ok)throw Error();return r.json();
+ if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}return r.json();
 }
 async function automaticFlush(){
  if(sendingAuto)return;
  sendingAuto=true;
  try{
-  const keys=pendingReportKeys(),own=keys.filter(k=>JSON.parse(localStorage.getItem(k)).caja===automatic.caja);
-  sendAudit(own);
-  for(const key of own.slice(0,10)){
-   const sale=JSON.parse(localStorage.getItem(key));if(!sale)continue;
-   const ack=await bridgePost(sale);if(!ack.ok||ack.id!==sale.id)throw Error();
-   rememberSale(sale);localStorage.removeItem(key);
+  const q=inspectQueue(REPORT_PREFIX),own=q.good.filter(x=>x.sale.caja===automatic.caja);
+  // Un fallo de auditoría no debe detener la entrega de tickets.
+  try{sendAudit(own.map(x=>x.key))}catch{}
+  let rejected=0;
+  for(const entry of own.slice(0,10)){
+   if(localStorage.getItem(entry.key)!==entry.raw)continue;
+   const sale=entry.sale;
+   try{
+    const ack=await bridgePost(sale);if(!ack?.ok||ack.id!==sale.id)throw Error('Acuse no confirmado');
+    try{rememberSale(sale)}catch{} // El acuse del servidor ya confirma el envío.
+    removeAcknowledged(entry);
+   }catch(e){if(!itemRejected(e))throw e;rejected++}
   }
-  if(reportLabel)reportLabel.textContent='Caja '+automatic.caja+' · Pendientes en este dispositivo: '+pendingReportKeys().length;
+  if(reportLabel)reportLabel.textContent='Caja '+automatic.caja+' · Pendientes en este dispositivo: '+pendingReportKeys().length+queueWarning(q.bad.length+rejected);
  }catch{if(reportLabel)reportLabel.textContent='Envío pendiente. Reintentaremos automáticamente.';}
  finally{sendingAuto=false;}
 }
@@ -431,7 +457,7 @@ async function postReview(raw,id){
    reviewUrl=url;
   }
    const r=await fetch(reviewUrl+'/ventas/por-confirmar',{method:'POST',headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:raw,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
-   if(!r.ok)throw Error();const ack=await r.json();if(!ack.ok||ack.id!==id)throw Error();
+   if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}const ack=await r.json();if(!ack?.ok||ack.id!==id)throw Error();
 
 }
 async function confirmGuestOrder(method){
@@ -499,15 +525,16 @@ async function sendReviews(){
  if(reviewing)return;
  reviewing=true;
  try{
-  const keys=Object.keys(localStorage).filter(k=>k.startsWith(REVIEW_PREFIX));
-  if(!keys.length)return;
-  for(const key of keys.slice(0,10)){
-   const raw=localStorage.getItem(key);if(!raw)continue;
-   const sale=JSON.parse(raw);
-   await postReview(raw,sale.id);
-   localStorage.removeItem(key);
-   if(reportLabel&&!automatic)reportLabel.textContent='Ticket recibido por el panel · Por confirmar · '+sale.id.slice(-8);
+  const q=inspectQueue(REVIEW_PREFIX);let rejected=0;
+  for(const entry of q.good.slice(0,10)){
+   if(localStorage.getItem(entry.key)!==entry.raw)continue;
+   try{
+    await postReview(entry.raw,entry.sale.id);
+    removeAcknowledged(entry);
+    if(reportLabel&&!automatic)reportLabel.textContent='Ticket recibido por el panel · Por confirmar · '+entry.sale.id.slice(-8);
+   }catch(e){if(!itemRejected(e))throw e;rejected++}
   }
+  if(reportLabel&&!automatic&&(q.bad.length||rejected))reportLabel.textContent='Cola de revisión'+queueWarning(q.bad.length+rejected);
  }catch{reviewUrl=null;if(reportLabel&&!automatic)reportLabel.textContent='Ticket guardado en este dispositivo. Pendiente de enviar para revisión.';}
  finally{reviewing=false;}
 }
@@ -527,9 +554,9 @@ function queueReport(job,meta){
    if(prefix===REPORT_PREFIX)flushReport();else sendReviews();return true;
   }
   if(!automatic&&!reportsReady){
-   localStorage.setItem(REVIEW_PREFIX+record.id,JSON.stringify(record));sendReviews();return true;
+   const key=REVIEW_PREFIX+record.id,raw=JSON.stringify(record);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)return false;sendReviews();return true;
   }
-  localStorage.setItem(REPORT_PREFIX+record.id,JSON.stringify(record));
+  const key=REPORT_PREFIX+record.id,raw=JSON.stringify(record);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)return false;
   try{rememberSale(record);}catch(_){} lastAudit=0;
   flushReport();
   return true;
