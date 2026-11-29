@@ -185,7 +185,9 @@ function save(prices=salePrices()){
  return ok;
 } 
 function toast(msg){let t=document.querySelector('.toast');if(t)t.remove();t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.append(t);setTimeout(()=>t.remove(),2400)}
+let searchCorrection='';
 function productResults(){
+  searchCorrection='';
   // Búsqueda por código siempre exacta, en los 17,835 artículos disponibles.
   const entered=String(search||'').trim();
   const code=entered==='00'?'00000':entered.replace(/\s+/g,'');
@@ -222,7 +224,8 @@ function productResults(){
    return needle.length>=2&&value.includes(needle);
   });
   const found=engine.searchByName(entered,dictionary,photoFor);
-  const combined=[...manual,...found];
+  searchCorrection=engine.correction?.()||'';
+  const combined=[...new Map([...manual,...found].map(p=>[p.id,p])).values()];
   nameMatches=combined.length;
   return combined.slice(0,nameLimit);
 }
@@ -242,6 +245,7 @@ function renderProducts(){
  if(electricidad)electricidad.render(elActive);
  const results=productResults().map(p=>({...p,price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
  q('#results-info').textContent=search.trim()&&nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!(search.trim()&&nameMatches>results.length);
+ if(searchCorrection&&results.length)q('#results-info').textContent+=' · Posible corrección: '+searchCorrection;
  q('#products').innerHTML=results.map(p=>{
  const n=cart[p.id]||0;
  const photoName=p.img||window.NAVARRO_ATLAS?.byCode?.[p.id]||'';
