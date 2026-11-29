@@ -328,6 +328,16 @@ function removeAcknowledged(entry){
  // Otra pestaña pudo modificar la cola mientras se esperaba el acuse.
  if(localStorage.getItem(entry.key)===entry.raw)localStorage.removeItem(entry.key);
 }
+// Rotar lotes para que diez conflictos antiguos no oculten ventas nuevas.
+const queueOffsets=new Map();
+function queueBatch(name,entries){
+ if(!entries.length){queueOffsets.delete(name);return []}
+ const previous=queueOffsets.get(name),index=entries.findIndex(x=>x.key===previous);
+ const start=index<0?0:(index+1)%entries.length;
+ const batch=entries.slice(start).concat(entries.slice(0,start)).slice(0,10);
+ return batch;
+}
+function advanceQueue(name,entry){queueOffsets.set(name,entry.key)}
 function queueWarning(n){return n?' · '+n+' registro(s) por revisar; conservados.':''}
 function itemRejected(e){return [400,409,413,422].includes(e?.status)}
 let automatic=null,sendingAuto=false;
@@ -358,7 +368,8 @@ async function automaticFlush(){
   // Un fallo de auditoría no debe detener la entrega de tickets.
   try{sendAudit(own.map(x=>x.key))}catch{}
   let rejected=0;
-  for(const entry of own.slice(0,10)){
+  for(const entry of queueBatch('auto',own)){
+   advanceQueue('auto',entry);
    if(localStorage.getItem(entry.key)!==entry.raw)continue;
    const sale=entry.sale;
    try{
@@ -526,7 +537,8 @@ async function sendReviews(){
  reviewing=true;
  try{
   const q=inspectQueue(REVIEW_PREFIX);let rejected=0;
-  for(const entry of q.good.slice(0,10)){
+  for(const entry of queueBatch('review',q.good)){
+   advanceQueue('review',entry);
    if(localStorage.getItem(entry.key)!==entry.raw)continue;
    try{
     await postReview(entry.raw,entry.sale.id);
