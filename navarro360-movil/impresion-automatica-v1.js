@@ -486,7 +486,7 @@ async function confirmGuestOrder(method){
  if(busy||!$('nv-cobro-domicilio')?.checked)throw Error('Revisa el pedido antes de confirmar.');
  busy=true;
  try{
-  if(acceptedPrint())throw Error('Hay un ticket aceptado pendiente de cierre. Resuélvelo antes de crear otro pedido.');
+  if(acceptedPrint())throw Error('Hay una venta pendiente de cierre. Resuélvela antes de crear otro pedido.');
   const job=buildTicket(),version=saleVersion();
   if(!job.address.trim())throw Error('Escribe la dirección de entrega.');
   const creditChoice=pair&&method==='credit'?window.NAVARRO_CLIENTES_V299?.selection?.('cobrar'):null;
@@ -591,26 +591,30 @@ async function finishWithoutPrint(){
  if(busy)return;
  busy=true;
  try{
+  const previous=acceptedPrint();
+  if(previous){
+   if(previous.printed!==false)throw Error('Hay una impresión aceptada pendiente. Revisa su cierre antes de finalizar otra venta.');
+   if(!await matchesClose(previous))throw Error('Hay una venta sin impresión pendiente. Utiliza Revisar cierre pendiente.');
+   await closeAccepted(previous);return;
+  }
   if(typeof window.NAVARRO_CAJA_EXPRES_V3?.prepararFinalizacion!=='function')throw Error('Recarga NAVARRO 360 para preparar el pago.');
-  if(acceptedPrint())throw Error('Hay un ticket aceptado pendiente de cierre. Pulsa Imprimir para recuperarlo sin reimprimir.');
   window.NAVARRO_CAJA_EXPRES_V3.prepararFinalizacion();
-  const job=buildTicket(), version=saleVersion();
+  const job=buildTicket(),version=saleVersion();
   if(job.state==='none')throw Error('Elige PAGADO o POR COBRAR antes de finalizar.');
-  const guard='navarro-finalizada-sin-impresion';
-  if(localStorage.getItem(guard)===version)throw Error('Esta venta ya se finalizó. Vacía el carrito antes de iniciar otra.');
+  // Mantener la protección de versiones anteriores para cierres iniciados antes de actualizar.
+  if(localStorage.getItem('navarro-finalizada-sin-impresion')===version)throw Error('Esta venta ya se finalizó. Consulta el historial antes de repetir.');
   if(!window.confirm('¿Finalizar esta venta por '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((job.subtotal+job.flete)/100)+' sin imprimir?'))return;
   const method=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job)||'unknown';
   const meta={caja:automatic?.caja||window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||'SIN_ASIGNAR',vendedor:reportSeller(),paymentMethod:method};
+  const hash=await saleHash(job,method,'sin-imprimir');
   await allocateFolio(job,method,'sin-imprimir');
   if(version!==saleVersion())throw Error('El carrito cambió. Revisa los productos antes de finalizar.');
-  localStorage.setItem(guard,version);
-  if(!queueReport(job,meta)){localStorage.removeItem(guard);throw Error('No se pudo guardar la venta en este navegador.');}
-  if(window.NAVARRO_HISTORIAL?.record?.(job,method)!==true){localStorage.removeItem(guard);throw Error('No se guardó el historial. Reintenta con el mismo folio.');}
-  await confirmFolio(job);
-  resetPrintedSale(job,version,false);
-  if(!Object.keys(read('navarro_cart_v1')).length)localStorage.removeItem(guard);
+  const x={v:1,version,hash,job,meta,folioBox:job.folio?folioContext()?.box:null,printed:false,reportSaved:false,historySaved:false};
+  keepAccepted(x);
+  await closeAccepted(x);
  }catch(err){status(err.message,true);}finally{busy=false;}
 }
+
 function setupReports(button){
  const controls=document.createElement('div');
  controls.style.cssText='margin:0 0 12px;font:13px system-ui;color:#195233';
@@ -639,19 +643,19 @@ function setupReports(button){
   }
  }
  previousOrders.addEventListener('toggle',()=>{if(previousOrders.open)showPrevious()});
- const recoverAccepted=document.createElement('button');recoverAccepted.type='button';recoverAccepted.textContent='Revisar cierre de impresión pendiente';recoverAccepted.style.cssText='width:100%;min-height:42px;border:1px solid #acbea9;border-radius:9px;color:#805323;background:#fff8e7;font-weight:800;margin:6px 0';
+ const recoverAccepted=document.createElement('button');recoverAccepted.type='button';recoverAccepted.textContent='Revisar cierre pendiente';recoverAccepted.style.cssText='width:100%;min-height:42px;border:1px solid #acbea9;border-radius:9px;color:#805323;background:#fff8e7;font-weight:800;margin:6px 0';
  const updateAccepted=()=>{try{recoverAccepted.hidden=localStorage.getItem(PRINT_ACCEPTED)===null}catch{recoverAccepted.hidden=false}};
  recoverAccepted.onclick=async()=>{
   if(busy)return;
   busy=true;recoverAccepted.disabled=true;
   try{
    const x=acceptedPrint();if(!x)return;
-   if(!confirm('Ticket '+(x.job.folio||x.job.jobId)+' aceptado por Windows. ¿Completar su registro sin volver a imprimir?'))return;
+   if(!confirm('Folio '+(x.job.folio||x.job.jobId)+' · '+(x.printed===false?'venta sin impresión':'ticket aceptado por Windows')+'. ¿Completar su registro sin imprimir?'))return;
    // Si el carrito cambió, conservarlo: terminar solo los registros del ticket original.
-   if(x.version!==saleVersion()){
+   if(!await matchesClose(x)){
     if(!x.reportSaved){if(!queueReport(x.job,x.meta))throw Error('No se pudo guardar el reporte.');x.reportSaved=true;keepAccepted(x)}
     if(!x.historySaved){if(window.NAVARRO_HISTORIAL?.record?.(x.job,x.meta.paymentMethod)!==true)throw Error('No se pudo guardar el historial.');x.historySaved=true;keepAccepted(x)}
-    await confirmFolio(x.job);
+    await confirmCloseFolio(x);
     if(!confirm('Registro del ticket completado. El carrito actual es distinto y se conservará. ¿Retirar el aviso? Verifica que no corresponda a la venta ya cobrada.'))return;
     releaseFolio(x.job);localStorage.removeItem(PRINT_ACCEPTED);status('Cierre recuperado sin reimprimir; carrito actual conservado.',false);
    }else await closeAccepted(x);
@@ -710,18 +714,26 @@ function keepAccepted(x){
  const raw=JSON.stringify(x);localStorage.setItem(PRINT_ACCEPTED,raw);
  if(localStorage.getItem(PRINT_ACCEPTED)!==raw)throw Error('No se pudo conservar el cierre de impresión.');
 }
+async function matchesClose(x){
+ try{if(x.version!==saleVersion())return false;const job=buildTicket(),method=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job)||'unknown';return x.hash===await saleHash(job,method,x.printed===false?'sin-imprimir':'imprimir')}catch{return false}
+}
+async function confirmCloseFolio(x){
+ if(x.job.folio){const ctx=folioContext();if(!ctx||ctx.box!==(x.folioBox||x.meta.caja))throw Error('Comprueba la caja que reservó el folio antes de cerrar.');}
+ await confirmFolio(x.job);
+}
 async function closeAccepted(x){
  const job=x.job,method=x.meta.paymentMethod;
  if(!x.reportSaved){
-  if(!queueReport(job,x.meta))throw Error('El ticket ya fue aceptado. No se guardó el envío al panel; pulsa Imprimir de nuevo para recuperar el mismo cierre, sin reimprimir.');
+  if(!queueReport(job,x.meta))throw Error('No se guardó el envío al panel. Utiliza Revisar cierre pendiente para recuperar el mismo registro sin duplicar.');
   x.reportSaved=true;keepAccepted(x);
  }
  if(!x.historySaved){
-  if(window.NAVARRO_HISTORIAL?.record?.(job,method)!==true)throw Error('Ticket aceptado; falta guardar su historial. Pulsa Imprimir de nuevo para recuperar el mismo cierre.');
+  if(window.NAVARRO_HISTORIAL?.record?.(job,method)!==true)throw Error('Falta guardar el historial. Utiliza Revisar cierre pendiente para recuperarlo.');
   x.historySaved=true;keepAccepted(x);
  }
- await confirmFolio(job);
- resetPrintedSale(job,x.version);
+ await confirmCloseFolio(x);
+ if(!await matchesClose(x))throw Error('El carrito o el pago cambió. Se conservaron los datos actuales. Utiliza Revisar cierre pendiente.');
+ resetPrintedSale(job,x.version,x.printed!==false);
  if(Object.keys(read('navarro_cart_v1')).length||window.NAVARRO_CART_STORAGE_V3057?.ok?.()===false)throw Error('El ticket ya fue aceptado. Se conserva el cierre hasta verificar que el carrito se vació.');
  localStorage.removeItem(PRINT_ACCEPTED);
  if(x.recorded===false)status('Ticket aceptado por Windows. El servidor informó que su registro no se confirmó; revisa el panel.',true);
@@ -746,7 +758,7 @@ async function autoPrint(event){
  const ctrl=new AbortController();let timeout;
  try{
   const hash=await saleHash(job,confirmedMethod||'unknown','imprimir'),previous=acceptedPrint();
-  if(previous){if(previous.version!==version||previous.hash!==hash)throw Error('Hay un ticket ya aceptado pendiente de cerrar. Consulta el aviso de cierre y no repitas el cobro.');await closeAccepted(previous);return;}
+  if(previous){if(previous.printed===false||previous.version!==version||previous.hash!==hash)throw Error('Hay una venta pendiente de cierre. Consulta el aviso de cierre y no repitas el cobro.');await closeAccepted(previous);return;}
   await allocateFolio(job,confirmedMethod||'unknown','imprimir');
   if(version!==saleVersion())throw Error('El carrito cambió. Revisa los productos antes de imprimir.');
   timeout=setTimeout(()=>ctrl.abort(),20000);
@@ -757,7 +769,7 @@ async function autoPrint(event){
   });
   let result={};try{result=await response.json()}catch(_){}
   if(!response.ok||!result.ok)throw Error(result.error||'No se pudo enviar el ticket a Windows');
-  const accepted={v:1,version,hash,job,meta:{...saleMeta,vendedor:reportVendor},recorded:result.recorded,reportSaved:false,historySaved:false};
+  const accepted={v:1,version,hash,job,meta:{...saleMeta,vendedor:reportVendor},folioBox:job.folio?folioContext()?.box:null,recorded:result.recorded,printed:true,reportSaved:false,historySaved:false};
   keepAccepted(accepted);
   await closeAccepted(accepted);
  }catch(err){
