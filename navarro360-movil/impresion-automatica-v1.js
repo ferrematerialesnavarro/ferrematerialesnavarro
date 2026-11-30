@@ -436,7 +436,7 @@ function flushReport(){
   const counts=new Map();
   for(const {sale:{caja}} of pending)counts.set(caja,(counts.get(caja)||0)+1);
   const byBox=[...counts].map(([box,n])=>box+': '+n).join(' · ');
-  const label=record=>' · '+record.id.slice(-8)+' · '+new Date(record.at).toLocaleTimeString('es-MX');
+  const label=record=>' · '+String(record.id).slice(-8)+' · '+new Date(record.at).toLocaleTimeString('es-MX');
   if(reportLabel)reportLabel.textContent=[first?'Pendiente de enviar'+label(first)+' · '+pending.length+' pendiente(s) · '+byBox:'',receipt.id?'Guardado en reportes'+label(receipt):'',q.bad.length?'Registros conservados por revisar: '+q.bad.length:''].filter(Boolean).join(' | ')||(reportsReady?'Reportes conectados.':'Abre Panel Navarro para sincronizar.');
   const retry=$('nv-report-retry');
   if(retry)retry.hidden=!first;
@@ -773,7 +773,8 @@ async function autoPrint(event){
   keepAccepted(accepted);
   await closeAccepted(accepted);
  }catch(err){
-  status('No se pudo imprimir: '+(err.name==='AbortError'?'conexión agotada':err.message||'revisa el puente en Windows')+'. El carrito se conservó.',true);
+  let saved=false;try{saved=!!acceptedPrint()}catch{saved=true}
+  status(saved?'Cierre pendiente: '+err.message:'No se confirmó la impresión: '+(err.name==='AbortError'?'conexión agotada':err.message||'revisa el puente en Windows')+'. Verifica Windows antes de repetir. El carrito se conservó.',true);
  }finally{clearTimeout(timeout);busy=false;button.disabled=false;button.textContent=label}
 }
 // Reimpresión explícita desde historial. Siempre crea un ID nuevo para que
