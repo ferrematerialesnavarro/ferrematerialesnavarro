@@ -227,7 +227,7 @@
    overrides.set(code,[code,qty,version,new Date().toISOString()]);
    windowsAt=new Date().toISOString();windowsFailed=false;windowsUrl=printer()?.url||'';
    paint();notifyStock();
-   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name:String(name||code),before:current.stock,after:qty,box}}));
+   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name:String(name||code),before:current.stock,after:qty,box,eventId:version}}));
    try{await refresh()}catch{}
    return {ok:true,box,stock:qty};
   }finally{counting=false;}
@@ -262,7 +262,7 @@
    overrides.set(intent.code,[intent.code,intent.after,intent.version,new Date().toISOString()]);
    windowsAt=new Date().toISOString();windowsFailed=false;windowsUrl=printer()?.url||'';
    paint();notifyStock();
-   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code:intent.code,name:intent.name||intent.code,before:intent.before,after:intent.after,box}}));
+   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code:intent.code,name:intent.name||intent.code,before:intent.before,after:intent.after,box,eventId:intent.version}}));
    return {ok:true,stock:intent.after};
   }finally{counting=false}
  }
@@ -287,7 +287,7 @@
    if(!confirm(name+'\n'+(before??'Sin dato')+' → '+qty+'\n¿Guardar el conteo de '+box+'?'))return;
    const version=crypto.randomUUID();
    await post({action:'count',code,qty,previous:row?.[2]??null,version});
-   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name,before,after:qty,box}}));
+   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name,before,after:qty,box,eventId:version}}));
    await refresh();alert('Existencia guardada en Windows y disponible para las cuatro cajas.');
   }catch(e){alert(e.message||'No se pudo guardar el conteo.');refresh().catch(()=>{});}
   finally{button.disabled=false;}
