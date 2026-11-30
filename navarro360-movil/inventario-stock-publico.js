@@ -31,6 +31,7 @@
  const DEVICE_KEY='navarro-inventario-device-v22';
  const BOXES=['COMPUTADORA','PABLO','DIANA','GOLI'];
  let overrides=new Map(),loading=null,verified=false,verifiedUrl='',box='',windowsAt=null,windowsFailed=true,windowsUrl='';
+ const recentWrites=new Map();let writeGeneration=0;
  function selectStock(code,privateRows,publicRows,base,meta){
  const row=privateRows.get(code),pub=publicRows.get(code),fallback=base?.[code]?.[0];
  const valid=x=>typeof x==='number'&&Number.isFinite(x);
@@ -105,7 +106,11 @@
   const p=printer(),now=Date.now(),rows=p&&verified&&windowsUrl===p.url?overrides:new Map();
   const meta={windowsAt,windowsFresh:!!windowsAt&&!windowsFailed&&now-Date.parse(windowsAt)<=120000,publicAt:publicStock?.at??null,publicFresh:!!publicStock&&!publicFailed&&now-Date.parse(publicStock.at)<=600000};
   const pub=publicStock?.rows||new Map(),base=window.NAVARRO_EXISTENCIAS;
-  return code=>selectStock(String(code),rows,pub,base,meta);
+  return code=>{
+   code=String(code);
+   const recent=rows.has(code)&&now-(recentWrites.get(code)||0)<=120000;
+   return selectStock(code,rows,pub,base,{...meta,windowsFresh:meta.windowsFresh||recent});
+  };
  }
 
  // Completar la ficha incluso si otro módulo reconstruye su contenido.
@@ -160,20 +165,29 @@
   document.querySelectorAll('#products [data-inventory-edit],.nav-visual-dialog [data-inventory-edit]').forEach(el=>{if(el.hidden===eligible)el.hidden=!eligible;});
  }
  function notifyStock(){window.dispatchEvent(new Event('navarro:stock-refresh'));}
+ function acceptedCount(code,qty,version){
+  const url=printer()?.url||'';
+  if(windowsUrl!==url){overrides=new Map();recentWrites.clear();windowsAt=null;windowsFailed=true;}
+  overrides.set(code,[code,qty,version,new Date().toISOString()]);windowsUrl=url;recentWrites.set(code,Date.now());writeGeneration++;
+  paint();notifyStock();
+ }
  async function refresh(){
   if(loading)return loading;
   loading=(async()=>{
    await ensure();
    const url=printer()?.url;
-   let cursor=null;const incoming=new Map();
+   let cursor=null;const incoming=new Map(),seenCursors=new Set(),generation=writeGeneration;let pages=0;
    do{
+    if(++pages>1000)throw Error('La consulta de inventario excedió el límite de páginas. Se conservan los datos anteriores.');
+    if(cursor!==null){const key=JSON.stringify(cursor);if(seenCursors.has(key))throw Error('Windows repitió una página del inventario.');seenCursors.add(key)}
     const page=await post({action:'list',cursor});
     if(!Array.isArray(page.rows))throw Error('Windows devolvió un inventario inválido.');
     for(const row of page.rows)if(Array.isArray(row)&&codeRE.test(row[0])&&Number.isFinite(row[1]))incoming.set(row[0],row);
     cursor=page.cursor;
    }while(cursor!==null&&cursor!==undefined);
    if(!url||printer()?.url!==url)throw Error('Cambió la vinculación');
-   overrides=incoming;windowsAt=new Date().toISOString();windowsUrl=url;windowsFailed=false;
+   if(writeGeneration!==generation)throw Error('Se confirmó un ajuste durante la consulta. Se conserva el último conteo y se actualizará en la siguiente consulta.');
+   overrides=incoming;recentWrites.clear();windowsAt=new Date().toISOString();windowsUrl=url;windowsFailed=false;
   })().catch(error=>{windowsFailed=true;throw error;}).finally(()=>{loading=null;paint();notifyStock();});
   return loading;
  }
@@ -224,9 +238,7 @@
    try{await post({action:'count',code,qty,previous:current.version,version});}
    catch(e){if(!e.status)throw Error('No se confirmó el ajuste. Consulta el stock antes de repetir; el conteo se conserva.');throw e;}
    // Actualizar la ficha inmediatamente tras la respuesta exitosa de Windows.
-   overrides.set(code,[code,qty,version,new Date().toISOString()]);
-   windowsAt=new Date().toISOString();windowsFailed=false;windowsUrl=printer()?.url||'';
-   paint();notifyStock();
+   acceptedCount(code,qty,version);
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name:String(name||code),before:current.stock,after:qty,box,eventId:version}}));
    try{await refresh()}catch{}
    return {ok:true,box,stock:qty};
@@ -259,9 +271,7 @@
    const checked=receiptIntent(intent.code,intent.amount,current);
    if(checked.previous!==intent.previous||checked.before!==intent.before||checked.after!==intent.after||!uuidRE.test(intent.version))throw Error('La existencia cambió; no se aplicó la entrada. Revisa el registro antes de continuar.');
    await post({action:'count',code:intent.code,qty:intent.after,previous:intent.previous,version:intent.version});
-   overrides.set(intent.code,[intent.code,intent.after,intent.version,new Date().toISOString()]);
-   windowsAt=new Date().toISOString();windowsFailed=false;windowsUrl=printer()?.url||'';
-   paint();notifyStock();
+   acceptedCount(intent.code,intent.after,intent.version);
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code:intent.code,name:intent.name||intent.code,before:intent.before,after:intent.after,box,eventId:intent.version}}));
    return {ok:true,stock:intent.after};
   }finally{counting=false}
@@ -287,8 +297,9 @@
    if(!confirm(name+'\n'+(before??'Sin dato')+' → '+qty+'\n¿Guardar el conteo de '+box+'?'))return;
    const version=crypto.randomUUID();
    await post({action:'count',code,qty,previous:row?.[2]??null,version});
+   acceptedCount(code,qty,version);
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name,before,after:qty,box,eventId:version}}));
-   await refresh();alert('Existencia guardada en Windows y disponible para las cuatro cajas.');
+   try{await refresh();alert('Existencia guardada en Windows. Las demás cajas la consultarán al actualizar.');}catch{alert('Conteo aceptado por Windows. La actualización general está pendiente; no repitas el ajuste.');}
   }catch(e){alert(e.message||'No se pudo guardar el conteo.');refresh().catch(()=>{});}
   finally{button.disabled=false;}
  },true);
