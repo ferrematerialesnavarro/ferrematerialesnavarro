@@ -8,9 +8,31 @@
   const STOP = new Set('DE DEL LA LAS EL LOS LO UN UNA UNO Y CON PARA POR EN AL A LAS LOS GRADO GRADOS PULGADA PULGADAS PULG CALIBRE GRANO NUMERO NO'.split(' '));
   const WORD_NUMBERS = {CERO:'0',UNO:'1',UNA:'1',UN:'1',DOS:'2',TRES:'3',CUATRO:'4',CINCO:'5',SEIS:'6',SIETE:'7',OCHO:'8',NUEVE:'9',DIEZ:'10',DOCE:'12',CATORCE:'14',DIECISEIS:'16',DIECIOCHO:'18',VEINTE:'20',VEINTIDOS:'22',VEINTICUATRO:'24',TREINTA:'30',CUARENTA:'40',NOVENTA:'90'};
   // Las fracciones se convierten antes de separar palabras y números.
-  function normalize(s) {
-    return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()
+  // Solo interpretar medidas compactas en familias inequívocas de conexiones.
+  // En herramientas, códigos, tornillos y calibres, 12 sigue siendo 12.
+  function plumbingSizes(s) {
+    const text=String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+    if(!/\b(?:PVC|CPVC|PPR|HIDRAULIC[OA]S?)\b/.test(text)||!/\b(?:CODO|COPLE|COPLA|TEE|TAPON|ADAPTADOR|VALVULA|REDUCCION|CONECTOR|UNION|NIPLE|TUBO)\b/.test(text))return text;
+    // Los nombres de FOSET codifican 12, 34, 114, 112, 212 como pulgadas.
+    // Exigir marca y no convertir números con unidad explícita o junto a calibre/cédula.
+    if(!/\b(?:FOSET|FOSSET)\b/.test(text))return text;
+    const map={'12':'1/2','34':'3/4','114':'1 1/4','112':'1 1/2','212':'2 1/2'};
+    return text.replace(/\b(12|34|114|112|212)(?=\s|PARA\b|$)/g,(m,n,at)=>{
+      const before=text.slice(0,at),after=text.slice(at+m.length);
+      if(/\b(?:CEDULA|CALIBRE|CLASE|SERIE|MODELO|CODIGO|GRADOS?|PRESION|DIAMETRO\s+EXTERIOR)\s*$/.test(before)||/^\s*(?:MM|CM|MTS?|METROS?|KG|LBS?|PSI|GRADOS?|°|PULGADAS?)\b/.test(after))return m;
+      return map[n];
+    });
+  }
+  function normalize(s,fromCatalog=false) {
+    return String(fromCatalog?plumbingSizes(s):(s == null ? '' : s)).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()
       .replace(/½/g,' 1/2 ').replace(/¼/g,' 1/4 ').replace(/¾/g,' 3/4 ')
+      .replace(/⅛/g,' 1/8 ').replace(/⅜/g,' 3/8 ').replace(/⅝/g,' 5/8 ').replace(/⅞/g,' 7/8 ')
+      .replace(/\b(\d+)\s*[-–]\s*(\d+\s*\/\s*\d+)\b/g,'$1 $2')
+      .replace(/\b(UNO|UN|UNA|DOS|TRES|CUATRO|[1-9]|1[0-2])\s+PULGADAS?\s+Y\s+(?:MEDIA|MEDIO)\b/g,(_,n)=>(WORD_NUMBERS[n]||n)+' 1/2')
+      .replace(/\b(UNO|UN|UNA|DOS|TRES|CUATRO|[1-9]|1[0-2])\s+Y\s+(?:MEDIA|MEDIO)\b/g,(_,n)=>(WORD_NUMBERS[n]||n)+' 1/2')
+      .replace(/\b(?:CINCO|5)\s+OCTAVOS\b/g,' 5/8 ')
+      .replace(/\b(?:SIETE|7)\s+OCTAVOS\b/g,' 7/8 ')
+      .replace(/\b(?:MEDIO|MEDIA)\b(?=\s*(?:PULGADAS?)?\s*$)/g,' 1/2 ')
       .replace(/\b(?:TRES|3)\s+OCTAVOS\b/g,' 3/8 ')
       .replace(/\b(?:TRES|3)\s+CUARTOS\b/g,' 3/4 ')
       .replace(/\b(?:UNO|UN|UNA|1)\s+CUARTO\b/g,' 1/4 ')
@@ -37,11 +59,16 @@
     if (w === 'HIDRAULICA' || w === 'HIDRAULICAS' || w === 'HIDRAULICOS') return 'HIDRAULICO';
     if (w === 'COPLE' || w === 'COPLES' || w === 'COPLA' || w === 'COPLAS') return 'COPLE';
     if (w === 'TEE' || w === 'TEES') return 'TEE';
+    if (w==='ROSCA' || w==='ROSCADO' || w==='ROSCADA' || w==='ROSCADOS' || w==='ROSCADAS' || w==='ROSCABLE' || w==='ROSCABLES') return 'ROSCADO';
+    if (w==='REDUCCIONES') return 'REDUCCION';
+    if (w==='ADAPTADORES') return 'ADAPTADOR';
+    if (w==='CONECTORES') return 'CONECTOR';
+    if (w==='TAPONES') return 'TAPON';
     if (/^[A-Z]{4,}S$/.test(w) && !/^(TRES|GRIS|PLUS)$/.test(w)) return w.slice(0,-1);
     return w;
   }
-  function tokens(s) {
-    return normalize(s).split(' ').filter(Boolean).filter(w => !STOP.has(w)).map(root);
+  function tokens(s,fromCatalog=false) {
+    return normalize(s,fromCatalog).split(' ').filter(Boolean).filter(w => !STOP.has(w)).map(root);
   }
   const catalog = Array.isArray(window.NAVARRO_DB) ? window.NAVARRO_DB : [];
   const approved = window.NAVARRO_BUSCADOR_GENERICO;
@@ -51,8 +78,8 @@
   for (const product of catalog) {
     const id=String(product[0]), name=String(product[1]);
     if (!/^\d{5,}$/.test(id)) continue;
-    const tk=tokens(name), wordSet=new Set(tk), pos=rows.length;
-    rows.push({id,name,tk,wordSet,normalized:normalize(name),generic:!!(verified&&approved.isApproved(id,name))});
+    const tk=tokens(name,true), wordSet=new Set(tk), pos=rows.length;
+    rows.push({id,name,tk,wordSet,normalized:normalize(name,true),generic:!!(verified&&approved.isApproved(id,name))});
     for (const token of wordSet) {
       let set=tokenIndex.get(token);
       if (!set) tokenIndex.set(token,set=new Set());
@@ -146,7 +173,11 @@
     lastCorrection='';
     const normalized=normalize(raw);
     if(normalized.length<2 || /^\d+$/.test(normalized))return [];
-    const tk=tokens(raw);
+    // Alias de consulta precisos: no alterar el nombre ni el precio de la ficha.
+    let query=String(raw??'');
+    query=query.replace(/\bCINTA\s+(?:DE\s+)?TEFL[ÓO]N\b/gi,'TEFLON');
+    query=query.replace(/\bTE\s+(?=(?:DE\s+)?(?:PVC|CPVC|PPR|HIDR[AÁ]ULIC[OA])\b)/gi,'TEE ');
+    const tk=tokens(query);
     if(!tk.length)return [];
     const groups=tk.map(findToken);
     let selected=matching(groups,dictionary);
@@ -183,7 +214,7 @@
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3058-busqueda-precisa',
+    version:'3059-medidas-contextuales',
     correction:()=>lastCorrection,
     total:rows.length,
     genericos:rows.filter(x=>x.generic).length,
