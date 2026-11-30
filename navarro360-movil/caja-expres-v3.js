@@ -151,19 +151,38 @@ function rememberShare(t){
 }
 function buildShareTicket(q,method,guest,folio){
  if(!q?.rows?.length||!Number.isSafeInteger(q.total)||q.total<=0||!folio)throw Error('No se pudo preparar el ticket.');
- return {text:textoPedido(q,method,guest)+'\nFolio: '+String(folio),guest,folio:String(folio),at:new Date().toISOString()};
+ const id=String(folio),label=/^[0-9]{4,12}$/.test(id)?'FOLIO: ':'REFERENCIA DE PEDIDO: ';
+ const lines=textoPedido(q,method,guest).split('\n');lines.splice(2,0,'*'+label+id+'*');
+ return {text:lines.join('\n'),guest,folio:id,kind:'pedido',at:new Date().toISOString()};
 }
 function guardarTicketPedido(job,method,guest){
  const q={rows:job.rows.map(r=>({...r,cost:r.total})),subtotal:job.subtotal,flete:job.flete,total:job.subtotal+job.flete,delivery:{delivery:true,address:job.address,phone:job.phone}};
  const t=buildShareTicket(q,method,guest,job.folio||job.jobId);
  rememberShare(t);return t;
 }
+function ventaShare(job,method,guest){
+ if(!job?.rows?.length||!Number.isSafeInteger(job.subtotal)||!Number.isSafeInteger(job.flete)||job.rows.reduce((n,r)=>n+r.total,0)!==job.subtotal)throw Error('Ticket inválido.');
+ const folio=typeof job.folio==='string'&&/^[0-9]{4,12}$/.test(job.folio)?job.folio:null;
+ const ref=folio||String(job.jobId||'');
+ if(!ref)throw Error('No se encontró el identificador original.');
+ const lines=['🏗️ *FERREMATERIALES NAVARRO*','*TICKET DE '+(job.address?'PEDIDO':'VENTA')+'*','*'+(folio?'FOLIO: ':'REFERENCIA ORIGINAL: ')+ref+'*',new Date(job.at).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}),''];
+ if(job.client)lines.push('Cliente: '+job.client);
+ for(const r of job.rows)lines.push(r.name+' · '+r.id,String(r.qty)+' × '+money(r.unit)+' = '+money(r.total)+(r.special||Math.round(r.qty*r.unit)!==r.total?' (importe acordado)':''));
+ lines.push('','Subtotal: '+money(job.subtotal),'Flete: '+money(job.flete),'*TOTAL: '+money(job.subtotal+job.flete)+'*');
+ if(job.address)lines.push('Dirección: '+job.address);
+ if(job.phone)lines.push('Teléfono: '+job.phone);
+ const label={cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',credit:'POR COBRAR',unknown:'SIN CLASIFICAR'}[method]||'SIN CLASIFICAR';
+ lines.push('Método registrado: '+label,'ESTADO REGISTRADO: '+({pagado:'PAGADO',cobrar:'POR COBRAR',none:'SIN ESPECIFICAR'}[job.state]||'SIN ESPECIFICAR'),'Gracias por su preferencia.');
+ return {text:lines.join('\n'),guest:!!guest,folio:ref,kind:'venta',at:new Date().toISOString()};
+}
+function guardarTicketVenta(job,method,guest){const t=ventaShare(job,method,guest);rememberShare(t);return t}
+function compartirTicketHistorial(job,method){const t=ventaShare(job,method,esInvitado());showShare(t)}
 function shareUI(){
  if(shareDialog)return;
  const el=(tag,text,parent)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(parent)parent.append(x);return x};
  const b=(text,parent,fn)=>{const x=el('button',text,parent);x.type='button';x.onclick=fn;return x};
  shareDialog=el('dialog',undefined,document.body);shareDialog.id='nv3045-share';
- el('h3','Ticket de pedido listo',shareDialog);
+ el('h3','Ticket listo para compartir',shareDialog);
  shareNotice=el('p','',shareDialog);shareNotice.setAttribute('role','status');
  sharePreview=el('pre','',shareDialog);
  shareLink=el('a','Abrir WhatsApp',shareDialog);shareLink.target='_self';shareLink.rel='noopener noreferrer';shareLink.className='nv3045-primary';
@@ -187,7 +206,7 @@ function shareUI(){
 }
 function showShare(t){
  shareUI();shareTicket=t;sharePreview.textContent=t.text;
- shareNotice.textContent=t.guest?'Envía este ticket al WhatsApp del negocio.':'Elige el grupo Pedidos en WhatsApp y pulsa Enviar. El ticket ya está registrado; abrirlo otra vez no crea otra venta.';
+ shareNotice.textContent=t.guest?'Envía este ticket al WhatsApp del negocio.':t.kind==='venta'?'Elige el cliente o el grupo Pedidos en WhatsApp. Compartir conserva el identificador y no registra otra venta.':'Elige el grupo Pedidos en WhatsApp y pulsa Enviar. El ticket ya está registrado; abrirlo otra vez no crea otra venta.';
  shareLink.href=whatsappURL(t);
  shareNative.hidden=t.guest||typeof navigator.share!=='function';
  if(!shareDialog.open)shareDialog.showModal();
@@ -488,6 +507,6 @@ function init(){
  let attempts=0;
  const timer=setInterval(()=>{if(mount()||++attempts>=20)clearInterval(timer)},350);
 }
-window.NAVARRO_CAJA_EXPRES_V3=Object.freeze({version:5,modo:'carrito-visible',prepararFinalizacion:prepareFinalPayment,calcular:quote,calcularDinero:parseMoney,notaPedido,metodoConfirmado:confirmedMethodForTicket,limpiarMetodo:clearPayment,guardarTicketPedido});
+window.NAVARRO_CAJA_EXPRES_V3=Object.freeze({version:5,modo:'carrito-visible',prepararFinalizacion:prepareFinalPayment,calcular:quote,calcularDinero:parseMoney,notaPedido,metodoConfirmado:confirmedMethodForTicket,limpiarMetodo:clearPayment,guardarTicketPedido,guardarTicketVenta,compartirTicketHistorial});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
