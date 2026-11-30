@@ -307,7 +307,7 @@ function suggest(raw){
  if(correction||/\d|[½¼¾]|\b(?:MEDIA|MEDIO|OCTAVO|OCTAVOS|CUARTO|CUARTOS)\b/i.test(raw)){
    return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
  }
- const matches=tk.map(expand);if(matches.some(x=>!x.matches.length))return [];
+ const matches=tk.map(expand);if(matches.some(x=>!x.matches.length))return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
  const sets=matches.map(m=>{
   const s=new Set();for(const w of m.matches.slice(0,45))for(const pos of (posting.get(w)||[]))s.add(pos);
   return s;
