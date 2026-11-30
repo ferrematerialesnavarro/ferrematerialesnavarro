@@ -85,7 +85,7 @@ function makeRow(entry){
  const heading=document.createElement('div');heading.className='nv-history-heading';
  const left=document.createElement('strong');
  const d=new Date(entry.receivedAt||job.at);
- left.textContent=(job.folio?'Folio '+job.folio+' · ':'')+(isNaN(d.getTime())?'Ticket':d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}));
+ left.textContent=(job.folio?'Folio '+job.folio+' · ':'Ref. '+job.jobId+' · ')+(isNaN(d.getTime())?'Ticket':d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}));
  const right=document.createElement('strong');right.textContent=money(job.subtotal+job.flete);
  heading.append(left,right);wrap.appendChild(heading);
  const text=document.createElement('p');
@@ -110,6 +110,8 @@ function makeRow(entry){
   finally{copy.disabled=false;copy.textContent='🖨 Reimprimir'}
  });
  actions.appendChild(copy);
+ const share=document.createElement('button');share.type='button';share.textContent='WhatsApp';
+ share.addEventListener('click',()=>{try{const api=window.NAVARRO_CAJA_EXPRES_V3?.compartirTicketHistorial;if(typeof api!=='function')throw Error('Recarga NAVARRO 360.');api(job,entry.paymentMethod)}catch(e){setMessage(e.message,true)}});actions.appendChild(share);
  const detailsButton=document.createElement('button');detailsButton.type='button';detailsButton.textContent='Ver artículos';
  detailsButton.addEventListener('click',()=>{
   let detailsNode=wrap.querySelector('.nv-history-details');
@@ -162,7 +164,7 @@ function mount(){
   '.nv-history-warning{font:12px/1.5 system-ui;color:#67796d}'+
   '.nv-history-item{border:1px solid #d4e3d7;border-radius:12px;padding:11px;margin:8px 0}'+
   '.nv-history-heading{display:flex;justify-content:space-between;gap:10px;font:14px system-ui}.nv-history-item p{font:12px system-ui;color:#5c7160;margin:6px 0 9px}'+
-  '.nv-history-actions{display:flex;gap:8px}.nv-history-actions button{flex:1;min-height:43px;border:0;border-radius:9px;background:#1a6944;color:white;font:800 13px system-ui}'+
+  ' .nv-history-actions{display:flex;flex-wrap:wrap;gap:8px}.nv-history-actions button{flex:1;min-height:43px;border:0;border-radius:9px;background:#1a6944;color:white;font:800 13px system-ui}'+
   '.nv-history-actions button+button{background:#e6f1e9;color:#215c38}.nv-history-actions button:disabled{opacity:.5}'+
   '.nv-history-details{font:12px/1.7 system-ui;border-top:1px dashed #cbd8ce;margin-top:9px;padding-top:8px;overflow-wrap:anywhere}'+
   '#nv-history-status{font:800 12px/1.5 system-ui}';
