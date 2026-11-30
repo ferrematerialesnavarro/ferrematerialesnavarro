@@ -208,7 +208,7 @@ const quoteMoney=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}
 const quoteQty=new Intl.NumberFormat('es-MX',{maximumFractionDigits:3});
 function quoteClean(x,n){return String(x??'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,n)}
 function quoteData(d){
- if(!d||d.kind!=='presupuesto'||!Array.isArray(d.rows)||!d.rows.length||d.rows.length>100)throw Error('Presupuesto no válido.');
+ if(!d||!['presupuesto','venta'].includes(d.kind)||!Array.isArray(d.rows)||!d.rows.length||d.rows.length>100)throw Error('Presupuesto no válido.');
  const folio=String(d.folio||d.id||'');
  if(!/^(?:P-)?[0-9]{4,12}$/.test(folio))throw Error('No hay folio válido para compartir.');
  const at=new Date(d.at);
@@ -220,13 +220,13 @@ function quoteData(d){
  });
  const subtotal=rows.reduce((a,r)=>a+r.total,0),flete=d.flete??0;
  if(!Number.isSafeInteger(subtotal)||subtotal!==d.subtotal||![0,5000].includes(flete)||!Number.isSafeInteger(subtotal+flete))throw Error('Los importes del presupuesto no coinciden.');
- return {folio,at:at.toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'medium',timeStyle:'short'}),client:quoteClean(d.client,100),rows,subtotal,flete,total:subtotal+flete};
+ return {kind:d.kind,folio,at:at.toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'medium',timeStyle:'short'}),client:quoteClean(d.client,100),rows,subtotal,flete,total:subtotal+flete};
 }
 function quoteText(q){
  const pesos=c=>quoteMoney.format(c/100);
- const lines=['*FERREMATERIALES NAVARRO*','*COTIZACIÓN · Folio '+q.folio+'*',q.at+(q.client?'\nCliente: '+q.client:''),''];
+ const lines=['*FERREMATERIALES NAVARRO*','*'+(q.kind==='venta'?'VENTA GUARDADA':'COTIZACIÓN')+' · Folio '+q.folio+'*',q.at+(q.client?'\nCliente: '+q.client:''),''];
  for(const r of q.rows)lines.push(r.name+' · '+r.id,quoteQty.format(r.qty)+' × '+pesos(r.unit)+' = '+pesos(r.total)+(r.agreed?' (importe acordado)':''));
- lines.push('','Subtotal: '+pesos(q.subtotal),'Flete: '+pesos(q.flete),'*TOTAL: '+pesos(q.total)+' MXN*','','Cotización, no comprobante de pago. Sujeta a confirmar existencias.','Gracias por su preferencia.','WhatsApp del negocio: +52 56 3912 9040');
+ lines.push('','Subtotal: '+pesos(q.subtotal),'Flete: '+pesos(q.flete),'*TOTAL: '+pesos(q.total)+' MXN*','',(q.kind==='venta'?'Venta guardada, aún no finalizada.':'Cotización, sujeta a confirmar existencias.')+' No es comprobante de pago.','Gracias por su preferencia.','WhatsApp del negocio: +52 56 3912 9040');
  return lines.join('\n');
 }
 function wrapQuote(ctx,text,max){
@@ -262,7 +262,7 @@ function quoteCanvas(q,logo){
  const start=logo?.complete&&logo.naturalWidth?174:40;
  function text(t,x,y,font='24px system-ui',color='#183b29',align='left'){ctx.font=font;ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='top';ctx.fillText(t,x,y)}
  text('FERREMATERIALES NAVARRO',start,42,'bold 27px system-ui');
- text('COTIZACIÓN · '+q.folio,start,84,'bold 30px system-ui');
+ text((q.kind==='venta'?'VENTA GUARDADA':'COTIZACIÓN')+' · '+q.folio,start,84,'bold 30px system-ui');
  text(q.at,start,128,'22px system-ui','#50675a');
  let y=170;
  for(const l of clientLines){text(l,40,y,'22px system-ui');y+=28}
@@ -284,7 +284,7 @@ function quoteCanvas(q,logo){
  ctx.fillStyle='#205e40';ctx.fillRect(26,y,848,63);
  text('TOTAL MXN',42,y+15,'bold 28px system-ui','#fff');
  text(pesos(q.total),852,y+15,'bold 30px system-ui','#fff','right');y+=83;
- text('Cotización, no comprobante de pago.',42,y,'22px system-ui');y+=29;
+ text(q.kind==='venta'?'Venta guardada, no comprobante de pago.':'Cotización, no comprobante de pago.',42,y,'22px system-ui');y+=29;
  text('Sujeta a confirmar existencias. Gracias por su preferencia.',42,y,'21px system-ui');y+=29;
  text('WhatsApp: +52 56 3912 9040',42,y,'21px system-ui','#205e40');
  return canvas;
@@ -301,8 +301,8 @@ function openQuote(d){
  const dlg=make('dialog',undefined,document.body);quoteDialog=dlg;dlg.id='nv-quote-v3064';
  dlg.style.cssText='width:min(91vw,520px);max-height:85dvh;overflow:auto;box-sizing:border-box;border:1px solid #c5d9ca;border-radius:14px;padding:14px;background:white;color:#183b29;font:14px system-ui';
  const btn=(label,fn)=>{const b=button(label,dlg,fn);b.style.cssText='width:100%;min-height:44px;margin:5px 0;border:1px solid #c5d9ca;border-radius:9px;background:#205e40;color:white;font:750 14px system-ui';return b};
- make('h3','Cotización digital · '+q.folio,dlg);
- make('p','Revisa el presupuesto y elige el contacto de WhatsApp. No se registrará una venta.',dlg);
+ make('h3',(q.kind==='venta'?'Venta guardada':'Cotización digital')+' · '+q.folio,dlg);
+ make('p','Revisa el documento y elige el contacto de WhatsApp. Compartir no registra una venta.',dlg);
  const notice=make('p','Preparando imagen con el logotipo…',dlg);notice.setAttribute('role','status');
  const image=make('img',undefined,dlg);image.alt='Vista previa de la cotización';image.hidden=true;image.style.cssText='width:100%;height:auto;border:1px solid #d4e2d8;border-radius:8px';
  let file=null;
@@ -361,7 +361,7 @@ function render(){
   make('small',(d.shared?'Caja '+d.sourceBox+' · Compartido · ':'Guardado en este dispositivo · ')+new Date(d.at).toLocaleString('es-MX')+' · '+Object.keys(d.cart).length+' productos'+total,row);
   const actions=make('div',undefined,row);
   button('Recuperar',actions,()=>d.shared?recoverShared(d):recover(d));
-  if(quote){button('Imprimir',actions,()=>{if(linked()&&!busy)print(d)});button('Compartir cotización',actions,()=>{if(linked()&&!busy)openQuote(d)});}
+  if(quote)button('Imprimir',actions,()=>{if(linked()&&!busy)print(d)});button(quote?'Compartir cotización':'Compartir venta guardada',actions,()=>{if(linked()&&!busy)openQuote(d)});
   button('Eliminar',actions,()=>{if(d.shared){void deleteShared(d);return}if(busy||!linked()||!confirm('¿Eliminar este documento guardado?'))return;try{store(load().filter(x=>x.id!==d.id));render();sync()}catch(e){say(e.message)}});
  }
 }
