@@ -79,7 +79,7 @@
     const id=String(product[0]), name=String(product[1]);
     if (!/^\d{5,}$/.test(id)) continue;
     const tk=tokens(name,true), wordSet=new Set(tk), pos=rows.length;
-    rows.push({id,name,tk,wordSet,normalized:normalize(name,true),generic:!!(verified&&approved.isApproved(id,name))});
+    rows.push({id,name,tk,wordSet,flat:tk.join(' '),normalized:normalize(name,true),generic:!!(verified&&approved.isApproved(id,name))});
     for (const token of wordSet) {
       let set=tokenIndex.get(token);
       if (!set) tokenIndex.set(token,set=new Set());
@@ -157,10 +157,11 @@
     return selected;
   }
   let lastCorrection='';
+  const nameOrder=new Intl.Collator('es',{numeric:true});
   function score(row,q) {
     let value=0;
     for (const token of q.tk) value+=row.wordSet.has(token)?18:4;
-    const flat=row.tk.join(' '), phrase=q.tk.join(' ');
+    const flat=row.flat, phrase=q.phrase;
     if (flat===phrase) value+=250;
     else if (flat.startsWith(phrase+' '))value+=100;
     else if (flat.includes(phrase))value+=60;
@@ -198,23 +199,25 @@
         }
       }
     }
-    const q={tk,normalized};
+    const q={tk,normalized,phrase:tk.join(' ')};
     // No ocultar productos del Grupo Truper: mostrar todos los nombres relacionados.
     // La procedencia prevalece sobre la relevancia para que los genéricos siempre
     // aparezcan primero; dentro de cada grupo se ordena por coincidencia.
-    selected.sort((a,b)=>
-      Number(b.generic)-Number(a.generic) ||
-      score(b,q)-score(a,q) ||
-      a.name.localeCompare(b.name,'es',{numeric:true}) ||
-      a.id.localeCompare(b.id)
+    // Calcular la relevancia una vez por producto, no en cada comparación.
+    const ranked=selected.map(row=>({row,points:score(row,q)}));
+    ranked.sort((a,b)=>
+      Number(b.row.generic)-Number(a.row.generic) ||
+      b.points-a.points ||
+      nameOrder.compare(a.row.name,b.row.name) ||
+      a.row.id.localeCompare(b.row.id)
     );
-    return selected.map(x=>{
+    return ranked.map(({row:x})=>{
       const p=dictionary.get(x.id);
       return {...p,display:p.name,cat:'Catálogo general',sub:'',img:imgFor(x.id)};
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3059-medidas-contextuales',
+    version:'3062-busqueda-rapida',
     correction:()=>lastCorrection,
     total:rows.length,
     genericos:rows.filter(x=>x.generic).length,
@@ -308,23 +311,7 @@ function suggest(raw){
    return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
  }
  const matches=tk.map(expand);if(matches.some(x=>!x.matches.length))return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
- const sets=matches.map(m=>{
-  const s=new Set();for(const w of m.matches.slice(0,45))for(const pos of (posting.get(w)||[]))s.add(pos);
-  return s;
- }).sort((a,b)=>a.size-b.size);
- const items=[];
- for(const pos of sets[0]){
-  if(sets.some(s=>!s.has(pos)))continue;
-  const p=rows[pos];let score=0;
-  for(const token of tk)score+=p.words.has(token)?24:p.tk.some(w=>w.startsWith(token))?14:3;
-  if(p.normalized===normalized)score+=140;
-  else if(p.normalized.startsWith(normalized))score+=90;
-  else if(p.normalized.includes(normalized))score+=35;
-  score+=Math.max(0,13-p.tk.length);
-  items.push({p,score});
- }
- items.sort((a,b)=>Number(b.p.generic)-Number(a.p.generic)||b.score-a.score||
-   a.p.name.localeCompare(b.p.name,'es',{numeric:true}));
+ // Los productos sugeridos ya están ordenados por el motor principal.
  const out=[], last=matches[matches.length-1],lastWord=tk[tk.length-1];
  for(const word of last.completing){
   if(out.length>=2)break;
