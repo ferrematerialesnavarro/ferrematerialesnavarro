@@ -79,7 +79,8 @@ const nv23Products=new Map();const nv25PublishedCodes=new Set();
 const categories=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
 const subs=['Todos','Cementos y morteros','Pegapisos y acabados','Arenas y agregados','Acero y estructuras','Ladrillos y paneles'];
 const toolSubs=['Todos',...new Set(publicList.filter(p=>p.cat==='Herramientas').map(p=>p.sub).filter(Boolean))];
-const q=s=>document.querySelector(s),money=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n);
+const pesosFormatter=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+const q=s=>document.querySelector(s),money=n=>pesosFormatter.format(n);
 const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // NAVARRO 360 DECIMALES WHATS V2: cantidad decimal visible y con cero inicial.
@@ -191,12 +192,15 @@ function productResults(){
   // Búsqueda por código siempre exacta, en los 17,835 artículos disponibles.
   const entered=String(search||'').trim();
   const code=entered==='00'?'00000':entered.replace(/\s+/g,'');
-  const photoFor=id=>publicList.find(x=>x.id===id)?.img||window.NAVARRO_FOTOS_PAGINA?.[id]||'';
+  // Índice temporal por búsqueda: respeta altas y fotos actualizadas, y la primera ficha de cada código.
+  let featuredById;
+  const featured=id=>{if(!featuredById){featuredById=new Map();for(const p of publicList)if(!featuredById.has(p.id))featuredById.set(p.id,p)}return featuredById.get(id)};
+  const photoFor=id=>featured(id)?.img||window.NAVARRO_FOTOS_PAGINA?.[id]||'';
   if (/^\d{5,}$/.test(code)) {
     nameMatches=0;
     const item=dictionary.get(code);
     if (!item)return [];
-    const feat=publicList.find(x=>x.id===code);
+    const feat=featured(code);
     return [{...item,display:displayNames[item.id]||item.name,cat:feat?.cat||'Por código',sub:feat?.sub||'',img:photoFor(item.id),photo:feat?.photo||''}];
   }
   if (/^\d+$/.test(code)) {nameMatches=0;return [];} // Código incompleto: nunca adivinar.
