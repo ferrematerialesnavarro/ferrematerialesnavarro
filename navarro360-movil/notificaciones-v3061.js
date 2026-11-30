@@ -13,7 +13,7 @@ const groups=[
 function queues(keys){
  const unique=new Set(keys);
  return groups.map(([id,prefix,label])=>({id,label,count:[...unique].filter(k=>k.startsWith(prefix)).length})).concat(
-  [{id:'order',label:'Pedido en curso o sin confirmar',count:Number(unique.has('navarro-pedido-invitado-pendiente'))}]);
+  [{id:'order',label:'Pedido en curso o sin confirmar',count:Number(unique.has('navarro-pedido-invitado-pendiente'))},{id:'closure',label:'Venta pendiente de cierre',count:Number(unique.has('navarro-v3066-impresion-aceptada'))}]);
 }
 function lowStock(base,read,product,frequent=[]){
  const ids=new Set(frequent);
@@ -98,7 +98,7 @@ function init(){
     if(cartOK===false)line(content,'Carrito sin guardado confirmado','Recarga y revisa cantidades e importes antes de finalizar.',true);
     if(!q)line(content,'Colas no disponibles','No se pudo leer el almacenamiento local.',true);
     else{
-     for(const r of q)if(r.count)line(content,r.label+': '+r.count,r.id==='old'?'Verifica en el panel antes de repetir.':r.id==='order'?'Revisa el pedido actual antes de crear otro.':'Consulta la función correspondiente; los registros no se eliminan desde aquí.',true);
+     for(const r of q)if(r.count)line(content,r.label+': '+r.count,r.id==='closure'?'Abre el carrito y usa Revisar cierre pendiente. No repitas el cobro.':r.id==='old'?'Verifica en el panel antes de repetir.':r.id==='order'?'Revisa el pedido actual antes de crear otro.':'Consulta la función correspondiente; los registros no se eliminan desde aquí.',true);
      if(!pending)line(content,'Sin operaciones en las colas locales','Esto no confirma que el panel general haya recibido todos los tickets.');
     }
     line(content,'Inventario público',inv?.publico?.error?'Falló la última consulta.':date&&age<=600000?'Última consulta reciente: '+new Date(date).toLocaleString('es-MX'):date?'Última actualización antigua: '+new Date(date).toLocaleString('es-MX'):'Aún sin consulta confirmada.',inv?.publico?.error===true||age>600000);
