@@ -221,9 +221,9 @@ async function saleHash(job,method,mode){
  return Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
 }
 async function allocateFolio(job,method,mode){
- const ctx=folioContext();if(!ctx){if(pair&&localStorage.getItem(FOLIO_ACTIVE))throw Error('Reconoce esta caja antes de finalizar con folio compartido.');return job}
+ const ctx=folioContext();if(!ctx){if(pair)throw Error('Reconoce esta caja antes de finalizar con folio compartido.');return job}
  const perform=async()=>{
-  const check=await folioRequest(ctx,{action:'check'});if(!check)return job;
+  const check=await folioRequest(ctx,{action:'check'});if(!check)throw Error('No se confirmó el módulo Folios V30.3. Reinicia solo el puente antes de finalizar.');
   if(check.version!==303)throw Error('Versión de folios no compatible.');
   localStorage.setItem(FOLIO_ACTIVE,'1');
   const hash=await saleHash(job,method,mode),key=FOLIO_PENDING+ctx.box;
@@ -656,6 +656,7 @@ function setupReports(button){
     if(!x.reportSaved){if(!queueReport(x.job,x.meta))throw Error('No se pudo guardar el reporte.');x.reportSaved=true;keepAccepted(x)}
     if(!x.historySaved){if(window.NAVARRO_HISTORIAL?.record?.(x.job,x.meta.paymentMethod)!==true)throw Error('No se pudo guardar el historial.');x.historySaved=true;keepAccepted(x)}
     await confirmCloseFolio(x);
+    try{window.NAVARRO_CAJA_EXPRES_V3?.guardarTicketVenta?.(x.job,x.meta.paymentMethod,!pair)}catch{}
     if(!confirm('Registro del ticket completado. El carrito actual es distinto y se conservará. ¿Retirar el aviso? Verifica que no corresponda a la venta ya cobrada.'))return;
     releaseFolio(x.job);localStorage.removeItem(PRINT_ACCEPTED);status('Cierre recuperado sin reimprimir; carrito actual conservado.',false);
    }else await closeAccepted(x);
@@ -733,6 +734,7 @@ async function closeAccepted(x){
  }
  await confirmCloseFolio(x);
  if(!await matchesClose(x))throw Error('El carrito o el pago cambió. Se conservaron los datos actuales. Utiliza Revisar cierre pendiente.');
+ try{window.NAVARRO_CAJA_EXPRES_V3?.guardarTicketVenta?.(job,method,!pair)}catch{}
  resetPrintedSale(job,x.version,x.printed!==false);
  if(Object.keys(read('navarro_cart_v1')).length||window.NAVARRO_CART_STORAGE_V3057?.ok?.()===false)throw Error('El ticket ya fue aceptado. Se conserva el cierre hasta verificar que el carrito se vació.');
  localStorage.removeItem(PRINT_ACCEPTED);
