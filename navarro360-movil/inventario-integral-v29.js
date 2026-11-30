@@ -30,7 +30,33 @@ function inventoryCore(){
   for(const [code,p] of a)if(!b.has(code))out.push({at,code,name:p.name,type:'Ya no aparece en publicación'});
   return out;
  }
- return {norm,validCode,combine,restock,groups,known,similar,changes};
+ const acceptedTypes=new Set(['Alta aceptada por Windows','Corrección aceptada por Windows','Conteo aceptado por Windows','Precio oficial aceptado por Windows']);
+ function category(x){
+  if(x.type==='Precio oficial aceptado por Windows'||x.type==='Cambio de precio')return 'precio';
+  if(x.type==='Conteo aceptado por Windows')return 'stock';
+  if(x.type==='Alta aceptada por Windows'||x.type==='Alta publicada')return 'alta';
+  if(x.type==='Corrección aceptada por Windows'||/^Cambio de (nombre|categoría|unidad)$/.test(x.type))return 'correccion';
+  return 'otro';
+ }
+ function confirmed(x){return acceptedTypes.has(x.type)}
+ function appendConfirmed(old,event){
+  if(!old||typeof old!=='object'||!Array.isArray(old.history))throw Error('Historial local inválido; no se sobrescribió.');
+  if(event.eventId&&old.history.some(x=>x?.eventId===event.eventId&&x?.type===event.type))return old;
+  return {...old,history:[event,...old.history].slice(0,500)};
+ }
+ function selectHistory(history,{query='',kind='all',source='all',box='all',date=''}={}){
+  const words=norm(query).split(' ').filter(Boolean);
+  const formatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'});
+  return (Array.isArray(history)?history:[]).filter(x=>{
+   if(!x||typeof x.type!=='string'||!validCode(x.code)||!Number.isFinite(Date.parse(x.at)))return false;
+   if(kind!=='all'&&category(x)!==kind)return false;
+   if(source!=='all'&&(source==='confirmed')!==confirmed(x))return false;
+   if(box!=='all'&&(confirmed(x)?String(x.box||'Sin identificar'):'Sin identificar')!==box)return false;
+   if(date&&formatter.format(new Date(x.at))!==date)return false;
+   return words.every(w=>norm([x.code,x.name,x.type,x.box,x.before,x.after].join(' ')).includes(w));
+  }).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+ }
+ return {norm,validCode,combine,restock,groups,known,similar,changes,confirmed,appendConfirmed,selectHistory};
 }
 
 (function(){
@@ -65,11 +91,27 @@ function recordPublic(next,at){
 function observed(e){
  const inv=window.NAVARRO_INVENTARIO_V22?.estado?.();if(!allowed()&&!(inv?.impresora&&inv?.reconocido))return;
  const d=e.detail;if(!d||!core.validCode(d.code)||!['Alta aceptada por Windows','Corrección aceptada por Windows','Conteo aceptado por Windows'].includes(d.type))return;
- const old=read(KEY,{last:null,history:[]}),h=Array.isArray(old.history)?old.history:[];
- const event={at:new Date().toISOString(),code:String(d.code),name:String(d.name||d.code).slice(0,120),type:d.type,before:d.before,after:d.after,box:String(d.box||window.NAVARRO_CENTRO_AMPLIADO_V27?.estado?.().caja||inv?.caja||'Sin identificar')};
- if(!persist(KEY,{...old,history:[event,...h].slice(0,500)}))publicError='No se pudo guardar el historial en este navegador.';
+ const boxes=['COMPUTADORA','PABLO','DIANA','GOLI'];
+ const candidate=d.box||(inv?.reconocido?inv.caja:null)||window.NAVARRO_CENTRO_AMPLIADO_V27?.estado?.().caja;
+ const event={at:new Date().toISOString(),code:String(d.code),name:String(d.name||d.code).slice(0,120),type:d.type,before:d.before,after:d.after,box:boxes.includes(candidate)?candidate:'Sin identificar'};
+ if(typeof d.eventId==='string'&&/^[0-9a-z-]{8,80}$/i.test(d.eventId))event.eventId=d.eventId;
+ saveEvent(event);
+}
+function saveEvent(event){
+ try{
+  const raw=localStorage.getItem(KEY),old=raw===null?{last:null,history:[]}:JSON.parse(raw);
+  const next=core.appendConfirmed(old,event);
+  if(next!==old&&!persist(KEY,next))throw Error('No se pudo guardar el historial.');
+  renderHistory();
+ }catch(e){publicError=e.message||'No se pudo guardar el historial en este navegador.';if(historyNotice)historyNotice.textContent=publicError}
 }
 window.addEventListener('navarro:v29:confirmed',observed);
+window.addEventListener('navarro:precio-oficial-confirmado',e=>{
+ const d=e.detail;
+ if(!d||!core.validCode(d.code)||!['COMPUTADORA','PABLO','DIANA','GOLI'].includes(d.box)||!Number.isSafeInteger(d.after)||d.after<=0||!Number.isSafeInteger(d.before)||d.before<=0||typeof d.id!=='string'||!/^[0-9a-z-]{8,80}$/i.test(d.id))return;
+ const p=window.NAVARRO_PRECIOS_CATALOGO?.get?.(String(d.code));
+ saveEvent({eventId:d.id,at:Number.isFinite(Date.parse(d.at))?new Date(d.at).toISOString():new Date().toISOString(),code:String(d.code),name:String(p?.name||d.code).slice(0,120),type:'Precio oficial aceptado por Windows',before:d.before,after:d.after,box:d.box,cents:true});
+});
 async function refresh(){
  if(busy)return;busy=true;publicFresh=false;render();
  try{
@@ -85,6 +127,7 @@ async function refresh(){
  finally{busy=false;rebuild();render();showSimilar();}
 }
 let area,status,stats,minField,targetField,search,filter,results,historyBox,more,actions,matchCount;
+let historySearch,historyKind,historySource,historyDate,historyActor,historyNotice,historyMore,historyLimit=40,historySignature='';
 const tiles=new Map();
 const filters=[['all','Todos','Catálogo de mercancía','#345d53'],['available','Disponibles','Existencia mayor a cero','#17643e'],['low','Stock bajo','Existencia positiva hasta el mínimo','#8a5207'],['zero','Agotados','Existencia confirmada en cero','#a62d2d'],['restock','Por resurtir','Agotados y stock bajo','#80530c'],['unknown','Por verificar','Sin existencia reciente válida','#53616d']];
 function settings(){const min=Number(minField?.value),target=Number(targetField?.value);return Number.isFinite(min)&&Number.isFinite(target)&&min>=0&&target>min&&target<=100000000&&minField?.value!==''&&targetField?.value!==''?{min,target}:null}
@@ -114,10 +157,38 @@ function render(){
   button('Buscar para ajustar stock',r,()=>{if(!allowed())return;$('nv26-close')?.click();const input=$('search')||$('search-mobile');if(input){input.value=p.code;input.dispatchEvent(new Event('input',{bubbles:true}));$('products')?.scrollIntoView({block:'start'});}});
  }
  more.hidden=list.length<=limit;more.textContent='Ver más ('+Math.min(limit,list.length)+' de '+list.length+')';
- historyBox.replaceChildren();
- const h=read(KEY,{history:[]}).history;
- if(!Array.isArray(h)||!h.length)el('p','Aún no hay cambios observados en esta caja. La primera consulta establece la referencia.',historyBox);
- else for(const x of h.slice(0,40)){const r=el('p',undefined,historyBox);r.textContent=new Date(x.at).toLocaleString('es-MX')+' · '+x.type+' · '+x.code+' '+x.name+(x.before!==undefined?' · '+x.before+' → '+x.after:'')+(x.box?' · '+x.box:'');}
+ renderHistory();
+}
+function filteredHistory(){
+ const raw=localStorage.getItem(KEY),data=raw===null?{history:[]}:JSON.parse(raw);
+ if(!Array.isArray(data?.history))throw Error('Historial local inválido. No se modificó.');
+ return core.selectHistory(data.history,{query:historySearch?.value,kind:historyKind?.value,source:historySource?.value,box:historyActor?.value,date:historyDate?.value});
+}
+const histMoney=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+function displayValue(x,v){
+ if(v===undefined||v===null)return 'Sin dato';
+ if(x.cents&&Number.isSafeInteger(v))return histMoney.format(v/100);
+ if((x.type==='Alta aceptada por Windows'||x.type==='Cambio de precio')&&typeof v==='number')return histMoney.format(v);
+ return String(v);
+}
+function renderHistory(){
+ if(!historyBox||!allowed()||!$('nv3063-auditoria')?.open)return;
+ try{
+  const h=filteredHistory(),shown=h.slice(0,historyLimit),sig=JSON.stringify([h.length,shown]);
+  if(sig===historySignature&&historyBox.childNodes.length)return;historySignature=sig;
+  historyNotice.textContent=h.length+' movimiento(s) local(es) coincidente(s).';
+  historyBox.replaceChildren();
+  if(!h.length)el('p','No hay movimientos con estos filtros.',historyBox);
+  for(const x of shown){
+   const row=el('div',undefined,historyBox);row.className='nv27-row';
+   el('strong',x.type+' · '+x.name,row);
+   el('small',x.code+' · '+new Date(x.at).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}),row);
+   el('small',core.confirmed(x)?'Caja: '+(x.box||'Sin identificar'):'Cambio observado en publicación · autor desconocido',row);
+   if(x.before!==undefined||x.after!==undefined)el('small',(x.before!==undefined?displayValue(x,x.before)+' → ':'')+displayValue(x,x.after),row);
+  }
+  historyMore.hidden=h.length<=historyLimit;historyMore.textContent='Ver más ('+shown.length+' de '+h.length+')';
+ }catch(e){historySignature='';historyBox.replaceChildren();historyNotice.textContent=e.message||'No se pudo leer el historial.';historyMore.hidden=true}
+
 }
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=el('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
 function csvCell(v){let s=String(v??'');if(/^[\s]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
@@ -147,10 +218,24 @@ if(sec){
  search.addEventListener('input',()=>{limit=60;render()});
  matchCount=el('p','',actions);matchCount.setAttribute('role','status');
  results=el('div',undefined,actions);more=button('Ver más',actions,()=>{limit+=60;render()});
- el('h3','Historial de cambios observados',actions);
- el('p','Registro local de esta caja (hasta 500 eventos). Incluye cambios publicados observados y operaciones aceptadas registradas en esta sesión; no es auditoría central ni recupera cambios anteriores.',actions);
- historyBox=el('div',undefined,actions);
- button('Exportar historial JSON',actions,()=>{if(allowed())download('navarro-historial-local.json',JSON.stringify(read(KEY,{history:[]}).history||[],null,2),'application/json')});
+ const audit=el('details',undefined,actions);audit.id='nv3063-auditoria';audit.style.cssText='margin-top:15px;padding:10px;border:1px solid #bed4c5;border-radius:12px';
+ el('summary','Auditoría de movimientos',audit).style.cssText='font:850 16px system-ui;color:#205e40;cursor:pointer;padding:8px 0';
+ el('p','Hasta 500 eventos de este navegador. Los cambios publicados observados no identifican a la caja que los hizo. No es un historial central ni inalterable.',audit);
+ historySearch=el('input',undefined,audit);historySearch.type='search';historySearch.placeholder='Buscar nombre o código';historySearch.className='nv27-input';
+ function auditSelect(label,options){const l=el('label',label,audit);l.className='nv27-field';const f=el('select',undefined,l);for(const [v,t] of options)el('option',t,f).value=v;return f}
+ historyKind=auditSelect('Movimiento',[['all','Todos'],['precio','Precios'],['stock','Existencias'],['alta','Altas de productos'],['correccion','Correcciones'],['otro','Otros']]);
+ historySource=auditSelect('Origen',[['all','Todos'],['confirmed','Aceptados por Windows'],['observed','Observados en publicación']]);
+ historyActor=auditSelect('Caja registrada',[['all','Todas'],['COMPUTADORA','Computadora'],['PABLO','Pablo'],['DIANA','Diana'],['GOLI','Goli'],['Sin identificar','Sin identificar']]);
+ const dateLabel=el('label','Fecha (opcional)',audit);dateLabel.className='nv27-field';historyDate=el('input',undefined,dateLabel);historyDate.type='date';
+ historyNotice=el('p','',audit);historyNotice.setAttribute('role','status');
+ historyBox=el('div',undefined,audit);
+ historyMore=button('Ver más',audit,()=>{historyLimit+=40;renderHistory()});
+ for(const f of [historySearch,historyKind,historySource,historyActor,historyDate])f.addEventListener(f===historySearch?'input':'change',()=>{historyLimit=40;historySignature='';renderHistory()});
+ button('Limpiar filtros',audit,()=>{historySearch.value=historyDate.value='';historyKind.value=historySource.value=historyActor.value='all';historyLimit=40;historySignature='';renderHistory()});
+ button('Exportar consulta CSV',audit,()=>{if(!allowed())return;try{const h=filteredHistory(),lines=[['Fecha ISO','Tipo','Origen','Caja','Código','Producto','Antes','Después'],...h.map(x=>[x.at,x.type,core.confirmed(x)?'Aceptado por Windows':'Observado',core.confirmed(x)?x.box||'Sin identificar':'Sin identificar',x.code,x.name,displayValue(x,x.before),displayValue(x,x.after)])];download('navarro-auditoria-local.csv','\uFEFF'+lines.map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')}catch(e){historyNotice.textContent=e.message}});
+ button('Exportar historial completo JSON',audit,()=>{if(allowed())try{const raw=localStorage.getItem(KEY),h=raw===null?[]:JSON.parse(raw).history;if(!Array.isArray(h))throw Error('Historial inválido');download('navarro-historial-local.json',JSON.stringify(h,null,2),'application/json')}catch(e){historyNotice.textContent=e.message}});
+ audit.addEventListener('toggle',()=>{if(audit.open){historySignature='';renderHistory()}});
+ window.addEventListener('storage',e=>{if(e.key===KEY){historySignature='';renderHistory()}});
  $('nv26-entry')?.addEventListener('click',()=>{render();refresh()});
  $('nv27-navigation')?.addEventListener('click',e=>{if(e.target.closest('[data-v27-tab="inventario"]')){render();refresh()}});
  $('nv27-verify')?.addEventListener('click',()=>setTimeout(render,1500));
@@ -175,6 +260,6 @@ if(form){
  for(const field of [form.elements.name,form.elements.code])field.addEventListener('input',change);
  $('nv23-open')?.addEventListener('click',()=>{change();if(!publicFresh)refresh()});
 }
-window.NAVARRO_INVENTARIO_V29=Object.freeze({version:3049,refresh});
+window.NAVARRO_INVENTARIO_V29=Object.freeze({version:3063,refresh});
 render();
 })();
