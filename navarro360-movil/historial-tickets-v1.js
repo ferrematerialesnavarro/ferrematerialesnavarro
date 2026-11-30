@@ -47,8 +47,10 @@ function persist(arr){
 }
 function record(job,paymentMethod){
  const fixed=validJob(job);if(!fixed)return false;
+ const all=load(),existing=all.find(x=>x.job.jobId===fixed.jobId);
+ if(existing&&(JSON.stringify(validJob(existing.job))!==JSON.stringify(fixed)||normalizeMethod(fixed.state,existing.paymentMethod)!==normalizeMethod(fixed.state,paymentMethod)))return false;
  if(fixed.creditClientId){try{if(window.NAVARRO_CLIENTES_V299?.record?.(fixed)!==true)throw Error('registro pendiente');}catch(e){window.alert('Venta recibida. No se pudo asociar el crédito ahora; conserva el ticket y revisa Clientes antes de registrar abonos.');}}
- const all=load();if(all.some(x=>x.job.jobId===fixed.jobId))return true;
+ if(existing)return true;
  const entry={job:fixed,paymentMethod:normalizeMethod(fixed.state,paymentMethod),receivedAt:new Date().toISOString(),copies:0,source:'cola_windows'};
  const next=[entry,...all].slice(0,MAX);
  if(persist(next)){refreshCount();return true}
