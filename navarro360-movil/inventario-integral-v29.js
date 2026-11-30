@@ -81,9 +81,9 @@ function rebuild(){
 }
 function recordPublic(next,at){
  if(!allowed())return;
- const old=read(KEY,{last:null,history:[]});
+ let old;try{const raw=localStorage.getItem(KEY);old=raw===null?{last:null,history:[]}:JSON.parse(raw);if(!old||!Array.isArray(old.history))throw Error('Historial local inválido; no se sobrescribió.');}catch(e){publicError=e.message;return;}
  const prev=Array.isArray(old.last)?old.last:null;
- const history=Array.isArray(old.history)?old.history:[];
+ const history=old.history;
  const stamp=Date.parse(at);if(prev&&(!Number.isFinite(stamp)||stamp<=Date.parse(old.at)))return;
  const delta=core.changes(prev,next,at);
  if(!persist(KEY,{last:next,at,history:[...delta.reverse(),...history].slice(0,500)}))publicError='No se pudo guardar el historial en este navegador.';
