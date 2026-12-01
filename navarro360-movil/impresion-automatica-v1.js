@@ -114,7 +114,7 @@ function setupPairUI(button){
  settings.addEventListener('click',()=>{err.textContent='';err.style.color='#9b2626';overlay.hidden=false;refreshPairUI();field.focus()});
  $('nv-printer-close').addEventListener('click',close);
  $('nv-printer-import').addEventListener('click',()=>{
-  try{applyPair(parsePairInput(field.value));close();status('✓ App vinculada. Ahora imprime con un solo toque.',false)}
+  try{const value=field.value.trim();if(value.includes('#navcaja=')){if(typeof window.NAVARRO_VINCULAR_CAJA_V3070?.abrir!=='function')throw Error('Recarga NAVARRO 360.');close();window.NAVARRO_VINCULAR_CAJA_V3070.abrir(value);return;}applyPair(parsePairInput(value));close();status('✓ App vinculada. Ahora imprime con un solo toque.',false)}
   catch(ex){err.style.color='#9b2626';err.textContent=ex.message||'Enlace inválido'}
  });
  $('nv-printer-copy').addEventListener('click',async()=>{
