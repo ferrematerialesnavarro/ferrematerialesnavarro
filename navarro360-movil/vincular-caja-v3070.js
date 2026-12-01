@@ -28,17 +28,51 @@ function completed(){
  return !!(d&&BOXES.includes(d.box)&&d.deviceId===i?.deviceId&&token(i?.deviceToken)&&p?.url===d.url&&token(p?.token)&&s?.url===d.url&&token(s?.token)&&s?.caja===d.box&&localStorage.getItem(LOCAL)===d.box);
 }
 function newDevice(){return {deviceId:crypto.randomUUID(),deviceToken:Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('')}}
+const standalone=()=>navigator.standalone===true||window.matchMedia?.('(display-mode: standalone)')?.matches===true;
+const ios=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
 let screen=null,busy=false;
-function launch(link){
+function showTransfer(link){
+ if(screen)return;
+ const invite=parse(link);
+ const full=location.origin+location.pathname+'?v=3071#navcaja='+String(link).trim().split('#navcaja=')[1];
+ screen=document.createElement('section');screen.id='nv3070-vincular';
+ screen.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#eef5ef;display:flex;align-items:center;justify-content:center;overflow:auto;padding:18px;box-sizing:border-box;color:#173c29;font:16px system-ui';
+ const box=document.createElement('div');box.style.cssText='width:100%;max-width:440px;background:white;border:1px solid #bfd8c6;border-radius:17px;padding:22px;box-sizing:border-box';screen.append(box);
+ const el=(t,x)=>{const e=document.createElement(t);e.textContent=x;box.append(e);return e};
+ el('h2','Instala y vincula tu caja');
+ el('p','Si vendes desde el icono de inicio del iPhone, vincula tu nombre dentro de esa aplicación, no aquí en Safari.');
+ el('p','1. Copia el enlace privado. 2. Abre NAVARRO 360 desde tu pantalla de inicio (o agrégalo desde Compartir). 3. En la app, toca Vincular mi caja y pega el enlace. 4. Selecciona tu nombre.');
+ const notice=el('p','');notice.setAttribute('role','status');
+ const input=el('textarea','');input.value=full;input.readOnly=true;input.rows=2;input.style.cssText='width:100%;box-sizing:border-box;font:16px system-ui';input.setAttribute('aria-label','Enlace privado de vinculación');input.hidden=true;
+ const btn=(label,fn)=>{const b=el('button',label);b.type='button';b.style.cssText='display:block;width:100%;min-height:46px;margin:9px 0;border:1px solid #c5d9c9;border-radius:10px;background:#205e40;color:white;font:750 15px system-ui';b.onclick=fn;return b};
+ btn('Copiar enlace privado',async()=>{try{await navigator.clipboard.writeText(full);notice.textContent='Copiado. Abre la aplicación de pantalla de inicio y pega allí el enlace.'}catch{input.hidden=false;input.focus();input.select();notice.textContent='Mantén presionado el enlace para copiarlo.'}});
+ btn('Continuar solamente en Safari',()=>{if(!confirm('¿Usarás Safari para vender? La aplicación de inicio necesitará su propia vinculación.'))return;screen.remove();screen=null;launch(full,true)});
+ btn('Cerrar',()=>{screen.remove();screen=null});
+ document.body.append(screen);
+}
+function installEntry(){
+ const root=document.getElementById('nv3071-vincular-inicio');
+ if(!root)return;
+ let done=false;try{done=completed()}catch{}
+ // El enlace privado sigue siendo obligatorio. No se concede identidad desde esta pantalla.
+ root.hidden=done||!standalone();
+ if(root.hidden)return;
+ const field=document.getElementById('nv3071-link'),note=document.getElementById('nv3071-notice'),go=document.getElementById('nv3071-go');
+ if(!field||!note||!go)return;
+ go.addEventListener('click',()=>{try{const value=field.value.trim();parse(value);launch(value,true);field.value='';note.textContent=''}catch(e){note.textContent=e.message||'Pega el enlace privado completo.'}});
+ document.getElementById('nv3071-paste')?.addEventListener('click',async()=>{try{field.value=await navigator.clipboard.readText();note.textContent='Enlace pegado. Pulsa Continuar.'}catch{field.focus();note.textContent='Mantén presionado el campo y selecciona Pegar.'}});
+}
+function launch(link,skipSafariGuide=false){
  const invite=parse(link);
  if(completed()&&!read(PENDING)){const d=read(DONE);if(d.url===invite.url){history.replaceState(null,'',location.pathname+location.search);alert('Este dispositivo ya está vinculado como '+d.box+'.');return}}
+ if(!skipSafariGuide&&ios()&&!standalone()){showTransfer(link);return}
  if(screen)return;
  screen=document.createElement('section');screen.id='nv3070-vincular';
  screen.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#eef5ef;display:flex;align-items:center;justify-content:center;overflow:auto;padding:18px;box-sizing:border-box;color:#173c29;font:16px system-ui';
  const box=document.createElement('div');box.style.cssText='width:100%;max-width:420px;background:white;border:1px solid #bfd8c6;border-radius:17px;padding:22px;box-sizing:border-box';
  screen.append(box);
  function el(tag,txt){const x=document.createElement(tag);x.textContent=txt;box.append(x);return x}
- el('h2','¿Quién eres?');el('p','Selecciona tu nombre. Solo tendrás que hacerlo una vez.');
+ el('h2','¿Quién eres?');el('p','Selecciona tu nombre. Solo tendrás que hacerlo una vez en esta aplicación.');
  const notice=el('p','');notice.setAttribute('role','status');notice.style.cssText='font-size:14px;font-weight:650;overflow-wrap:anywhere';
  const buttons=[];
  function button(label,fn){const b=el('button',label);b.type='button';b.style.cssText='display:block;width:100%;min-height:48px;margin:9px 0;border:1px solid #c5d9c9;border-radius:10px;background:#205e40;color:white;font:750 16px system-ui';b.onclick=fn;buttons.push(b);return b}
@@ -72,6 +106,6 @@ function launch(link){
  try{const p=read(PENDING);if(p&&p.url===invite.url&&p.code===invite.code)notice.textContent='Vinculación pendiente: '+p.box+'. Selecciona ese mismo nombre.'}catch{}
 }
 window.NAVARRO_VINCULAR_CAJA_V3070=Object.freeze({abrir:launch});
-function init(){if(location.hash.startsWith('#navcaja=')){try{launch(location.hash)}catch(e){alert(e.message)}}}
+function init(){installEntry();if(location.hash.startsWith('#navcaja=')){try{launch(location.hash)}catch(e){alert(e.message)}}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
