@@ -360,12 +360,21 @@ function init(){
  }
  function choose(i){
   const choice=options[i];if(!choice)return;
-  const value=choice.type==='product'?choice.id:choice.text;
-  const field=active;hide();
+  const field=active;
   if(!field)return;
-  field.value=value;
+  if(choice.type==='product'){
+   // Agregar la sugerencia sin reemplazar la consulta por su código.
+   const add=window.NAVARRO_ESCANER_AGREGAR;
+   if(typeof add!=='function'){window.alert('El carrito aún no está listo.');return;}
+   let result;try{result=add(choice.id)}catch(e){window.alert(e.message||'No se pudo agregar.');return;}
+   if(!result?.ok){if(result?.reason)window.alert(result.reason);return;}
+   try{sessionStorage.setItem('navarro_ultimo_producto_v1',String(choice.id))}catch{}
+   const item=popup.querySelector('[data-nv61="'+i+'"] .nv61-extra');
+   if(item)item.textContent='✓ Agregado al carrito · Puedes agregar más';
+   return;
+  }
+  hide();field.value=choice.text;
   field.dispatchEvent(new Event('input',{bubbles:true}));
-  document.getElementById('catalogo')?.scrollIntoView({behavior:'smooth',block:'start'});
  }
  function show(){
   if(!active||document.activeElement!==active||composing){hide();return;}
@@ -374,9 +383,9 @@ function init(){
   popup.innerHTML=options.map((x,i)=>{
    const word=x.type==='word';
    const secondary=word?(x.corrected?'Posible corrección · Toca para buscar':'Completar palabra · Toca para buscar'):
-     'Código '+esc(x.id)+(x.generic?' · Producto genérico':' · Catálogo');
+     'Código '+esc(x.id)+(x.generic?' · Producto genérico':' · Catálogo')+' · Toca para agregar';
    return '<button type="button" class="nv61-item" role="option" aria-selected="false" data-nv61="'+i+'">'+
-    '<span class="nv61-symbol" aria-hidden="true">'+(word?'⌕':'▣')+'</span>'+
+    '<span class="nv61-symbol" aria-hidden="true">'+(word?'⌕':'+')+'</span>'+
     '<span class="nv61-main"><span class="nv61-name">'+esc(word?x.text:x.name)+'</span>'+
     '<span class="nv61-extra">'+secondary+'</span></span></button>';
   }).join('');
@@ -412,6 +421,7 @@ function init(){
  window.addEventListener('scroll',position,{passive:true});
  window.addEventListener('resize',position,{passive:true});
  document.getElementById('clear-search')?.addEventListener('click',hide);
+ document.getElementById('clear-search-mobile')?.addEventListener('click',hide);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
