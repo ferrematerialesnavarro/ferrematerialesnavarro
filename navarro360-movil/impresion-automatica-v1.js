@@ -838,7 +838,8 @@ async function imprimirPresupuesto(d){
   const ctx=folioContext();
   if(!ctx)throw Error('Reconoce esta caja para guardar con folio compartido.');
   if(!navigator.locks?.request)throw Error('Actualiza Safari o Chrome para guardar con folios seguros.');
-  return navigator.locks.request('navarro-folio-borrador:'+ctx.box,async()=>{
+  return navigator.locks.request('navarro-folio-borrador:'+ctx.box,{ifAvailable:true},async lock=>{
+   if(!lock)throw Error('Hay un guardado en curso en esta caja. Espera a que termine y reintenta; no se cambió el folio.');
    const check=await folioRequest(ctx,{action:'check'});
    if(!check||check.version!==303)throw Error('Instala el módulo de folios V30.3 en Windows y reinicia solo el puente.');
    localStorage.setItem(FOLIO_ACTIVE,'1');
