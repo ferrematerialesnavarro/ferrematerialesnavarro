@@ -6,7 +6,8 @@
 'use strict';
 if(window.NAVARRO_VENTAS_ESPERA_V1)return;
 const KEY='navarro360_ventas_en_espera_v1',MAX=30,$=id=>document.getElementById(id);
-const money=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n/100);
+const moneyFmt=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+const money=n=>moneyFmt.format(n/100);
 const api=()=>window.NAVARRO_BORRADOR_CARRITO;
 const linked=()=>window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true;
 const delivery=()=>window.NAVARRO_COBRANZA_ENTREGA;
@@ -47,12 +48,12 @@ function journal(ctx,kind,value){const k=PENDING+ctx.key+':'+kind,raw=JSON.strin
 function unjournal(ctx,kind){localStorage.removeItem(PENDING+ctx.key+':'+kind)}
 function currentSignature(){return JSON.stringify([api().capture(),delivery().exportState(),String($('nv-ticket-client')?.value||'').trim().slice(0,100)])}
 async function refreshShared(){
- if(remoteLoading)return;remoteLoading=true;const ctx=context();
+ if(remoteLoading)return;remoteLoading=true;const ctx=context();if(dialog?.open&&!busy)say('Consultando documentos compartidos…');
  try{if(!ctx||!await sharedCheck(ctx)){remoteOnline=false;remoteDocs=[];remoteBox='';return}
  const x=await call(ctx,{action:'list'});if(!Array.isArray(x.docs)||x.docs.length>300)throw Error('Lista de Windows inválida');
- remoteDocs=x.docs;remoteBox=ctx.key;remoteOnline=true;
+ remoteDocs=x.docs.filter(d=>d&&typeof d.id==='string'&&d.cart&&typeof d.cart==='object'&&!Array.isArray(d.cart));remoteBox=ctx.key;remoteOnline=true;if(dialog?.open&&!busy)say('Documentos compartidos actualizados.');
  }catch(e){remoteOnline=false;if(remoteBox!==ctx?.key){remoteDocs=[];remoteBox=''}if(dialog?.open)say('Recuperador compartido: '+e.message)}
- finally{remoteLoading=false;if(dialog?.open&&!busy)render();sync()}
+ finally{remoteLoading=false;if(dialog?.open&&!busy)safeRender();sync()}
 }
 async function saveShared(kind,ctx,snap,info,state,client,printQuote=true){
  if(pending(ctx,'take'))throw Error('Primero resuelve la recuperación pendiente.');
@@ -135,7 +136,9 @@ function resetMeta(){
  if($('nv-ticket-status'))$('nv-ticket-status').value='none';
  if($('nv-ticket-flete'))$('nv-ticket-flete').checked=false;
 }
-let dialog,entry,status,list,search,saveSale,saveQuote,saveDigital,busy=false;
+let dialog,entry,status,list,search,saveSale,saveQuote,saveDigital,closeButton,busy=false,displayLimit=30,renderSignature='';
+let listTouchUntil=0;
+function safeRender(force=false){try{render(force)}catch(e){say(e.message||'No se pudo mostrar el recuperador. Puedes cerrar sin perder datos.')}}
 function say(s){status.textContent=s;}
 let printingBudget=false;
 async function print(d){
@@ -150,7 +153,7 @@ async function print(d){
 }
 async function save(kind,printQuote=true){
  if(busy||!linked())return;
- busy=true;
+ busy=true;sync();say('Comprobando carrito y conexión…');
  try{
   // snapshot() aplica la lógica de flete que utiliza la venta normal.
   const info=delivery()?.snapshot?.();if(!info)throw Error('No están listos los datos de entrega.');
@@ -343,17 +346,21 @@ function openQuote(d){
  })();
 }
 
-function render(){
- list.replaceChildren();
+function render(force=false){
  let docs;try{docs=load()}catch(e){say(e.message);return}
+ if(!force&&dialog?.open&&Date.now()<listTouchUntil)return;
+ const oldScroll=dialog?.scrollTop||0;
  const ctx=context(),shared=ctx&&remoteBox===ctx.key?remoteDocs:[];
+ const q=String(search?.value||'').trim().toLocaleLowerCase('es-MX');
+ const sig=JSON.stringify([docs,shared,remoteOnline,ctx?.key,ctx?localStorage.getItem(PENDING+ctx.key+':save'):null,ctx?localStorage.getItem(PENDING+ctx.key+':take'):null,q,displayLimit]);
+ if(!force&&sig===renderSignature)return;
+ list.replaceChildren();renderSignature='';
  make('p',remoteOnline?'Base compartida conectada · '+shared.length+' documentos':'Documentos locales · conexión compartida sin confirmar',list);
  if(ctx){try{const pendingSave=pending(ctx,'save');if(pendingSave){const r=make('div',undefined,list);make('strong','Guardado pendiente · Folio '+pendingSave.doc.folio,r);button('Verificar guardado',r,reconcileSave);}const p=pending(ctx,'take');if(p){const row=make('div',undefined,list);make('strong','Recuperación pendiente · Folio '+p.folio,row);button('Reintentar recuperación',row,()=>recoverShared({draftJobId:p.job,folio:p.folio}));}}catch(e){say(e.message)}}
  docs=[...shared.map(d=>({...d,shared:true})),...docs];
- const q=String(search?.value||'').trim().toLocaleLowerCase('es-MX');
  const filtered=docs.filter(d=>!q||[d.folio,d.id,d.client].some(v=>String(v||'').toLocaleLowerCase('es-MX').includes(q)));
  if(!filtered.length)make('p',docs.length?'No hay coincidencias con ese folio o cliente.':'No hay ventas ni presupuestos guardados.',list);
- for(const d of filtered){
+ for(const d of filtered.slice(0,displayLimit)){
   const row=make('div',undefined,list);row.className='nv-draft-row';
   const quote=d.kind==='presupuesto';
   make('strong',(quote?'Presupuesto':'Venta guardada')+' · Folio '+(d.folio||d.id),row);
@@ -364,14 +371,18 @@ function render(){
   if(quote)button('Imprimir',actions,()=>{if(linked()&&!busy)print(d)});button(quote?'Compartir cotización':'Compartir venta guardada',actions,()=>{if(linked()&&!busy)openQuote(d)});
   button('Eliminar',actions,()=>{if(d.shared){void deleteShared(d);return}if(busy||!linked()||!confirm('¿Eliminar este documento guardado?'))return;try{store(load().filter(x=>x.id!==d.id));render();sync()}catch(e){say(e.message)}});
  }
+ if(filtered.length>displayLimit)button('Mostrar más ('+filtered.length+' documentos)',list,()=>{displayLimit+=30;safeRender(true)});
+ renderSignature=sig;if(dialog?.open)dialog.scrollTop=oldScroll;
 }
 function sync(){
  if(!entry)return;
  entry.hidden=!linked();
  let n=0;try{const ctx=context();n=load().length+(ctx&&remoteBox===ctx.key?remoteDocs.length:0)}catch{}
- entry.textContent='Guardar / recuperar'+(n?' ('+n+')':'');
+ const label='Guardar / recuperar'+(n?' ('+n+')':'');if(entry.textContent!==label)entry.textContent=label;
  const has=Object.keys(window.NAVARRO_CARRITO_EN_VIVO_V66?.snapshot?.()||{}).length>0;
  saveSale.disabled=saveQuote.disabled=saveDigital.disabled=!has||busy||!linked();
+ if(closeButton)closeButton.disabled=busy;
+ if(list){for(const b of list.querySelectorAll('button'))b.disabled=busy;}
 }
 function mount(){
  if(entry)return true;
@@ -380,18 +391,24 @@ function mount(){
  print.after(entry);
  const style=make('style',undefined,document.head);
  style.textContent='#nv-draft-entry{display:block;width:100%;min-height:53px;margin:10px 0 9px;border:0;border-radius:12px;background:#205e40;color:white;font:850 15px system-ui;cursor:pointer;box-shadow:0 2px 6px #163d2928}#nv-draft-entry[hidden]{display:none!important}#nv-draft-dialog{position:fixed;inset:0;margin:auto;width:min(90vw,420px);max-height:82dvh;overflow:auto;border:1px solid #c5d9ca;border-radius:14px;padding:15px;background:white;color:#183b29;font:14px system-ui}#nv-draft-dialog::backdrop{background:#132a2280}#nv-draft-dialog h3{margin:6px 0 10px}#nv-draft-dialog button{min-height:42px;border:1px solid #c6d9ce;border-radius:9px;background:#edf5ef;color:#20563b;font:750 13px system-ui;padding:7px 10px;margin:3px}#nv-draft-dialog button:disabled{opacity:.45}#nv-draft-dialog .nv-draft-primary{background:#205e40;color:white;width:calc(100% - 6px)}.nv-draft-row{padding:9px 0;border-top:1px solid #dce6de}.nv-draft-row small{display:block;margin:4px 0;color:#53675c}';
- dialog=make('dialog',undefined,document.body);dialog.id='nv-draft-dialog';
- make('h3','Ventas guardadas y presupuestos',dialog);
+ const overlay=make('div',undefined,document.body);overlay.id='nv3073-draft-overlay';overlay.hidden=true;
+ dialog=make('section',undefined,overlay);dialog.id='nv-draft-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label','Ventas guardadas y presupuestos');
+ Object.defineProperty(dialog,'open',{get:()=>!overlay.hidden});
+ dialog.close=()=>{overlay.hidden=true;};
+ dialog.showModal=()=>{overlay.hidden=false;dialog.scrollTop=0;};
+ style.textContent+='#nv3073-draft-overlay[hidden]{display:none!important}#nv3073-draft-overlay{position:fixed;inset:0;z-index:2147483500;background:#132a2280;display:flex;justify-content:center;align-items:center;padding:12px;box-sizing:border-box;touch-action:pan-y}#nv3073-draft-overlay #nv-draft-dialog{position:relative;inset:auto;margin:0;max-height:calc(100% - 12px);height:auto;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;box-sizing:border-box;scroll-behavior:auto}#nv3073-draft-top{position:sticky;top:-15px;z-index:3;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #dce6de}';
+ const top=make('div',undefined,dialog);top.id='nv3073-draft-top';make('h3','Ventas guardadas y presupuestos',top);closeButton=button('Cerrar',top,()=>{if(!busy)dialog.close()});
+ dialog.addEventListener('touchstart',()=>{listTouchUntil=Date.now()+1200},{passive:true});dialog.addEventListener('scroll',()=>{listTouchUntil=Date.now()+700},{passive:true});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&dialog.open){e.stopImmediatePropagation();if(!busy)dialog.close();}},true);
  saveSale=button('Guardar venta',dialog,()=>save('venta'));saveSale.className='nv-draft-primary';
  saveQuote=button('Guardar e imprimir presupuesto',dialog,()=>save('presupuesto'));saveQuote.className='nv-draft-primary';
  saveDigital=button('Guardar presupuesto digital (sin imprimir)',dialog,()=>save('presupuesto',false));saveDigital.className='nv-draft-primary';
  status=make('p','',dialog);status.setAttribute('role','status');
- search=make('input',undefined,dialog);search.type='search';search.placeholder='Buscar por folio o cliente';search.setAttribute('aria-label','Buscar por folio o cliente');search.style.cssText='width:100%;box-sizing:border-box;min-height:44px;border:1px solid #b8d5c0;border-radius:9px;padding:9px;font:16px system-ui;margin:8px 0';search.addEventListener('input',render);
+ search=make('input',undefined,dialog);search.type='search';search.placeholder='Buscar por folio o cliente';search.setAttribute('aria-label','Buscar por folio o cliente');search.style.cssText='width:100%;box-sizing:border-box;min-height:44px;border:1px solid #b8d5c0;border-radius:9px;padding:9px;font:16px system-ui;margin:8px 0';search.addEventListener('input',()=>{displayLimit=30;safeRender(true)});
  list=make('div',undefined,dialog);
- button('Cerrar',dialog,()=>dialog.close());
- entry.addEventListener('click',()=>{if(!linked())return;say('');search.value='';render();sync();dialog.showModal();void refreshShared()});
+ entry.addEventListener('click',()=>{if(!linked()||dialog.open)return;dialog.showModal();say('Cargando documentos…');search.value='';displayLimit=30;renderSignature='';sync();setTimeout(()=>{if(dialog.open){safeRender(true);void refreshShared()}},0)});
  new MutationObserver(sync).observe($('cart-items'),{childList:true});
- window.addEventListener('pageshow',sync);setInterval(sync,3000);setInterval(()=>{if(dialog.open&&!busy&&!document.hidden)void refreshShared()},15000);sync();
+ window.addEventListener('pageshow',sync);setInterval(sync,3000);setInterval(()=>{if(dialog.open&&!busy&&!document.hidden&&Date.now()>=listTouchUntil)void refreshShared()},20000);sync();
  window.NAVARRO_VENTAS_ESPERA_V1=true;return true;
 }
 if(!mount()){let attempts=0;const t=setInterval(()=>{if(mount()||++attempts>40)clearInterval(t)},250)}
