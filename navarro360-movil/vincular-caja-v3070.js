@@ -50,21 +50,46 @@ function showTransfer(link){
  btn('Cerrar',()=>{screen.remove();screen=null});
  document.body.append(screen);
 }
+async function checkIdentity(){
+ const p=read(PAIR),d=read(DEVICE),v=read(SALES);
+ if(!urlOK(p?.url)||!token(p?.token)||!uuid(d?.deviceId)||!token(d?.deviceToken))return {ok:false,detail:'Solo está vinculada la impresora o falta la identidad de caja.'};
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{
+  const res=await fetch(p.url+'/inventario',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({action:'check',...d}),signal:controller.signal});
+  let x;try{x=await res.json()}catch{}
+  if(!res.ok||x?.ok!==true||!BOXES.includes(x.box))return {ok:false,detail:'Windows no reconoce la caja (HTTP '+res.status+').'};
+  if(v?.caja!==x.box||v?.url!==p.url||!token(v?.token)||localStorage.getItem(LOCAL)!==x.box)return {ok:false,detail:'La caja de inventario es '+x.box+', pero la identidad de ventas no coincide.'};
+  return {ok:true,box:x.box,detail:'Caja '+x.box+' confirmada en Windows.'};
+ }catch{return {ok:false,detail:'No se pudo consultar Windows. Comprueba que el puente esté conectado.'}}
+ finally{clearTimeout(timer)}
+}
 function installEntry(){
  const root=document.getElementById('nv3071-vincular-inicio');
  if(!root)return;
  let done=false;try{done=completed()}catch{}
  // El enlace privado sigue siendo obligatorio. No se concede identidad desde esta pantalla.
- root.hidden=done||!standalone();
+ root.hidden=!standalone()&&!read(PAIR);
  if(root.hidden)return;
  const field=document.getElementById('nv3071-link'),note=document.getElementById('nv3071-notice'),go=document.getElementById('nv3071-go');
  if(!field||!note||!go)return;
+ const count=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB.length:0;
+ const catalog=count>1000?' · Catálogo completo: '+count.toLocaleString('es-MX')+' artículos.':' · Catálogo completo no confirmado ('+count+' artículos cargados).';
+ async function verify(){
+  note.textContent='Comprobando caja e inventario…';
+  let result;try{result=await checkIdentity()}catch{result={ok:false,detail:'No se pudo leer la vinculación local.'}}
+  note.textContent=result.detail+catalog;
+  if(result.ok){root.hidden=true;window.NAVARRO_INVENTARIO_V22?.recargarTodo?.();window.NAVARRO_CENTRO_AMPLIADO_V27?.refresh?.();}
+  else{root.hidden=false;root.open=true;}
+ }
+ document.getElementById('nv3071-check')?.addEventListener('click',verify);
+ if(read(PAIR)||done)verify();
  go.addEventListener('click',()=>{try{const value=field.value.trim();parse(value);launch(value,true);field.value='';note.textContent=''}catch(e){note.textContent=e.message||'Pega el enlace privado completo.'}});
  document.getElementById('nv3071-paste')?.addEventListener('click',async()=>{try{field.value=await navigator.clipboard.readText();note.textContent='Enlace pegado. Pulsa Continuar.'}catch{field.focus();note.textContent='Mantén presionado el campo y selecciona Pegar.'}});
 }
 function launch(link,skipSafariGuide=false){
  const invite=parse(link);
- if(completed()&&!read(PENDING)){const d=read(DONE);if(d.url===invite.url){history.replaceState(null,'',location.pathname+location.search);alert('Este dispositivo ya está vinculado como '+d.box+'.');return}}
+ // No se da por válida una identidad por el mero hecho de estar guardada localmente.
+ // El servidor decidirá si la invitación permite reparar o repetir el registro.
  if(!skipSafariGuide&&ios()&&!standalone()){showTransfer(link);return}
  if(screen)return;
  screen=document.createElement('section');screen.id='nv3070-vincular';
@@ -93,6 +118,7 @@ function launch(link,skipSafariGuide=false){
    if(!r.ok||x?.ok!==true||x.box!==name||x.url!==invite.url||!token(x.printerToken)||!token(x.salesToken))throw Error(x?.error||'Windows aún no confirmó la vinculación. Comprueba que el puente V3070 esté instalado y reiniciado.');
    put(DEVICE,d);put(PAIR,{url:x.url,token:x.printerToken});put(SALES,{url:x.url,token:x.salesToken,caja:name});localStorage.setItem(LOCAL,name);
    put(DONE,{box:name,url:x.url,deviceId:d.deviceId});if(!completed())throw Error('No se confirmó el guardado local. Reintenta el mismo nombre.');
+   const verified=await checkIdentity();if(!verified.ok||verified.box!==name)throw Error(verified.detail+' Reintenta el mismo nombre y enlace.');
    localStorage.removeItem(PENDING);
    history.replaceState(null,'',location.pathname+location.search);
    notice.textContent='✓ Dispositivo vinculado como '+name+'.';
