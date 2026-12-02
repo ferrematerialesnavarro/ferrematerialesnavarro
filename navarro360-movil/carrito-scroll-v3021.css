@@ -58,3 +58,29 @@
    padding-top:max(20px,env(safe-area-inset-top,0px));
  }
 }
+
+/* V3073: carrito cerrado no intercepta gestos. La barra es fija y compacta. */
+@media screen {
+ html.nv3073-cart-open {overflow:hidden;overscroll-behavior:none;scroll-behavior:auto}
+ #drawer.drawer:not(.open) {visibility:hidden;pointer-events:none}
+ #drawer.drawer.open {visibility:visible;pointer-events:auto}
+ #drawer.drawer {overscroll-behavior:contain;scroll-behavior:auto;overflow-anchor:none}
+ #drawer.drawer > #cart-items,#drawer.drawer > .drawer-bottom {overflow-anchor:none}
+ html.nv3073-cart-open .mobile-cartbar,html.nv3073-cart-open .floating-cart {visibility:hidden!important;pointer-events:none!important}
+}
+@media screen and (max-width:700px) {
+ .mobile-cartbar {
+  position:fixed!important;top:auto!important;bottom:0!important;left:0!important;right:0!important;
+  margin:0!important;transform:none!important;box-sizing:border-box;
+  height:calc(72px + env(safe-area-inset-bottom,0px))!important;
+  min-height:0!important;max-height:calc(88px + env(safe-area-inset-bottom,0px))!important;
+  padding:6px 9px calc(6px + env(safe-area-inset-bottom,0px))!important;
+  overflow:hidden;align-items:center!important;
+ }
+ .mobile-cartbar .mobile-cart-open {height:auto!important;min-height:44px;max-height:60px;align-items:center!important}
+ .mobile-cartbar .mobile-cart-details {min-height:0;max-height:60px;justify-content:center}
+ .mobile-cartbar .mobile-thumbnails {height:auto;min-height:0;max-height:22px;overflow:hidden}
+ #drawer.drawer {top:0!important;bottom:0!important;height:auto!important;max-height:none!important}
+ #drawer.drawer > .drawer-head {top:0}
+ #drawer.drawer > .drawer-bottom {padding-bottom:calc(30px + env(safe-area-inset-bottom,0px))}
+}
