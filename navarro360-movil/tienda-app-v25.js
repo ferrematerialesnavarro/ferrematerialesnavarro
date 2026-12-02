@@ -222,14 +222,9 @@ function productResults(){
   const engine=window.NAVARRO_BUSCADOR_COMPLETO;
   // Si hay una inconsistencia de versión, no mostrar productos incorrectos.
   if(!engine||engine.total!==LIST.length||engine.genericos!==2189){nameMatches=0;return [];}
-  const normalized=norm(entered);
-  const manual=Array.from(nv23Products.values()).filter(p=>{
-   const value=norm(p.name),needle=normalized;
-   return needle.length>=2&&value.includes(needle);
-  });
   const found=engine.searchByName(entered,dictionary,photoFor);
   searchCorrection=engine.correction?.()||'';
-  const combined=[...new Map([...manual,...found].map(p=>[p.id,p])).values()];
+  const combined=found.map(p=>{const manual=nv23Products.get(p.id);return manual?{...p,...manual,display:p.name}:p;});
   nameMatches=combined.length;
   return combined.slice(0,nameLimit);
 }
@@ -269,8 +264,28 @@ function renderProducts(){
  return `<article class="product tap-product ${n?'in-cart':''}" data-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display||p.name)}; precio base ${money(p.price)}. Tocar para sumar una unidad"><div class="product-visual">${pic}${pencil}<span class="product-cat">${esc(p.sub||p.cat)}</span></div><div class="product-info"><h3>${esc(p.display||p.name)}</h3><span class="product-code">Código ${esc(p.id)}</span>${p.id==='00000'?'':'<div class="nv-stock-box" data-inventory-code="'+esc(p.id)+'">'+stockLabel+'</div><button type="button" data-inventory-edit="'+esc(p.id)+'" hidden>Ajustar stock</button>'}<div class="product-bottom"><div><div class="price">${p.id==='00000'?'Importe libre':money(p.price)}</div><div class="price-note">${p.id==='00000'?'Base en SIFO: $20.00 · Indica el importe en WhatsApp':'Precio base'+(esImporte(p.id)?' por '+unidadVenta(p.id):'')}</div>${importeFinal(p.id)>0?'<div class="price-note">Importe del carrito: '+money(importeFinal(p.id))+'</div>':''}</div>${qty}</div>${esImporte(p.id)?`<button type="button" class="card-importe-inline" data-importe-edit="${esc(p.id)}" aria-label="Comprar por importe en pesos: ${esc(p.display||p.name)}">✏️ Comprar por importe</button>`:''}</div></article>`;
  }).join('');
 }
-function openCart(){lastFocus=document.activeElement;q('#overlay').hidden=false;q('#drawer').classList.add('open');q('#drawer').setAttribute('aria-hidden','false');document.body.style.overflow='hidden';renderCart();q('#cart-close').focus()}
-function closeCart(){q('#drawer').classList.remove('open');q('#drawer').setAttribute('aria-hidden','true');q('#overlay').hidden=true;document.body.style.overflow='';lastFocus?.focus?.()}
+let cartScrollY=0,cartBodyStyle=null;
+function focusWithoutScroll(el){try{el?.focus?.({preventScroll:true})}catch{}}
+function openCart(){
+ const drawer=q('#drawer');if(drawer.classList.contains('open'))return;
+ lastFocus=document.activeElement;cartScrollY=window.scrollY||0;
+ const body=document.body;
+ cartBodyStyle={position:body.style.position,top:body.style.top,left:body.style.left,right:body.style.right,width:body.style.width,overflow:body.style.overflow};
+ // El fondo permanece inmóvil; el cajón es el único contenedor que se desplaza.
+ body.style.position='fixed';body.style.top=-cartScrollY+'px';body.style.left='0';body.style.right='0';body.style.width='100%';body.style.overflow='hidden';
+ document.documentElement.classList.add('nv3073-cart-open');
+ q('#overlay').hidden=false;drawer.classList.add('open');drawer.setAttribute('aria-hidden','false');
+ renderCart();drawer.scrollTop=0;focusWithoutScroll(q('#cart-close'));
+}
+function closeCart(){
+ const drawer=q('#drawer');if(!drawer.classList.contains('open'))return;
+ drawer.classList.remove('open');drawer.setAttribute('aria-hidden','true');q('#overlay').hidden=true;
+ document.documentElement.classList.remove('nv3073-cart-open');
+ if(cartBodyStyle){Object.assign(document.body.style,cartBodyStyle);cartBodyStyle=null;}
+ const old=document.documentElement.style.scrollBehavior;
+ document.documentElement.style.scrollBehavior='auto';window.scrollTo(0,cartScrollY);focusWithoutScroll(lastFocus);document.documentElement.style.scrollBehavior=old;
+}
+window.addEventListener('pageshow',()=>{if(!q('#drawer').classList.contains('open')&&cartBodyStyle){Object.assign(document.body.style,cartBodyStyle);cartBodyStyle=null;document.documentElement.classList.remove('nv3073-cart-open');}});
 function renderCart(){
  const entries=Object.entries(cart),prices=salePrices(),canEdit=assignedRegister();
  q('#cart-items').innerHTML=entries.length?entries.map(([id,num])=>{
