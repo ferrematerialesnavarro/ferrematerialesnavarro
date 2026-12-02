@@ -612,8 +612,20 @@ q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts()
 q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat]');if(!btn)return;category=btn.dataset.cat;subcat='Todos';renderFilters();q('#subfilters').classList.toggle('expanded',category==='Herramientas');if(category==='Herramientas')q('#subfilters-toggle').setAttribute('aria-expanded','true');renderProducts()});
 q('#subfilters-toggle').addEventListener('click',()=>{const open=q('#subfilters').classList.toggle('expanded');q('#subfilters-toggle').setAttribute('aria-expanded',String(open))});
 q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(!btn)return;subcat=btn.dataset.sub;renderFilters();renderProducts()});
-q('#search').addEventListener('input',e=>{nameLimit=LIMIT;search=e.target.value;q('#search-mobile').value=search;q('#clear-search').style.display=search?'block':'none';renderProducts()});
-q('#clear-search').addEventListener('click',()=>{nameLimit=LIMIT;q('#search').value='';q('#search-mobile').value='';search='';renderProducts();q('#search').focus();q('#clear-search').style.display='none'});
+// V3074: ambas barras comparten texto y botón de borrado, independiente del carrito.
+function syncSearchField(value){
+ nameLimit=LIMIT;search=value;
+ for(const id of ['search','search-mobile']){const field=document.getElementById(id);if(field&&field.value!==value)field.value=value;}
+ for(const id of ['clear-search','clear-search-mobile']){const button=document.getElementById(id);if(button){button.hidden=!value;button.style.display=value?'inline-flex':'none';}}
+ renderProducts();
+}
+function clearSearchField(input){
+ input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));focusWithoutScroll(input);
+}
+q('#search').addEventListener('input',e=>syncSearchField(e.target.value));
+q('#search-mobile').addEventListener('input',e=>syncSearchField(e.target.value));
+q('#clear-search').addEventListener('click',()=>clearSearchField(q('#search')));
+q('#clear-search-mobile')?.addEventListener('click',()=>clearSearchField(q('#search-mobile')));
 q('#search-more').addEventListener('click',()=>{nameLimit+=LIMIT;renderProducts()});
 q('#products').addEventListener('click',e=>{
 const especiales=e.target.closest('[data-card="00000"]');
@@ -621,7 +633,7 @@ if(especiales){agregarVarios();return}
 const btn=e.target.closest('button');if(btn){if(btn.dataset.importeEdit)editarImporte(btn.dataset.importeEdit);else if(btn.dataset.inc)change(btn.dataset.inc,1);else if(btn.dataset.dec)change(btn.dataset.dec,-1);else if(btn.dataset.qtyEdit)editarCantidad(btn.dataset.qtyEdit);return;}const card=e.target.closest('[data-card]');if(!card||!dictionary.has(card.dataset.card))return;if(card.dataset.card==='00000'){agregarVarios();return;}change(card.dataset.card,1);toast('✓ Una unidad agregada al carrito')});
 q('#products').addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const card=e.target.closest('[data-card]');if(card&&card===e.target){e.preventDefault();if(card.dataset.card==='00000')agregarVarios();else change(card.dataset.card,1)}});
 q('#cart-items').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-varios-edit')){agregarVarios(true);return;}if(b.dataset.priceEdit){editSalePrice(b.dataset.priceEdit);return;}if(b.dataset.importeEdit){editarImporte(b.dataset.importeEdit);return;}if(b.dataset.remove){const id=b.dataset.remove;delete cart[id];delete clavoCents[id];delete importesCents[id];save();renderCart();renderProducts();return;}if(b.dataset.inc)change(b.dataset.inc,1);if(b.dataset.dec)change(b.dataset.dec,-1);if(b.dataset.qtyEdit)editarCantidad(b.dataset.qtyEdit)});
-q('#mobile-cart-open').onclick=openCart;q('#mobile-whatsapp').onclick=()=>{if(count()>0)send();else window.open('https://wa.me/'+WHATSAPP,'_blank','noopener,noreferrer')};q('#search-mobile').addEventListener('input',e=>{nameLimit=LIMIT;search=e.target.value;q('#search').value=search;renderProducts()});q('#cart-top').onclick=openCart;q('#floating-cart').onclick=openCart;q('#cart-close').onclick=closeCart;q('#overlay').onclick=closeCart;
+q('#mobile-cart-open').onclick=openCart;q('#mobile-whatsapp').onclick=()=>{if(count()>0)send();else window.open('https://wa.me/'+WHATSAPP,'_blank','noopener,noreferrer')};q('#cart-top').onclick=openCart;q('#floating-cart').onclick=openCart;q('#cart-close').onclick=closeCart;q('#overlay').onclick=closeCart;
 const menuToggle=q('#mobile-nav-toggle'),menuPanel=q('#mobile-menu-panel');if(menuToggle&&menuPanel){menuToggle.addEventListener('click',()=>{const expanded=menuToggle.getAttribute('aria-expanded')==='true';menuPanel.hidden=expanded;menuToggle.setAttribute('aria-expanded',String(!expanded))});menuPanel.addEventListener('click',e=>{if(e.target.closest('a')){menuPanel.hidden=true;menuToggle.setAttribute('aria-expanded','false')}})}
 q('#send-whatsapp').onclick=send;q('#copy-order').onclick=copyOrder;q('#clear-cart').onclick=()=>{cart={};pendingExtraCart={};clavoCents={};importesCents={};save({});renderCart();renderProducts()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&q('#drawer').classList.contains('open'))closeCart()});
