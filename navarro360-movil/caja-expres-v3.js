@@ -106,7 +106,7 @@ function quote(){
 }
 function enviarDomicilio(method){return ['cash','card','transfer','credit'].includes(method) && $('nv-cobro-domicilio')?.checked}
 function textoPedido(q,method='transfer',guest=esInvitado()){
- const lines=['🏗️ *FERREMATERIALES NAVARRO*',q.delivery.delivery?'🚚 *PEDIDO A DOMICILIO*':'🛒 *PEDIDO*','','🛒 *TABLA DE PRODUCTOS*','```'+'PRODUCTO'.padEnd(21)+'CANT'.padStart(6)+'IMPORTE'.padStart(12),'-'.repeat(39)];
+ const lines=['🏗️ *FERREMATERIALES NAVARRO*',q.delivery.delivery?'🚚 *PEDIDO A DOMICILIO*':'🛒 *PEDIDO*','','🛒 *TABLA DE PRODUCTOS*','```'+'PRODUCTO\nCANT  IMPORTE','-'.repeat(20)];
  for(const row of q.rows){
   const words=String(row.name).replace(/`/g,"'").trim().split(/\s+/);
   const parts=[''];
@@ -117,7 +117,7 @@ function textoPedido(q,method='transfer',guest=esInvitado()){
     if(next.length<=20)parts[last]=next;else parts.push(chunk);
    }
   }
-  lines.push(parts[0].padEnd(21)+String(row.qty).padStart(6)+money(row.cost).padStart(12),...parts.slice(1));
+  lines.push(...parts, String(row.qty).padEnd(6)+money(row.cost));
  }
  lines[lines.length-1]+='```';
  lines.push('','💰 *Subtotal de productos: '+money(q.subtotal)+'*');
