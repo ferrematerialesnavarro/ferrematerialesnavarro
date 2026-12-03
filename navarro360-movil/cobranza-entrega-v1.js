@@ -165,6 +165,7 @@ function reset(){
 }
 function montarHistorialDomicilios(campo){
  const clave='navarro-domicilios-recientes-v1';
+ const telefono=$('nv-cobro-phone');
  const lista=document.createElement('div');
  lista.setAttribute('aria-label','Domicilios anteriores');
  lista.setAttribute('role','group');
@@ -175,34 +176,43 @@ function montarHistorialDomicilios(campo){
  function leer(){
   try{
    const datos=JSON.parse(localStorage.getItem(clave)||'[]');
-   return Array.isArray(datos)?datos.filter(v=>typeof v==='string'&&v.trim()).slice(0,60):[];
+   if(!Array.isArray(datos))return [];
+   return datos.map(v=>typeof v==='string'?{direccion:v,telefono:''}:v)
+    .filter(v=>typeof v?.direccion==='string'&&v.direccion.trim()&&typeof v.telefono==='string').slice(0,60);
   }catch(_){return []}
  }
- function guardar(){
+ function guardar(conTelefono){
   const valor=campo.value.trim();
   if(!valor||!$('nv-cobro-domicilio').checked)return;
-  const anteriores=leer().filter(v=>normalizar(v)!==normalizar(valor));
-  try{localStorage.setItem(clave,JSON.stringify([valor,...anteriores].slice(0,60)))}catch(_){}
+  const registros=leer();
+  const coincide=v=>normalizar(v.direccion)===normalizar(valor);
+  const anterior=registros.find(coincide);
+  const registro={direccion:valor,telefono:conTelefono?telefono.value.trim():anterior?.telefono||''};
+  const anteriores=registros.filter(v=>!coincide(v));
+  try{localStorage.setItem(clave,JSON.stringify([registro,...anteriores].slice(0,60)))}catch(_){}
  }
  function mostrar(){
   const palabras=normalizar(campo.value).split(' ');
   lista.replaceChildren();
-  for(const valor of leer().filter(v=>palabras.every(p=>normalizar(v).includes(p))).slice(0,5)){
+  for(const registro of leer().filter(v=>palabras.every(p=>normalizar(v.direccion).includes(p))).slice(0,5)){
    const boton=document.createElement('button');
    boton.type='button';
-   boton.textContent=valor;
+   boton.textContent=registro.direccion;
    boton.style.cssText='display:block;width:100%;text-align:left;padding:10px;margin:3px 0;border:1px solid #b5d2bd;border-radius:8px;background:white;color:#193b2a;white-space:normal';
    boton.addEventListener('click',()=>{
-    campo.value=valor;
+    campo.value=registro.direccion;
+    telefono.value=registro.telefono;
+    telefono.dispatchEvent(new Event('input',{bubbles:true}));
     campo.dispatchEvent(new Event('input',{bubbles:true}));
-    guardar();
+    guardar(true);
     campo.focus();
     lista.replaceChildren();
    });
    lista.appendChild(boton);
   }
  }
- campo.addEventListener('change',guardar);
+ campo.addEventListener('change',()=>guardar(false));
+ telefono.addEventListener('input',()=>guardar(true));
  campo.addEventListener('focus',mostrar);
  campo.addEventListener('input',mostrar);
  function cerrarAlSalir(){
