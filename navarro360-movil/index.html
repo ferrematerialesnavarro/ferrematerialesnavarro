@@ -25,6 +25,26 @@
 </style>
 <link rel="stylesheet" href="./carrito-scroll-v3021.css?v=3073-fluido">
 <style>
+/* V3075: menú permanente, tarjetas de familias compactas y legibles. */
+#subfilters-toggle{display:none!important}
+#subfilters[hidden]{display:none!important}
+#subfilters:not([hidden]),#subfilters.expanded:not([hidden]){
+ display:grid!important;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;
+ overflow:visible!important;white-space:normal;align-items:stretch;padding:10px 0 14px;margin:0;
+}
+#subfilters .subfilter{
+ display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;
+ min-width:0;min-height:57px;padding:10px 12px;white-space:normal;text-align:left;line-height:1.25;
+ font-size:14px;font-weight:850;border-radius:12px;background:#fff;border:1px solid #b9c7d5;color:#183454;
+}
+#subfilters .subfilter small{font-size:11px;font-weight:650;opacity:.8}
+#subfilters .subfilter.active{background:linear-gradient(145deg,#ffe6ac,#d8a443);color:#10283f;border-color:#b78b38;box-shadow:0 2px 5px #b5843730}
+@media(max-width:700px){
+ #subfilters:not([hidden]),#subfilters.expanded:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0;padding:9px 6px 12px;background:#e6ebf0}
+ #subfilters .subfilter{min-height:59px;font-size:13px;padding:9px 10px}
+}
+</style>
+<style>
 /* V3074: X separada de los controles de escaneo y búsqueda por foto. */
 .mobile-search-wrap>#clear-search-mobile,.search-wrap>#clear-search{
  position:absolute!important;right:106px!important;top:50%!important;transform:translateY(-50%)!important;
@@ -130,7 +150,7 @@
 
 
 
- <div class="section-heading"><div><p class="eyebrow dark">EL CATÁLOGO NAVARRO</p><h2>Productos destacados</h2><p>Elige tus materiales, agrégalos al carrito y cotiza por WhatsApp.</p></div><div class="section-pill">Precios de última copia disponible</div><button class="subfilters-toggle" id="subfilters-toggle" type="button" aria-controls="subfilters" aria-expanded="false">Tipos ▾</button></div>
+ <div class="section-heading"><div><p class="eyebrow dark">EL CATÁLOGO NAVARRO</p><h2>Productos destacados</h2><p>Elige tus materiales, agrégalos al carrito y cotiza por WhatsApp.</p></div><div class="section-pill">Precios de última copia disponible</div><button class="subfilters-toggle" id="subfilters-toggle" type="button" aria-controls="subfilters" aria-expanded="true" hidden>Tipos</button></div>
  <div class="search-wrap"><span class="search-glyph" aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Nombre, material, medida o código de barras" aria-label="Buscar materiales por nombre o código de barras"><button type="button" id="clear-search" aria-label="Borrar búsqueda" title="Limpiar" hidden>✕</button></div>
  <div class="filters" id="filters" role="group" aria-label="Filtrar por categoría"></div>
  <div class="subfilters" id="subfilters" role="group" aria-label="Tipos de materiales de construcción" hidden></div>
@@ -154,9 +174,9 @@
 </aside>
 <script src="./catalogo-navarro-v71.js?v=3072"></script>
 <script src="./actualizacion-catalogo-20261123.js?v=3072"></script>
-<script src="./existencias-completas-20261123.js?v=3072"></script><script src="./destacados-navarro-v71.js?v=3072"></script><script src="./plomeria-base-v71.js?v=3037-valvulas-hidraulico"></script><script src="./genericos-verificados-v71.js?v=3072"></script><script src="./atlas-fotos-v71.js"></script><script src="./electricidad-nav.js?v=7"></script>
+<script src="./existencias-completas-20261123.js?v=3072"></script><script src="./destacados-navarro-v71.js?v=3075-materiales"></script><script src="./plomeria-base-v71.js?v=3037-valvulas-hidraulico"></script><script src="./genericos-verificados-v71.js?v=3072"></script><script src="./atlas-fotos-v71.js"></script><script src="./electricidad-nav.js?v=7"></script>
 <script src="./buscador-completo.js?v=3074-multiple"></script>
-<script src="./tienda-app-v25.js?v=3074-multiple"></script><script defer src="./altas-publicas-v25.js?v=290"></script>
+<script src="./tienda-app-v25.js?v=3075-materiales"></script><script defer src="./altas-publicas-v25.js?v=290"></script>
 <script defer src="./carrito-seguro.js?v=3074-multiple"></script>
 <script defer src="./ticket-directo-v1.js?v=3067-folios"></script>
 <script defer src="./cobranza-entrega-v1.js?v=3043-altas"></script>
