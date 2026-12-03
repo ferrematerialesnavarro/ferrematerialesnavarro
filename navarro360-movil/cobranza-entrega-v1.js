@@ -163,6 +163,54 @@ function reset(){
  try{sessionStorage.removeItem(SALE_KEY);sessionStorage.removeItem(ADDRESS_KEY)}catch(_){}
  update();
 }
+function montarHistorialDomicilios(campo){
+ const clave='navarro-domicilios-recientes-v1';
+ const lista=document.createElement('div');
+ lista.setAttribute('aria-label','Domicilios anteriores');
+ lista.setAttribute('role','group');
+ campo.after(lista);
+ function normalizar(valor){
+  return valor.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
+ }
+ function leer(){
+  try{
+   const datos=JSON.parse(localStorage.getItem(clave)||'[]');
+   return Array.isArray(datos)?datos.filter(v=>typeof v==='string'&&v.trim()).slice(0,60):[];
+  }catch(_){return []}
+ }
+ function guardar(){
+  const valor=campo.value.trim();
+  if(!valor||!$('nv-cobro-domicilio').checked)return;
+  const anteriores=leer().filter(v=>normalizar(v)!==normalizar(valor));
+  try{localStorage.setItem(clave,JSON.stringify([valor,...anteriores].slice(0,60)))}catch(_){}
+ }
+ function mostrar(){
+  const palabras=normalizar(campo.value).split(' ');
+  lista.replaceChildren();
+  for(const valor of leer().filter(v=>palabras.every(p=>normalizar(v).includes(p))).slice(0,5)){
+   const boton=document.createElement('button');
+   boton.type='button';
+   boton.textContent=valor;
+   boton.style.cssText='display:block;width:100%;text-align:left;padding:10px;margin:3px 0;border:1px solid #b5d2bd;border-radius:8px;background:white;color:#193b2a;white-space:normal';
+   boton.addEventListener('click',()=>{
+    campo.value=valor;
+    campo.dispatchEvent(new Event('input',{bubbles:true}));
+    guardar();
+    campo.focus();
+    lista.replaceChildren();
+   });
+   lista.appendChild(boton);
+  }
+ }
+ campo.addEventListener('change',guardar);
+ campo.addEventListener('focus',mostrar);
+ campo.addEventListener('input',mostrar);
+ function cerrarAlSalir(){
+  setTimeout(()=>{if(document.activeElement!==campo&&!lista.contains(document.activeElement))lista.replaceChildren()},0);
+ }
+ campo.addEventListener('blur',cerrarAlSalir);
+ lista.addEventListener('focusout',cerrarAlSalir);
+}
 function mount(){
  if(mounted)return;
  const bottom=$('send-whatsapp')?.parentElement,print=$('nv-print-ticket-button');
@@ -204,6 +252,7 @@ function mount(){
   if($('nv-cobro-address').value.trim())$('nv-cobro-domicilio').checked=true;
   saveAddress($('nv-cobro-address').value.slice(0,260));update();
  });
+ montarHistorialDomicilios($('nv-cobro-address'));
  $('nv-cobro-phone').addEventListener('input',update);
  $('nv-cobro-domicilio').addEventListener('change',()=>{
   if(!$('nv-cobro-domicilio').checked){$('nv-cobro-address').value='';saveAddress('')}
