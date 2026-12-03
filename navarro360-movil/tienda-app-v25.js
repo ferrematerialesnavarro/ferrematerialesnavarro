@@ -77,7 +77,7 @@ const publicCodes=new Set(publicList.map(x=>x.id));
    No modifica LIST ni el índice original, protegiendo las búsquedas verificadas. */
 const nv23Products=new Map();const nv25PublishedCodes=new Set();
 const categories=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
-const subs=['Todos','Cementos y morteros','Pegapisos y acabados','Arenas y agregados','Acero y estructuras','Ladrillos y paneles'];
+const subs=['Todos','Cementos y morteros','Pegapisos y acabados','Junteadores y boquillas','Arenas y agregados','Acero y estructuras','Ladrillos y paneles','Láminas y cubiertas'];
 const toolSubs=['Todos',...new Set(publicList.filter(p=>p.cat==='Herramientas').map(p=>p.sub).filter(Boolean))];
 const pesosFormatter=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
 const q=s=>document.querySelector(s),money=n=>pesosFormatter.format(n);
@@ -217,7 +217,15 @@ function productResults(){
     nameMatches=0;
     if(category==='Plomería'&&plomeria)return plomeria.products();
     if(category==='Electricidad'&&electricidad)return electricidad.products();
-    return publicList.filter(p=>(category==='Todos'||p.cat===category)&&(!['Construcción','Herramientas'].includes(category)||subcat==='Todos'||p.sub===subcat)).slice(0,LIMIT);
+    const selected=publicList.filter(p=>(category==='Todos'||p.cat===category)&&(!['Construcción','Herramientas'].includes(category)||subcat==='Todos'||p.sub===subcat));
+    // Mostrar todas las familias en su orden definido y conservar las fichas originales.
+    if(category==='Construcción'){
+      const priority=p=>{const i=subs.indexOf(p.sub);return i>0?i:subs.length};
+      selected.sort((a,b)=>priority(a)-priority(b));
+      nameMatches=selected.length;
+      return selected.slice(0,nameLimit);
+    }
+    return selected.slice(0,LIMIT);
   }
   const engine=window.NAVARRO_BUSCADOR_COMPLETO;
   // Si hay una inconsistencia de versión, no mostrar productos incorrectos.
@@ -233,9 +241,14 @@ function renderFilters(){
  q('#filters').innerHTML=categories.map(c=>`<button type="button" class="filter ${c===category?'active':''}" data-cat="${esc(c)}"><span class="filter-icon" aria-hidden="true">${visualIcons[c]||visualIcons.Todos}</span><span>${esc(c==='Construcción'?'Materiales':c)}</span></button>`).join('');
  const hasSubs=category==='Construcción'||category==='Herramientas';
  q('#subfilters').hidden=!hasSubs;
- const toggle=q('#subfilters-toggle');if(toggle)toggle.hidden=!hasSubs;
+ const toggle=q('#subfilters-toggle');if(toggle){toggle.hidden=true;toggle.setAttribute('aria-expanded',String(hasSubs));}
+ q('#subfilters').classList.toggle('expanded',hasSubs);
  const options=category==='Construcción'?subs:category==='Herramientas'?toolSubs:[];
- q('#subfilters').innerHTML=options.map(c=>`<button type="button" class="subfilter ${c===subcat?'active':''}" data-sub="${esc(c)}">${esc(c==='Todos'?(category==='Herramientas'?'Todas las herramientas':'Todos los materiales'):c)}</button>`).join('');
+ q('#subfilters').innerHTML=options.map(c=>{
+  const label=c==='Todos'?(category==='Herramientas'?'Todas las herramientas':'Todos los materiales'):c;
+  const count=publicList.filter(p=>p.cat===category&&(c==='Todos'||p.sub===c)).length;
+  return `<button type="button" class="subfilter ${c===subcat?'active':''}" aria-pressed="${c===subcat}" data-sub="${esc(c)}"><span>${esc(label)}</span><small>${count} productos</small></button>`;
+ }).join('');
 }
 function renderProducts(){
  const plActive=category==='Plomería'&&!search.trim();
@@ -243,7 +256,7 @@ function renderProducts(){
  if(plomeria)plomeria.render(plActive);
  if(electricidad)electricidad.render(elActive);
  const results=productResults().map(p=>({...p,price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
- q('#results-info').textContent=search.trim()&&nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!(search.trim()&&nameMatches>results.length);
+ q('#results-info').textContent=(search.trim()||category==='Construcción')&&nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!((search.trim()||category==='Construcción')&&nameMatches>results.length);
  if(searchCorrection&&results.length)q('#results-info').textContent+=' · Posible corrección: '+searchCorrection;
  q('#products').innerHTML=results.map(p=>{
  const n=cart[p.id]||0;
@@ -609,9 +622,9 @@ window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
  }
 });
 q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts();save();
-q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat]');if(!btn)return;category=btn.dataset.cat;subcat='Todos';renderFilters();q('#subfilters').classList.toggle('expanded',category==='Herramientas');if(category==='Herramientas')q('#subfilters-toggle').setAttribute('aria-expanded','true');renderProducts()});
-q('#subfilters-toggle').addEventListener('click',()=>{const open=q('#subfilters').classList.toggle('expanded');q('#subfilters-toggle').setAttribute('aria-expanded',String(open))});
-q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(!btn)return;subcat=btn.dataset.sub;renderFilters();renderProducts()});
+q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat]');if(!btn)return;category=btn.dataset.cat;subcat='Todos';nameLimit=LIMIT;renderFilters();renderProducts()});
+// El menú de tipos permanece abierto en las categorías correspondientes.
+q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(!btn)return;subcat=btn.dataset.sub;nameLimit=LIMIT;renderFilters();renderProducts()});
 // V3074: ambas barras comparten texto y botón de borrado, independiente del carrito.
 function syncSearchField(value){
  nameLimit=LIMIT;search=value;
