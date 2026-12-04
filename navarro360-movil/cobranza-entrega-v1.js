@@ -193,7 +193,7 @@ function montarHistorialDomicilios(campo){
  async function sincronizar(){
   const c=credenciales();
   if(ocupado)return;
-  if(!c)return;
+  if(!c){informar('Domicilios locales · Este navegador aún no reconoce la caja');return}
   if(!navigator.onLine){informar('Sin internet · Domicilios guardados en este equipo');return}
   ocupado=true;
   try{
@@ -203,7 +203,7 @@ function montarHistorialDomicilios(campo){
    const vigente=()=>credenciales()?.equipo.deviceToken===c.equipo.deviceToken;
    if(!a||revalidar){
     const alta=await enviar({action:'link',bridge:c.par.url.replace(/\/$/,''),key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
-    if(!alta.ok){informar('Domicilios en este equipo · Esperando conexión con la computadora para reconocer la caja');return}
+    if(!alta.ok){informar('Reconocimiento de caja pendiente · '+(alta.status===503?'El servicio no pudo consultar el puente':alta.status===403?'La vinculación no fue reconocida':'Respuesta del servicio')+' ('+alta.status+')');return}
     const {box}=await alta.json();
     if(!vigente()||!['COMPUTADORA','PABLO','DIANA','GOLI'].includes(box))return;
     revalidar=false;
@@ -213,12 +213,18 @@ function montarHistorialDomicilios(campo){
     localStorage.setItem(vinculo,JSON.stringify(a));
    }
    const inicio=revision,origen=almacen(),base=localStorage.getItem(origen);
-   const res=await enviar({action:'sync',box:a.box,key,rows:leer().map(r=>({...r,at:r.at||0}))});
+   const migracion=origen+'-historial-importado';
+   const pendientes=localStorage.getItem(migracion)!=='1'?leer(clave):[];
+   const propios=leer();
+   const existentes=new Set(propios.map(r=>normalizar(r.direccion)));
+   const lote=[...propios,...pendientes.filter(r=>!existentes.has(normalizar(r.direccion)))].slice(0,60);
+   const res=await enviar({action:'sync',box:a.box,key,rows:lote.map(r=>({...r,at:r.at||0}))});
    if(!res.ok){revalidar=res.status===403;informar('Sincronización pendiente · Error '+res.status);if(res.status===409)programar();return}
    const {rows}=await res.json();
    if(!vigente()||origen!==almacen()||!Array.isArray(rows))return;
    if(inicio!==revision||base!==localStorage.getItem(origen)){programar();return}
    localStorage.setItem(origen,JSON.stringify(rows));
+   localStorage.setItem(migracion,'1');
    informar('Domicilios sincronizados · '+a.box+' · '+rows.length+' guardados');
    if(document.activeElement===campo)mostrar();
   }catch{informar('Sin conexión al servicio · Se conserva el historial local')}finally{ocupado=false}
@@ -236,9 +242,9 @@ function montarHistorialDomicilios(campo){
  function normalizar(valor){
   return valor.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
  }
- function leer(){
+ function leer(origen=almacen()){
   try{
-   const datos=JSON.parse(localStorage.getItem(almacen())||'[]');
+   const datos=JSON.parse(localStorage.getItem(origen)||'[]');
    if(!Array.isArray(datos))return [];
    return datos.map(v=>typeof v==='string'?{direccion:v,telefono:''}:v)
     .filter(v=>typeof v?.direccion==='string'&&v.direccion.trim()&&typeof v.telefono==='string').slice(0,60);
@@ -361,5 +367,11 @@ function mount(){
  update();
 }
 window.NAVARRO_COBRANZA_ENTREGA=Object.freeze({version:3,snapshot,exportState,restoreState,reset,update});
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
+function instalar(){
+ mount();
+ if(mounted)return;
+ const espera=new MutationObserver(()=>{mount();if(mounted)espera.disconnect()});
+ espera.observe(document.body,{childList:true,subtree:true});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',instalar,{once:true});else instalar();
 })();
