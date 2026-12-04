@@ -171,17 +171,12 @@ function montarHistorialDomicilios(campo){
  let ocupado=false,temporizador,revision=0,revalidar=false;
  const aviso=document.createElement('small');
  aviso.setAttribute('role','status');campo.after(aviso);
- const enlace=location.hash.match(/^#domicilios=(PABLO|GOLI)\.([a-f0-9]{64})$/);
- let invitacion=enlace;
  function informar(m){if(aviso.textContent!==m)aviso.textContent=m}
- function cajaLocal(){
-  try{return localStorage.getItem('navarro360_codigo_caja_v1')||JSON.parse(localStorage.getItem('navarro-ventas-equipo'))?.caja}catch{return ''}
- }
  function credenciales(){
   try{
    const par=JSON.parse(localStorage.getItem('navarro360_print_bridge_pair_v1'));
    const equipo=JSON.parse(localStorage.getItem('navarro-inventario-device-v22'));
-   if(par?.url?.replace(/\/$/,'')!=='https://attentive-mystified-trustee.ngrok-free.dev'||!par.token||!equipo?.deviceToken)return null;
+   if(!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)\/?$/.test(par?.url||'')||!par.token||!equipo?.deviceToken)return null;
    return {par,equipo};
   }catch{return null}
  }
@@ -198,7 +193,7 @@ function montarHistorialDomicilios(campo){
  async function sincronizar(){
   const c=credenciales();
   if(ocupado)return;
-  if(!c){if(invitacion)informar('Abre este enlace en el navegador donde ya está vinculada la caja.');return}
+  if(!c)return;
   if(!navigator.onLine){informar('Sin internet · Domicilios guardados en este equipo');return}
   ocupado=true;
   try{
@@ -206,14 +201,11 @@ function montarHistorialDomicilios(campo){
    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('navarro-address:'+c.equipo.deviceToken));
    const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
    const vigente=()=>credenciales()?.equipo.deviceToken===c.equipo.deviceToken;
-   if(!a||invitacion||revalidar){
-    const estado=window.NAVARRO_INVENTARIO_V22?.estado?.();
-    const box=estado?.caja||cajaLocal()||a?.box;
-    if(!box||invitacion&&box!==invitacion[1]){informar(invitacion?'Este enlace corresponde a la caja '+invitacion[1]+'.':'Pendiente de reconocer la caja');return}
-    const alta=await enviar(invitacion?{action:'link-invite',box,key,code:invitacion[2]}:{action:'link',box,key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
-    if(!alta.ok){informar('Activación pendiente · '+box+' · Error '+alta.status);return}
-    if(!vigente())return;
-    if(invitacion){invitacion=null;history.replaceState(history.state,'',location.pathname+location.search)}
+   if(!a||revalidar){
+    const alta=await enviar({action:'link',bridge:c.par.url.replace(/\/$/,''),key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
+    if(!alta.ok){informar('Domicilios en este equipo · Esperando conexión con la computadora para reconocer la caja');return}
+    const {box}=await alta.json();
+    if(!vigente()||!['COMPUTADORA','PABLO','DIANA','GOLI'].includes(box))return;
     revalidar=false;
     a={id:c.equipo.deviceId,box};
     const destino=clave+'-'+a.id;
