@@ -5,22 +5,50 @@
     y requiere ambas credenciales para cada conteo. No altera ventas ni fotos. */
  const PUBLIC_URL='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/existencias';
  const STOCK_DATE='23 nov 2026';
- let publicStock=null, publicLoading=null, publicFailed=false;
+ const PUBLIC_CACHE='navarro-stock-publicado-v1';
+ const WINDOWS_CACHE='navarro-stock-caja-v1';
+ function readCache(key){
+  try{return JSON.parse(localStorage.getItem(key))}catch{return null}
+ }
+ function writeCache(key,data){
+  try{localStorage.setItem(key,JSON.stringify(data))}catch{}
+ }
+ function snapshot(data){
+  const at=Date.parse(data?.at);
+  if(!Number.isFinite(at)||at>Date.now()+300000||!Array.isArray(data.rows)||!data.rows.length)return null;
+  const rows=new Map();
+  for(const row of data.rows){
+   if(!Array.isArray(row)||typeof row[0]!=='string'||!row[0]||!Number.isFinite(row[1])||rows.has(row[0]))return null;
+   rows.set(row[0],row[1]);
+  }
+  return {at:data.at,rows};
+ }
+ let publicStock=snapshot(readCache(PUBLIC_CACHE)),publicLoading=null,publicFailed=false;
+ let savedWindows=readCache(WINDOWS_CACHE);
+ let savedRows=new Map();
+ function restoreWindows(data){
+  savedRows=new Map();
+  if(!Array.isArray(data?.rows)||!Number.isFinite(Date.parse(data.at)))return;
+  for(const row of data.rows){
+   if(Array.isArray(row)&&typeof row[0]==='string'&&Number.isFinite(row[1]))savedRows.set(row[0],row);
+  }
+ }
+ restoreWindows(savedWindows);
+ function keepWindows(rows,url,at){
+  const data={url,at,rows:Array.from(rows.values(),r=>[r[0],r[1],null,r[3]||at])};
+  writeCache(WINDOWS_CACHE,data);
+  savedWindows=data;restoreWindows(data);
+ }
  async function refreshPublic(){
   if(publicLoading)return publicLoading;
   publicLoading=(async()=>{
    try{
     const response=await fetch(PUBLIC_URL,{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error('Existencias no disponibles');
-    const data=await response.json();
-    if(!Array.isArray(data.rows))throw Error('Existencias inválidas');
-    const at=Date.parse(data.at);
-    if(!Number.isFinite(at)||at>Date.now()+300000)throw Error('Fecha de existencias inválida');
-    const rows=new Map();
-    for(const row of data.rows){if(Array.isArray(row)&&typeof row[0]==='string'&&row[0]&&Number.isFinite(row[1]))rows.set(row[0],row[1]);}
-    if(data.rows.length&&!rows.size)throw Error('Existencias inválidas');
-    if(publicStock&&at<Date.parse(publicStock.at))throw Error('Existencias anteriores a la última consulta');
-    publicStock={at:data.at,rows};
+    const data=await response.json(),next=snapshot(data);
+    if(!next||publicStock&&Date.parse(next.at)<Date.parse(publicStock.at))throw Error('Publicación de existencias incompleta o anterior');
+    if(next.at!==publicStock?.at)writeCache(PUBLIC_CACHE,data);
+    publicStock=next;
     publicFailed=false;
    }catch{publicFailed=true;}
    finally{publicLoading=null;paint();notifyStock();}
@@ -36,7 +64,9 @@
  const row=privateRows.get(code),pub=publicRows.get(code),fallback=base?.[code]?.[0];
  const valid=x=>typeof x==='number'&&Number.isFinite(x);
  // Un registro privado antiguo no debe ocultar una publicación reciente.
- const source=valid(row?.[1])&&meta.windowsFresh?'windows':valid(pub)&&meta.publicFresh?'publico':valid(row?.[1])?'windows':valid(pub)?'publico':valid(fallback)?'catalogo':'sin-dato';
+ const hasWindows=valid(row?.[1]),hasPublic=valid(pub);
+ const newerWindows=Date.parse(row?.[3]||meta.windowsAt)>Date.parse(meta.publicAt);
+ const source=hasWindows&&(meta.windowsFresh||!hasPublic||newerWindows)?'windows':hasPublic?'publico':valid(fallback)?'catalogo':'sin-dato';
  const raw=source==='windows'?row[1]:source==='publico'?pub:source==='catalogo'?fallback:null;
  const recent=source==='windows'?meta.windowsFresh:source==='publico'?meta.publicFresh:false;
  return {stock:raw===null?null:Math.max(0,raw),source,confirmed:!!recent&&raw!==null&&raw>=0,negative:raw!==null&&raw<0,at:source==='windows'?row[3]||meta.windowsAt:source==='publico'?meta.publicAt:null,publicStock:valid(pub)?Math.max(0,pub):null,publicFresh:!!meta.publicFresh};
@@ -103,12 +133,14 @@
  }
 
  function stockReader(){
-  const p=printer(),now=Date.now(),rows=p&&verified&&windowsUrl===p.url?overrides:new Map();
-  const meta={windowsAt,windowsFresh:!!windowsAt&&!windowsFailed&&now-Date.parse(windowsAt)<=120000,publicAt:publicStock?.at??null,publicFresh:!!publicStock&&!publicFailed&&now-Date.parse(publicStock.at)<=600000};
+  const p=printer(),now=Date.now(),onlineRows=p&&verified&&windowsUrl===p.url;
+  const cached=p&&savedWindows?.url===p.url;
+  const rows=onlineRows?overrides:cached?savedRows:new Map();
+  const meta={windowsAt:onlineRows?windowsAt:cached?savedWindows.at:null,windowsFresh:!!onlineRows&&!!windowsAt&&!windowsFailed&&now-Date.parse(windowsAt)<=120000,publicAt:publicStock?.at??null,publicFresh:!!publicStock&&!publicFailed&&now-Date.parse(publicStock.at)<=600000};
   const pub=publicStock?.rows||new Map(),base=window.NAVARRO_EXISTENCIAS;
   return code=>{
    code=String(code);
-   const recent=rows.has(code)&&now-(recentWrites.get(code)||0)<=120000;
+   const recent=onlineRows&&rows.has(code)&&now-(recentWrites.get(code)||0)<=120000;
    return selectStock(code,rows,pub,base,{...meta,windowsFresh:meta.windowsFresh||recent});
   };
  }
@@ -169,6 +201,8 @@
   const url=printer()?.url||'';
   if(windowsUrl!==url){overrides=new Map();recentWrites.clear();windowsAt=null;windowsFailed=true;}
   overrides.set(code,[code,qty,version,new Date().toISOString()]);windowsUrl=url;recentWrites.set(code,Date.now());writeGeneration++;
+  const cumulative=new Map(savedWindows?.url===url?savedRows:[]);cumulative.set(code,overrides.get(code));
+  keepWindows(cumulative,url,new Date().toISOString());
   paint();notifyStock();
  }
  async function refresh(){
@@ -188,6 +222,7 @@
    if(!url||printer()?.url!==url)throw Error('Cambió la vinculación');
    if(writeGeneration!==generation)throw Error('Se confirmó un ajuste durante la consulta. Se conserva el último conteo y se actualizará en la siguiente consulta.');
    overrides=incoming;recentWrites.clear();windowsAt=new Date().toISOString();windowsUrl=url;windowsFailed=false;
+   keepWindows(incoming,url,windowsAt);
   })().catch(error=>{windowsFailed=true;throw error;}).finally(()=>{loading=null;paint();notifyStock();});
   return loading;
  }
