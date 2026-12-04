@@ -402,6 +402,7 @@ function init(){
   el.addEventListener('compositionstart',()=>{composing=true;});
   el.addEventListener('compositionend',()=>{composing=false;schedule(el);});
   el.addEventListener('focus',()=>schedule(el));
+  el.addEventListener('click',()=>{if(popup.hidden)schedule(el)});
   el.addEventListener('input',()=>{if(!composing)schedule(el);});
   el.addEventListener('keydown',e=>{
    if(popup.hidden||!options.length)return;
@@ -418,7 +419,11 @@ function init(){
  popup.addEventListener('mousedown',e=>e.preventDefault());
  popup.addEventListener('click',e=>{const b=e.target.closest('[data-nv61]');if(b)choose(Number(b.dataset.nv61));});
  document.addEventListener('click',e=>{if(!popup.contains(e.target)&&!inputs.includes(e.target))hide();});
- window.addEventListener('scroll',position,{passive:true});
+ function cerrarAlDesplazar(e){
+  if(e.target instanceof Node&&popup.contains(e.target))return;
+  hide();
+ }
+ window.addEventListener('scroll',cerrarAlDesplazar,{capture:true,passive:true});
  window.addEventListener('resize',position,{passive:true});
  document.getElementById('clear-search')?.addEventListener('click',hide);
  document.getElementById('clear-search-mobile')?.addEventListener('click',hide);
