@@ -168,7 +168,15 @@ function montarHistorialDomicilios(campo){
  const telefono=$('nv-cobro-phone');
  const endpoint='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/domicilios';
  const vinculo='navarro-domicilios-caja-v1';
- let ocupado=false,temporizador,revision=0;
+ let ocupado=false,temporizador,revision=0,revalidar=false;
+ const aviso=document.createElement('small');
+ aviso.setAttribute('role','status');campo.after(aviso);
+ const enlace=location.hash.match(/^#domicilios=(PABLO|GOLI)\.([a-f0-9]{64})$/);
+ let invitacion=enlace;
+ function informar(m){if(aviso.textContent!==m)aviso.textContent=m}
+ function cajaLocal(){
+  try{return localStorage.getItem('navarro360_codigo_caja_v1')||JSON.parse(localStorage.getItem('navarro-ventas-equipo'))?.caja}catch{return ''}
+ }
  function credenciales(){
   try{
    const par=JSON.parse(localStorage.getItem('navarro360_print_bridge_pair_v1'));
@@ -189,19 +197,24 @@ function montarHistorialDomicilios(campo){
  }
  async function sincronizar(){
   const c=credenciales();
-  if(ocupado||!c||!navigator.onLine)return;
+  if(ocupado)return;
+  if(!c){if(invitacion)informar('Abre este enlace en el navegador donde ya está vinculada la caja.');return}
+  if(!navigator.onLine){informar('Sin internet · Domicilios guardados en este equipo');return}
   ocupado=true;
   try{
    let a=vinculada(c);
    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('navarro-address:'+c.equipo.deviceToken));
    const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
    const vigente=()=>credenciales()?.equipo.deviceToken===c.equipo.deviceToken;
-   if(!a){
+   if(!a||invitacion||revalidar){
     const estado=window.NAVARRO_INVENTARIO_V22?.estado?.();
-    if(!estado?.reconocido||!estado.caja)return;
-    const box=estado.caja;
-    const alta=await enviar({action:'link',box,key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
-    if(!alta.ok||!vigente())return;
+    const box=estado?.caja||cajaLocal()||a?.box;
+    if(!box||invitacion&&box!==invitacion[1]){informar(invitacion?'Este enlace corresponde a la caja '+invitacion[1]+'.':'Pendiente de reconocer la caja');return}
+    const alta=await enviar(invitacion?{action:'link-invite',box,key,code:invitacion[2]}:{action:'link',box,key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
+    if(!alta.ok){informar('Activación pendiente · '+box+' · Error '+alta.status);return}
+    if(!vigente())return;
+    if(invitacion){invitacion=null;history.replaceState(history.state,'',location.pathname+location.search)}
+    revalidar=false;
     a={id:c.equipo.deviceId,box};
     const destino=clave+'-'+a.id;
     if(localStorage.getItem(destino)===null)localStorage.setItem(destino,JSON.stringify(leer()));
@@ -209,13 +222,14 @@ function montarHistorialDomicilios(campo){
    }
    const inicio=revision,origen=almacen(),base=localStorage.getItem(origen);
    const res=await enviar({action:'sync',box:a.box,key,rows:leer().map(r=>({...r,at:r.at||0}))});
-   if(!res.ok)return;
+   if(!res.ok){revalidar=res.status===403;informar('Sincronización pendiente · Error '+res.status);if(res.status===409)programar();return}
    const {rows}=await res.json();
    if(!vigente()||origen!==almacen()||!Array.isArray(rows))return;
    if(inicio!==revision||base!==localStorage.getItem(origen)){programar();return}
    localStorage.setItem(origen,JSON.stringify(rows));
+   informar('Domicilios sincronizados · '+a.box+' · '+rows.length+' guardados');
    if(document.activeElement===campo)mostrar();
-  }catch{}finally{ocupado=false}
+  }catch{informar('Sin conexión al servicio · Se conserva el historial local')}finally{ocupado=false}
  }
  function programar(){clearTimeout(temporizador);temporizador=setTimeout(sincronizar,1200)}
  campo.addEventListener('focus',programar);
