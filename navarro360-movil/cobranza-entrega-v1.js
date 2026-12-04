@@ -166,6 +166,63 @@ function reset(){
 function montarHistorialDomicilios(campo){
  const clave='navarro-domicilios-recientes-v1';
  const telefono=$('nv-cobro-phone');
+ const endpoint='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/domicilios';
+ const vinculo='navarro-domicilios-caja-v1';
+ let ocupado=false,temporizador,revision=0;
+ function credenciales(){
+  try{
+   const par=JSON.parse(localStorage.getItem('navarro360_print_bridge_pair_v1'));
+   const equipo=JSON.parse(localStorage.getItem('navarro-inventario-device-v22'));
+   if(par?.url?.replace(/\/$/,'')!=='https://attentive-mystified-trustee.ngrok-free.dev'||!par.token||!equipo?.deviceToken)return null;
+   return {par,equipo};
+  }catch{return null}
+ }
+ function vinculada(c){
+  try{
+   const a=JSON.parse(localStorage.getItem(vinculo));
+   return c&&a?.id===c.equipo.deviceId?a:null;
+  }catch{return null}
+ }
+ function almacen(){const a=vinculada(credenciales());return a?clave+'-'+a.id:clave}
+ async function enviar(body){
+  return fetch(endpoint,{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(14000)});
+ }
+ async function sincronizar(){
+  const c=credenciales();
+  if(ocupado||!c||!navigator.onLine)return;
+  ocupado=true;
+  try{
+   let a=vinculada(c);
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('navarro-address:'+c.equipo.deviceToken));
+   const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
+   const vigente=()=>credenciales()?.equipo.deviceToken===c.equipo.deviceToken;
+   if(!a){
+    const estado=window.NAVARRO_INVENTARIO_V22?.estado?.();
+    if(!estado?.reconocido||!estado.caja)return;
+    const box=estado.caja;
+    const alta=await enviar({action:'link',box,key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
+    if(!alta.ok||!vigente())return;
+    a={id:c.equipo.deviceId,box};
+    const destino=clave+'-'+a.id;
+    if(localStorage.getItem(destino)===null)localStorage.setItem(destino,JSON.stringify(leer()));
+    localStorage.setItem(vinculo,JSON.stringify(a));
+   }
+   const inicio=revision,origen=almacen(),base=localStorage.getItem(origen);
+   const res=await enviar({action:'sync',box:a.box,key,rows:leer().map(r=>({...r,at:r.at||0}))});
+   if(!res.ok)return;
+   const {rows}=await res.json();
+   if(!vigente()||origen!==almacen()||!Array.isArray(rows))return;
+   if(inicio!==revision||base!==localStorage.getItem(origen)){programar();return}
+   localStorage.setItem(origen,JSON.stringify(rows));
+   if(document.activeElement===campo)mostrar();
+  }catch{}finally{ocupado=false}
+ }
+ function programar(){clearTimeout(temporizador);temporizador=setTimeout(sincronizar,1200)}
+ campo.addEventListener('focus',programar);
+ window.addEventListener('online',programar);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)programar()});
+ setInterval(()=>{if(!document.hidden)sincronizar()},30000);
+ programar();
  const lista=document.createElement('div');
  lista.setAttribute('aria-label','Domicilios anteriores');
  lista.setAttribute('role','group');
@@ -175,7 +232,7 @@ function montarHistorialDomicilios(campo){
  }
  function leer(){
   try{
-   const datos=JSON.parse(localStorage.getItem(clave)||'[]');
+   const datos=JSON.parse(localStorage.getItem(almacen())||'[]');
    if(!Array.isArray(datos))return [];
    return datos.map(v=>typeof v==='string'?{direccion:v,telefono:''}:v)
     .filter(v=>typeof v?.direccion==='string'&&v.direccion.trim()&&typeof v.telefono==='string').slice(0,60);
@@ -188,8 +245,10 @@ function montarHistorialDomicilios(campo){
   const coincide=v=>normalizar(v.direccion)===normalizar(valor);
   const anterior=registros.find(coincide);
   const registro={direccion:valor,telefono:conTelefono?telefono.value.trim():anterior?.telefono||''};
+  if(anterior?.direccion===registro.direccion&&anterior.telefono===registro.telefono)return;
+  registro.at=Date.now();
   const anteriores=registros.filter(v=>!coincide(v));
-  try{localStorage.setItem(clave,JSON.stringify([registro,...anteriores].slice(0,60)))}catch(_){}
+  try{localStorage.setItem(almacen(),JSON.stringify([registro,...anteriores].slice(0,60)));revision++;programar()}catch(_){}
  }
  function mostrar(){
   const palabras=normalizar(campo.value).split(' ');
@@ -212,7 +271,7 @@ function montarHistorialDomicilios(campo){
   }
  }
  campo.addEventListener('change',()=>guardar(false));
- telefono.addEventListener('input',()=>guardar(true));
+ telefono.addEventListener('change',()=>guardar(true));
  campo.addEventListener('focus',mostrar);
  campo.addEventListener('input',mostrar);
  function cerrarAlSalir(){
