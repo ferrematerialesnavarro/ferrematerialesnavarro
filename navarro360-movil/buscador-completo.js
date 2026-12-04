@@ -419,23 +419,39 @@ function init(){
  popup.addEventListener('mousedown',e=>e.preventDefault());
  popup.addEventListener('click',e=>{const b=e.target.closest('[data-nv61]');if(b)choose(Number(b.dataset.nv61));});
  document.addEventListener('click',e=>{if(!popup.contains(e.target)&&!inputs.includes(e.target))hide();});
- function cerrarBusqueda(){
-  if(!active)return;
-  const campo=active;
-  active=null;
-  hide();
+ function cerrarTeclado(){
+  const campo=document.activeElement;
+  if(!inputs.includes(campo))return;
+  // Trasladar el foco a un elemento sin entrada de texto conserva la posición en Safari.
+  const destino=document.getElementById('products');
+  if(destino){
+   if(!destino.hasAttribute('tabindex'))destino.tabIndex=-1;
+   destino.focus({preventScroll:true});
+  }
   if(document.activeElement===campo)campo.blur();
  }
- let inicio=null;
+ function cerrarBusqueda(){
+  active=null;
+  hide();
+  cerrarTeclado();
+ }
+ let inicio=null,deslizando=false,dentro=false;
  document.addEventListener('touchstart',e=>{
-  inicio=active&&!popup.contains(e.target)&&e.touches.length===1?e.touches[0]:null;
+  deslizando=false;
+  dentro=popup.contains(e.target);
+  const t=e.touches[0];
+  inicio=t&&e.touches.length===1&&(active||inputs.includes(document.activeElement))?{x:t.clientX,y:t.clientY}:null;
  },{capture:true,passive:true});
  document.addEventListener('touchmove',e=>{
   if(!inicio||e.touches.length!==1)return;
-  const dy=Math.abs(e.touches[0].clientY-inicio.clientY);
-  if(dy<8||dy<=Math.abs(e.touches[0].clientX-inicio.clientX))return;
-  inicio=null;
-  cerrarBusqueda();
+  const t=e.touches[0],dy=Math.abs(t.clientY-inicio.y);
+  if(dy<8||dy<=Math.abs(t.clientX-inicio.x))return;
+  inicio=null;deslizando=true;
+  if(dentro)cerrarTeclado();else cerrarBusqueda();
+ },{capture:true,passive:true});
+ document.addEventListener('touchend',()=>{
+  if(deslizando)cerrarTeclado();
+  deslizando=false;inicio=null;
  },{capture:true,passive:true});
  document.addEventListener('wheel',e=>{
   if(e.deltaY&&!popup.contains(e.target))cerrarBusqueda();
