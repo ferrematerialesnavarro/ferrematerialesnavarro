@@ -59,7 +59,7 @@ function init(){
   for(const p of list){
    const item=document.createElement('div');item.style.cssText='padding:10px 0;border-top:1px solid #d8e5db';
    const title=document.createElement('strong');title.textContent=p.name;
-   const desc=document.createElement('small');desc.style.cssText='display:block;margin:5px 0;color:#50675a';desc.textContent=p.material+(p.size?' · '+p.size:'')+' · '+money.format(p.cents/100)+' · '+(p.confirmed?'Existencia '+p.stock:'Existencia por confirmar');
+   const desc=document.createElement('small');desc.style.cssText='display:block;margin:5px 0;color:#50675a';desc.textContent=p.material+(p.size?' · '+p.size:'')+' · '+money.format(p.cents/100)+' · '+(p.confirmed?'Existencia '+p.stock:Number.isFinite(p.stock)?'Última existencia registrada: '+p.stock:'Existencia por confirmar');
    const add=document.createElement('button');add.type='button';add.textContent='+ Agregar 1';add.style.cssText='min-height:40px;background:#205e40;color:#fff;border:0;border-radius:9px;padding:8px 14px;font-weight:750';
    add.onclick=()=>{
     if(busy)return;
