@@ -419,16 +419,22 @@ function init(){
  popup.addEventListener('mousedown',e=>e.preventDefault());
  popup.addEventListener('click',e=>{const b=e.target.closest('[data-nv61]');if(b)choose(Number(b.dataset.nv61));});
  document.addEventListener('click',e=>{if(!popup.contains(e.target)&&!inputs.includes(e.target))hide();});
+ const pausados=new Set();
+ function reanudar(campo){
+  if(pausados.delete(campo))campo.readOnly=false;
+ }
+ for(const campo of inputs){
+  campo.addEventListener('pointerdown',()=>reanudar(campo),true);
+  campo.addEventListener('touchstart',()=>reanudar(campo),{passive:true});
+ }
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Tab')inputs.forEach(reanudar);
+ },true);
  function cerrarTeclado(){
   const campo=document.activeElement;
   if(!inputs.includes(campo))return;
-  // Trasladar el foco a un elemento sin entrada de texto conserva la posición en Safari.
-  const destino=document.getElementById('products');
-  if(destino){
-   if(!destino.hasAttribute('tabindex'))destino.tabIndex=-1;
-   destino.focus({preventScroll:true});
-  }
-  if(document.activeElement===campo)campo.blur();
+  if(!campo.readOnly){campo.readOnly=true;pausados.add(campo)}
+  campo.blur();
  }
  function cerrarBusqueda(){
   active=null;
@@ -456,7 +462,18 @@ function init(){
  document.addEventListener('wheel',e=>{
   if(e.deltaY&&!popup.contains(e.target))cerrarBusqueda();
  },{capture:true,passive:true});
- window.addEventListener('scroll',position,{capture:true,passive:true});
+ window.addEventListener('scroll',e=>{
+  if(inicio){
+   if(popup.contains(e.target instanceof Node?e.target:null))cerrarTeclado();
+   else cerrarBusqueda();
+   inicio=null;
+  }
+  position();
+ },{capture:true,passive:true});
+ document.addEventListener('touchcancel',()=>{
+  if(inicio||deslizando){if(dentro)cerrarTeclado();else cerrarBusqueda()}
+  inicio=null;deslizando=false;
+ },{capture:true,passive:true});
  window.addEventListener('resize',position,{passive:true});
  document.getElementById('clear-search')?.addEventListener('click',hide);
  document.getElementById('clear-search-mobile')?.addEventListener('click',hide);
