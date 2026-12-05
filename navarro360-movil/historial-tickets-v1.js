@@ -100,7 +100,6 @@ function makeRow(entry){
  copy.addEventListener('click',async()=>{
   const printer=window.NAVARRO_PRINT_SILENCIOSA;
   if(!printer?.vinculado?.()){setMessage('Primero vincula la impresora en este navegador.',true);return}
-  if(!window.confirm('¿Enviar nuevamente este ticket a la impresora? Se imprimirá otra copia y el carrito actual NO cambiará.'))return;
   copy.disabled=true;copy.textContent='Enviando…';
   try{
    const result=await printer.reimprimir(job.jobId);
