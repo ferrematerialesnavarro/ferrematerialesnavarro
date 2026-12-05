@@ -299,6 +299,55 @@ function closeCart(){
  document.documentElement.style.scrollBehavior='auto';window.scrollTo(0,cartScrollY);focusWithoutScroll(lastFocus);document.documentElement.style.scrollBehavior=old;
 }
 window.addEventListener('pageshow',()=>{if(!q('#drawer').classList.contains('open')&&cartBodyStyle){Object.assign(document.body.style,cartBodyStyle);cartBodyStyle=null;document.documentElement.classList.remove('nv3073-cart-open');}});
+function repartirDescuento(rows,descuento){
+ const base=rows.reduce((s,r)=>s+r.total,0);
+ if(!Number.isSafeInteger(descuento)||descuento<1||descuento>base-rows.length)throw Error('El descuento debe dejar al menos un centavo por renglón de producto.');
+ const capacidad=base-rows.length;
+ let acumulado=0,asignado=0;
+ return rows.map(r=>{
+  acumulado+=r.total-1;
+  const hasta=Number(BigInt(descuento)*BigInt(acumulado)/BigInt(capacidad));
+  const neto=r.total-(hasta-asignado);asignado=hasta;
+  return {...r,neto};
+ });
+}
+function instalarDescuento(){
+ const panel=document.getElementById('nv-descuento');
+ if(!panel)return;
+ const forma=panel.querySelector('form'),tipo=forma.elements.tipo,valor=forma.elements.valor;
+ const autorizado=()=>assignedRegister()&&['COMPUTADORA','PABLO','DIANA','GOLI'].includes(String(window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||localStorage.getItem('navarro360_codigo_caja_v1')||'').toUpperCase());
+ function actualizar(){panel.hidden=!autorizado()||!Object.keys(cart).length;if(panel.hidden)panel.open=false}
+ new MutationObserver(actualizar).observe(document.getElementById('cart-items'),{childList:true});
+ new MutationObserver(actualizar).observe(document.getElementById('drawer'),{attributes:true,attributeFilter:['class']});
+ window.addEventListener('storage',actualizar);actualizar();
+ forma.onsubmit=e=>{
+  e.preventDefault();
+  if(!autorizado()){actualizar();return}
+  try{
+   const api=window.NAVARRO_BORRADOR_CARRITO,d=api.capture();
+   const filas=d.rows.filter(r=>r.id!=='7777000010'),base=filas.reduce((n,r)=>n+r.total,0);
+   if(!base)throw Error('Agrega productos al carrito.');
+   const texto=valor.value.trim().replace(',','.');
+   if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(texto))throw Error('Escribe un valor con hasta dos decimales.');
+   const n=Math.round(Number(texto)*100);
+   if(tipo.value==='porcentaje'&&n>10000)throw Error('El porcentaje excede el 100%.');
+   const descuento=tipo.value==='porcentaje'?Math.round(base*n/10000):n;
+   const cambios=repartirDescuento(filas,descuento);
+   if(!confirm('Aplicar '+money(descuento/100)+' de descuento y dejar los productos en '+money((base-descuento)/100)+'?'))return;
+   for(const r of cambios){
+    if(r.neto===r.total)continue;
+    delete d.clavos[r.id];delete d.importes[r.id];
+    (esClavo(r.id)?d.clavos:d.importes)[r.id]=r.neto;
+   }
+   const resultado=api.restore(d);
+   if(!resultado.ok)throw Error(resultado.reason);
+   valor.value='';panel.open=false;
+   toast('Descuento aplicado: '+money(descuento/100));
+  }catch(error){alert(error.message)}
+ };
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',instalarDescuento,{once:true});else instalarDescuento();
+
 function renderCart(){
  const entries=Object.entries(cart),prices=salePrices(),canEdit=assignedRegister();
  q('#cart-items').innerHTML=entries.length?entries.map(([id,num])=>{
