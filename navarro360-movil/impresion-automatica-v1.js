@@ -567,7 +567,7 @@ window.addEventListener('online',sendReviews);
 queueMicrotask(sendReviews);
 function queueReport(job,meta){
  try{
-  const record={id:job.jobId,at:job.at,caja:meta.caja,vendedor:meta.vendedor,
+  const record={id:job.jobId,...(job.folio?{folio:String(job.folio)}:{}),at:job.at,caja:meta.caja,vendedor:meta.vendedor,
    estado:job.state||'none',...(job.state==='cobrar'&&job.reference?{reference:job.reference}:{}),metodo:meta.paymentMethod,subtotal:job.subtotal,flete:job.flete,
    rows:job.rows.map(({id,name,qty,unit,total})=>({id:String(id),name,qty,unit,total}))};
   if(!validQueuedSale(record,REPORT_PREFIX+record.id,REPORT_PREFIX))return false;
