@@ -401,7 +401,7 @@ function reportMessage(message){
 }
 const JOURNAL='navarro-report-audit:';
 const localDay=at=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
-let lastAudit=0;
+let lastAudit=0,folioOffset=0;
 function rememberSale(sale){
  const key=JOURNAL+localDay(sale.at)+':'+sale.id;
  if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({id:sale.id,caja:sale.caja,amount:sale.subtotal+sale.flete}));
@@ -418,9 +418,17 @@ function sendAudit(pending){
  for(const k of keys)if(k.slice(JOURNAL.length,JOURNAL.length+10)<cutoff)localStorage.removeItem(k);
  const rows=keys.filter(k=>k.startsWith(prefix)).map(k=>JSON.parse(localStorage.getItem(k)));
  const boxes=new Set([automatic?.caja||window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||'SIN_ASIGNAR',...rows.map(r=>r.caja),...queue.map(r=>r.caja)]);
+ const historial=window.NAVARRO_HISTORIAL;
+ const conFolio=(historial?.list?.()||[]).filter(x=>x.folio);
+ const folios=[];
+ for(let i=0;i<Math.min(8,conFolio.length);i++){
+  const t=conFolio[(folioOffset+i)%conFolio.length],job=historial.get(t.jobId);
+  if(job)folios.push({id:t.jobId,at:job.at,amount:t.total,folio:t.folio});
+ }
+ if(conFolio.length)folioOffset=(folioOffset+8)%conFolio.length;
  for(const caja of boxes){
   const sales=rows.filter(r=>r.caja===caja);
-  reportMessage({type:'audit',audit:{device,date,caja,pending:queue.filter(r=>r.caja===caja).length,complete:sales.length<=1000,sales:sales.slice(0,1000).map(({id,amount})=>({id,amount}))}});
+  reportMessage({type:'audit',audit:{device,date,caja,folios,pending:queue.filter(r=>r.caja===caja).length,complete:sales.length<=1000,sales:sales.slice(0,1000).map(({id,amount})=>({id,amount}))}});
  }
  lastAudit=Date.now();
 }
