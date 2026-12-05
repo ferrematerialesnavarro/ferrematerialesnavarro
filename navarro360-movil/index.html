@@ -116,7 +116,11 @@
 #products [data-nv3041-price]{cursor:pointer;touch-action:manipulation}
 #products [data-nv3041-price]:focus-visible{outline:2px solid #205e40;outline-offset:2px}
 </style>
-</head>
+<style>
+#drawer :is(#nv-corte-open,#nv-arq-open,#nv-reporte-open,#nv-backup-open),#nv-descuento[hidden]{display:none!important}
+#nv-descuento{margin:8px 0;color:#195739}#nv-descuento summary{cursor:pointer;text-align:center;list-style:none;border:1px solid #afcdb9;border-radius:10px;padding:12px;font-weight:750;background:#eff7f1}
+#nv-descuento form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:10px 0}#nv-descuento label{display:grid;gap:3px;font-size:13px}#nv-descuento select,#nv-descuento input,#nv-descuento button{font:inherit;padding:8px;border:1px solid #abc3b3;border-radius:7px}#nv-descuento input{width:100px}
+</style></head>
 <body>
 <div class="preview-banner"><span class="preview-dot"></span> VISTA PREVIA PRIVADA · Precios sujetos a confirmación</div>
 <header class="header">
@@ -170,13 +174,13 @@
 <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="cart-title" aria-hidden="true">
  <div class="drawer-head"><div><p class="eyebrow dark">TU PEDIDO</p><h2 id="cart-title">Carrito de compra</h2></div><button type="button" id="cart-close" class="icon-close" aria-label="Cerrar carrito">✕</button></div>
  <div id="cart-items" class="cart-items"></div>
- <div class="drawer-bottom"><button type="button" id="nv-confirmar-carrito" class="btn btn-whatsapp" aria-controls="nv-ce-v2" hidden>Confirmar carrito</button><div class="cart-total"><span>Subtotal estimado</span><strong id="cart-total">$0.00</strong></div><details class="order-verify" id="order-verify"><summary>Revisar mensaje de pedido</summary><pre id="order-message-preview"></pre><button type="button" id="copy-order" class="copy-order">Copiar mensaje</button></details><button id="send-whatsapp" type="button" class="btn btn-whatsapp">Continuar en WhatsApp <span>↗</span></button><button id="clear-cart" type="button" class="text-button">Vaciar carrito</button></div>
+ <div class="drawer-bottom"><details id="nv-descuento" hidden><summary>Descuento</summary><form><label>Tipo<select name="tipo"><option value="importe">Importe ($)</option><option value="porcentaje">Porcentaje (%)</option></select></label><label>Valor<input name="valor" inputmode="decimal" required autocomplete="off"></label><button type="submit">Aplicar descuento</button></form></details><button type="button" id="nv-confirmar-carrito" class="btn btn-whatsapp" aria-controls="nv-ce-v2" hidden>Confirmar carrito</button><div class="cart-total"><span>Subtotal estimado</span><strong id="cart-total">$0.00</strong></div><details class="order-verify" id="order-verify"><summary>Revisar mensaje de pedido</summary><pre id="order-message-preview"></pre><button type="button" id="copy-order" class="copy-order">Copiar mensaje</button></details><button id="send-whatsapp" type="button" class="btn btn-whatsapp">Continuar en WhatsApp <span>↗</span></button><button id="clear-cart" type="button" class="text-button">Vaciar carrito</button></div>
 </aside>
 <script src="./catalogo-navarro-v71.js?v=3072"></script>
 <script src="./actualizacion-catalogo-20261123.js?v=3072"></script>
 <script src="./existencias-completas-20261123.js?v=3072"></script><script src="./destacados-navarro-v71.js?v=3075-materiales"></script><script src="./plomeria-base-v71.js?v=3037-valvulas-hidraulico"></script><script src="./genericos-verificados-v71.js?v=3072"></script><script src="./atlas-fotos-v71.js"></script><script src="./electricidad-nav.js?v=7"></script>
 <script src="./buscador-completo.js?v=teclado-scroll-5"></script>
-<script src="./tienda-app-v25.js?v=3075-materiales"></script><script defer src="./altas-publicas-v25.js?v=290"></script>
+<script src="./tienda-app-v25.js?v=descuento-1"></script><script defer src="./altas-publicas-v25.js?v=290"></script>
 <script defer src="./carrito-seguro.js?v=3074-multiple"></script>
 <script defer src="./ticket-directo-v1.js?v=3067-folios"></script>
 <script defer src="./cobranza-entrega-v1.js?v=historial-6"></script>
