@@ -320,6 +320,52 @@ function instalarDescuento(){
  new MutationObserver(actualizar).observe(document.getElementById('cart-items'),{childList:true});
  new MutationObserver(actualizar).observe(document.getElementById('drawer'),{attributes:true,attributeFilter:['class']});
  window.addEventListener('storage',actualizar);actualizar();
+ if(new URLSearchParams(location.search).get('probar')==='descuento-total'){
+  const resumen=document.createElement('section');
+  resumen.setAttribute('aria-live','polite');panel.before(resumen);
+  const titulo=document.createElement('strong');titulo.textContent='Prueba de descuento sobre el total';
+  const detalle=document.createElement('div');resumen.append(titulo,detalle);
+  let regla=null;
+  function calcular(){
+   const datos=window.NAVARRO_BORRADOR_CARRITO.capture(),envio=window.NAVARRO_COBRANZA_ENTREGA.snapshot();
+   const fleteArticulo=datos.rows.filter(r=>r.id==='7777000010').reduce((s,r)=>s+r.total,0);
+   const productos=datos.subtotal-fleteArticulo,flete=fleteArticulo+envio.flete,base=productos+flete;
+   const rebaja=regla?(regla.tipo==='porcentaje'?Math.round(base*regla.valor/10000):regla.valor):0;
+   return {productos,flete,base,rebaja,total:base-rebaja};
+  }
+  function pintar(){
+   resumen.hidden=panel.hidden;
+   if(panel.hidden){regla=null;return}
+   try{
+    const t=calcular();
+    if(t.total<0){regla=null;return pintar()}
+    const filas=[['Productos',t.productos],['Flete',t.flete],['Subtotal con flete',t.base]];
+    if(regla)filas.push([regla.tipo==='porcentaje'?'Descuento ('+(regla.valor/100)+'%)':'Descuento por importe',-t.rebaja]);
+    filas.push(['Total a pagar',t.total]);
+    detalle.replaceChildren(...filas.map(([label,n])=>{
+     const linea=document.createElement('div');linea.style.cssText='display:flex;justify-content:space-between;padding:4px 0';
+     const importe=document.createElement('b');importe.textContent=money(n/100);linea.append(label,importe);return linea;
+    }));
+    panel.querySelector('summary').textContent=regla?'Editar descuento':'Agregar descuento';
+    quitar.hidden=!regla;
+   }catch{detalle.textContent='Esperando datos del carrito…'}
+  }
+  const quitar=document.createElement('button');quitar.type='button';quitar.textContent='Quitar descuento';
+  quitar.onclick=()=>{regla=null;valor.value='';panel.open=false;pintar()};forma.append(quitar);
+  forma.onsubmit=e=>{
+   e.preventDefault();if(!autorizado())return;
+   const v=valor.value.trim().replace(',','.');
+   if(!/^\d{1,8}(?:\.\d{1,2})?$/.test(v))return alert('Escribe un valor con hasta dos decimales.');
+   const n=Math.round(Number(v)*100);
+   if(!n||(tipo.value==='porcentaje'?n>10000:n>calcular().base))return alert('Revisa el descuento. No puede superar la cuenta.');
+   regla={tipo:tipo.value,valor:n};panel.open=false;pintar();
+  };
+  const nota=document.createElement('small');nota.textContent='Vista de prueba. El descuento de esta vista no se envía a cobro ni a impresión.';resumen.append(nota);
+  new MutationObserver(pintar).observe(document.getElementById('cart-items'),{childList:true});
+  new MutationObserver(pintar).observe(panel,{attributes:true,attributeFilter:['hidden']});
+  document.addEventListener('change',()=>setTimeout(pintar,0));pintar();
+  return;
+ }
  forma.onsubmit=e=>{
   e.preventDefault();
   if(!autorizado()){actualizar();return}
