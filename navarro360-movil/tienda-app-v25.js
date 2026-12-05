@@ -379,7 +379,6 @@ function instalarDescuento(){
    if(tipo.value==='porcentaje'&&n>10000)throw Error('El porcentaje excede el 100%.');
    const descuento=tipo.value==='porcentaje'?Math.round(base*n/10000):n;
    const cambios=repartirDescuento(filas,descuento);
-   if(!confirm('Aplicar '+money(descuento/100)+' de descuento y dejar los productos en '+money((base-descuento)/100)+'?'))return;
    for(const r of cambios){
     if(r.neto===r.total)continue;
     delete d.clavos[r.id];delete d.importes[r.id];
