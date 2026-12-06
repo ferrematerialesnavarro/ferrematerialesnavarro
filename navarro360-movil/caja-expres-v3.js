@@ -441,6 +441,7 @@ function mount(){
  selector.addEventListener('blur',()=>{selector.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap'});
  view.method.addEventListener('change',()=>{paymentConfirmation=null;if(view.method.value!=='credit')window.NAVARRO_CLIENTES_V299?.clear?.();render()});
  const cashInput=$('nv-ce-v2-cash');
+ window.NAVARRO_TECLADO_V3079?.attach?.(cashInput,{decimal:2,expanded:false});
  const continueButton=$('nv-ce-v2-apply');
  details.addEventListener('keydown',event=>{
   if(event.key!=='Enter'||event.isComposing)return;

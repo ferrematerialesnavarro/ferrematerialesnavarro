@@ -177,8 +177,7 @@ function ensureEditDialog(){
    error.textContent=canFractional?'La cantidad máxima es 9,999 y permite hasta 3 decimales.':'Este producto se vende por unidad entera.';
    error.hidden=false;input.focus();return;
   }
-  editDialog.hidden=true;editId='';
-  updateQuantity(id,Math.max(0,target));
+  if(updateQuantity(id,Math.max(0,target))){editDialog.hidden=true;editId='';}
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&editDialog&&!editDialog.hidden){e.preventDefault();e.stopImmediatePropagation();closeEdit()}},true);
  return editDialog;
@@ -196,7 +195,8 @@ function openEdit(id){
  el('nav-quantity-input').value=String(readCart()[id]||0);
  el('nav-quantity-error').hidden=true;
  dialog.hidden=false;
- setTimeout(()=>{if(!dialog.hidden){const input=el('nav-quantity-input');input.focus();input.select()}},60);
+ const pad=window.NAVARRO_TECLADO_V3079?.attach?.(el('nav-quantity-input'),{decimal:fraction?3:0,signed:true,expanded:matchMedia('(pointer:coarse)').matches});
+ setTimeout(()=>{if(!dialog.hidden){const input=el('nav-quantity-input');if(!pad?.isOpen()){input.focus();input.select()}}},60);
 }
 function closeEdit(){
  if(!editDialog)return;

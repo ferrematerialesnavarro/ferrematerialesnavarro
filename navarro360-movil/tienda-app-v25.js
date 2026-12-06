@@ -183,6 +183,7 @@ function save(prices=salePrices()){
  storageNotice();
  q('#cart-top-n').textContent=count();q('#floating-n').textContent=count()===1?'1 artículo':formatearCantidad(count())+' unidades';q('#floating-cart').hidden=count()===0;if(q('#mobile-count'))q('#mobile-count').textContent='('+count()+')';if(q('#mobile-total'))q('#mobile-total').textContent=money(subtotal());
  const thumbs=q('#mobile-thumbnails'); if(thumbs){thumbs.textContent=count()?count()+' unidades':'';}
+ window.dispatchEvent(new Event('navarro:cart-updated-v3079'));
  return ok;
 } 
 function toast(msg){let t=document.querySelector('.toast');if(t)t.remove();t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.append(t);setTimeout(()=>t.remove(),2400)}
@@ -402,22 +403,22 @@ function renderCart(){
  }).join(''):'<div class="empty-cart"><span style="font-size:50px">🛒</span><b>Tu carrito está vacío</b><p>Busca materiales y agrega lo que necesitas.</p></div>';
  q('#cart-total').textContent=money(subtotal());renderOrderPreview();q('#send-whatsapp').disabled=!entries.length;q('#clear-cart').hidden=!entries.length;
 }
-function agregarVarios(reemplazar=false){
+function agregarVarios(reemplazar=false,rawOverride){
  const id='00000';
  const prices=salePrices(),unit=unitCents(id,prices);
  const actual=cart[id]?Math.round(lineAmount(id,cart[id],prices)*100):0;
- const raw=reemplazar?window.prompt('Productos varios · Nuevo importe total en pesos',(actual/100).toFixed(2)):window.prompt('Productos varios · Importe a agregar en pesos','');
+ const raw=rawOverride!==undefined?rawOverride:reemplazar?window.prompt('Productos varios · Nuevo importe total en pesos',(actual/100).toFixed(2)):window.prompt('Productos varios · Importe a agregar en pesos','');
  if(raw===null)return false;
  const value=raw.trim().replace(',','.');
  if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(value)||Number(value)<=0){window.alert('Escribe un importe mayor a cero con hasta dos decimales.');return false}
  const cents=(reemplazar?0:actual)+Math.round(Number(value)*100);
  const qty=Math.round(cents/unit*1000)/1000;
  if(qty<=0||qty>9999||cents>99999999){window.alert('El importe está fuera del rango del carrito.');return false}
- cart[id]=qty;importesCents[id]=cents;
- save();renderCart();renderProducts();return true;
+ const draft=window.NAVARRO_BORRADOR_CARRITO.capture();draft.cart[id]=qty;draft.importes[id]=cents;
+ const result=window.NAVARRO_BORRADOR_CARRITO.restore(draft);if(!result.ok){window.alert(result.reason);return false}return true;
 }
 function editarClavo(id){return editarImporte(id);}
-function editarImporte(id){
+function editarImporte(id,rawOverride){
  if(!dictionary.has(id))return false;
  const fractional=esImporte(id);
  if(!fractional&&(!assignedRegister()||!cart[id])){window.alert('Solo una caja vinculada puede editar el importe de este artículo desde el carrito.');return false;}
@@ -425,7 +426,7 @@ function editarImporte(id){
  if(!Number.isFinite(p.price)||p.price<=0){window.alert('No es posible convertir importes porque este artículo no tiene precio base positivo.');return false;}
  const previo=cart[id]?lineAmount(id,cart[id],salePrices()):0;
  const mensaje=fractional?'Importe en PESOS de '+p.name+' (ejemplo: 10 o 25.50). Precio base: '+money(p.price):'Importe TOTAL en pesos de '+p.name+'\nCantidad: '+formatearCantidad(cart[id])+' · Se conserva la cantidad física.\nPrecio de catálogo: '+money(p.price);
- const entrada=window.prompt(mensaje,previo?previo.toFixed(2):'');
+ const entrada=rawOverride!==undefined?rawOverride:window.prompt(mensaje,previo?previo.toFixed(2):'');
  if(entrada===null)return false;
  const val=String(entrada).trim().replace(/\s/g,'').replace(/^\$/,'').replace(',','.');
  if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(val)||Number(val)<=0){window.alert('Importe inválido. Escribe pesos con máximo 2 decimales.');return false;}
@@ -435,16 +436,16 @@ function editarImporte(id){
  // ficticias del inventario. En kg, m y L se conserva la conversión actual.
  if(!fractional){
   if(!assignedRegister()||!Number.isInteger(cart[id])||cart[id]<1)return false;
-  importesCents[id]=cents;save();renderCart();renderProducts();toast('✓ Importe total: '+money(cents/100));return true;
+  const draft=window.NAVARRO_BORRADOR_CARRITO.capture();draft.importes[id]=cents;const result=window.NAVARRO_BORRADOR_CARRITO.restore(draft);if(!result.ok){window.alert(result.reason);return false}toast('✓ Importe total: '+money(cents/100));return true;
  }
  const calc=cantidadDesdeImporte(id,cents/100);
  if(!calc){window.alert('No es posible convertir este importe a una cantidad válida de hasta 3 decimales.');return false;}
  // La diferencia por redondeo de centavos es aceptada por el administrador.
  // WhatsApp conserva la cantidad en hasta 3 decimales; SIFO se ajusta manualmente si hace falta.
- cart[id]=calc.cantidad;
- if(esClavo(id))clavoCents[id]=cents;
- else importesCents[id]=cents;
- save();renderCart();renderProducts();toast(calc.diferencia>=0.005-1e-8?'✓ '+money(cents/100)+' · Según precio base: '+money(calc.real):'✓ Importe: '+money(cents/100));
+ const draft=window.NAVARRO_BORRADOR_CARRITO.capture();draft.cart[id]=calc.cantidad;
+ if(esClavo(id))draft.clavos[id]=cents;
+ else draft.importes[id]=cents;
+ const result=window.NAVARRO_BORRADOR_CARRITO.restore(draft);if(!result.ok){window.alert(result.reason);return false}toast(calc.diferencia>=0.005-1e-8?'✓ '+money(cents/100)+' · Según precio base: '+money(calc.real):'✓ Importe: '+money(cents/100));
  return true;
 }
 function editarCantidad(id){
@@ -562,6 +563,31 @@ window.NAVARRO_BORRADOR_CARRITO=Object.freeze({
  }
 });
 
+/* V3079: acceso rápido, sin modificar directamente claves de almacenamiento. */
+function openAmount(id,replace=false){
+ const p=dictionary.get(id);if(!p)return false;
+ if(id!=='00000'&&!esImporte(id)&&(!assignedRegister()||!cart[id]))return false;
+ const keypad=window.NAVARRO_TECLADO_V3079;
+ if(!keypad)return id==='00000'?agregarVarios(replace):editarImporte(id);
+ const initial=cart[id]&&(id!=='00000'||replace)?lineAmount(id,cart[id],salePrices()).toFixed(2):'';
+ keypad.open({title:id==='00000'?(replace?'Nuevo importe total':'Importe a agregar'):'Importe total en pesos',name:p.name,initial,decimal:2,max:999999.99,apply:raw=>id==='00000'?agregarVarios(replace,raw):editarImporte(id,raw)});
+ return true;
+}
+function canBulk(id){return dictionary.has(id)&&id!=='00000'&&!esClavo(id)&&!importeFinal(id);}
+function addBulk(id,quantity){
+ if(!canBulk(id))return {ok:false,reason:'Este artículo requiere su importe o cantidad desde el carrito.'};
+ if(!Number.isInteger(quantity)||quantity<1||quantity>9999)return {ok:false,reason:'Escribe una cantidad entera de 1 a 9,999.'};
+ try{
+  const draft=window.NAVARRO_BORRADOR_CARRITO.capture();
+  const next=Math.round(((draft.cart[id]||0)+quantity)*1000)/1000;
+  if(next>9999)return {ok:false,reason:'La cantidad total supera 9,999.'};
+  draft.cart[id]=next;
+  const result=window.NAVARRO_BORRADOR_CARRITO.restore(draft);
+  if(result.ok){try{sessionStorage.setItem('navarro_ultimo_producto_v1',id)}catch{}}
+  return result.ok?{ok:true,quantity:next}:result;
+ }catch(e){return {ok:false,reason:e.message||'No se pudo agregar la cantidad.'}}
+}
+window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister});
 /* Escáner: no multiplica clavos, solicita importe. */
 window.NAVARRO_ESCANER_AGREGAR=function(rawCode){
  const code=String(rawCode||'').trim();
@@ -736,10 +762,10 @@ q('#clear-search-mobile')?.addEventListener('click',()=>clearSearchField(q('#sea
 q('#search-more').addEventListener('click',()=>{nameLimit+=LIMIT;renderProducts()});
 q('#products').addEventListener('click',e=>{
 const especiales=e.target.closest('[data-card="00000"]');
-if(especiales){agregarVarios();return}
-const btn=e.target.closest('button');if(btn){if(btn.dataset.importeEdit)editarImporte(btn.dataset.importeEdit);else if(btn.dataset.inc)change(btn.dataset.inc,1);else if(btn.dataset.dec)change(btn.dataset.dec,-1);else if(btn.dataset.qtyEdit)editarCantidad(btn.dataset.qtyEdit);return;}const card=e.target.closest('[data-card]');if(!card||!dictionary.has(card.dataset.card))return;if(card.dataset.card==='00000'){agregarVarios();return;}change(card.dataset.card,1);toast('✓ Una unidad agregada al carrito')});
+if(especiales){openAmount('00000');return}
+const btn=e.target.closest('button');if(btn){if(btn.dataset.importeEdit)openAmount(btn.dataset.importeEdit);else if(btn.dataset.inc)change(btn.dataset.inc,1);else if(btn.dataset.dec)change(btn.dataset.dec,-1);else if(btn.dataset.qtyEdit)editarCantidad(btn.dataset.qtyEdit);return;}const card=e.target.closest('[data-card]');if(!card||!dictionary.has(card.dataset.card))return;if(card.dataset.card==='00000'){agregarVarios();return;}change(card.dataset.card,1);toast('✓ Una unidad agregada al carrito')});
 q('#products').addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const card=e.target.closest('[data-card]');if(card&&card===e.target){e.preventDefault();if(card.dataset.card==='00000')agregarVarios();else change(card.dataset.card,1)}});
-q('#cart-items').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-varios-edit')){agregarVarios(true);return;}if(b.dataset.priceEdit){editSalePrice(b.dataset.priceEdit);return;}if(b.dataset.importeEdit){editarImporte(b.dataset.importeEdit);return;}if(b.dataset.remove){const id=b.dataset.remove;delete cart[id];delete clavoCents[id];delete importesCents[id];save();renderCart();renderProducts();return;}if(b.dataset.inc)change(b.dataset.inc,1);if(b.dataset.dec)change(b.dataset.dec,-1);if(b.dataset.qtyEdit)editarCantidad(b.dataset.qtyEdit)});
+q('#cart-items').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-varios-edit')){openAmount('00000',true);return;}if(b.dataset.priceEdit){editSalePrice(b.dataset.priceEdit);return;}if(b.dataset.importeEdit){openAmount(b.dataset.importeEdit);return;}if(b.dataset.remove){const id=b.dataset.remove;delete cart[id];delete clavoCents[id];delete importesCents[id];save();renderCart();renderProducts();return;}if(b.dataset.inc)change(b.dataset.inc,1);if(b.dataset.dec)change(b.dataset.dec,-1);if(b.dataset.qtyEdit)editarCantidad(b.dataset.qtyEdit)});
 q('#mobile-cart-open').onclick=openCart;q('#mobile-whatsapp').onclick=()=>{if(count()>0)send();else window.open('https://wa.me/'+WHATSAPP,'_blank','noopener,noreferrer')};q('#cart-top').onclick=openCart;q('#floating-cart').onclick=openCart;q('#cart-close').onclick=closeCart;q('#overlay').onclick=closeCart;
 const menuToggle=q('#mobile-nav-toggle'),menuPanel=q('#mobile-menu-panel');if(menuToggle&&menuPanel){menuToggle.addEventListener('click',()=>{const expanded=menuToggle.getAttribute('aria-expanded')==='true';menuPanel.hidden=expanded;menuToggle.setAttribute('aria-expanded',String(!expanded))});menuPanel.addEventListener('click',e=>{if(e.target.closest('a')){menuPanel.hidden=true;menuToggle.setAttribute('aria-expanded','false')}})}
 q('#send-whatsapp').onclick=send;q('#copy-order').onclick=copyOrder;q('#clear-cart').onclick=()=>{cart={};pendingExtraCart={};clavoCents={};importesCents={};save({});renderCart();renderProducts()};

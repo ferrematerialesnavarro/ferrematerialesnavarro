@@ -392,11 +392,12 @@ function init(){
    const detail=word?null:productDetail(x.id);
    const secondary=word?(x.corrected?'Posible corrección · Toca para buscar':'Buscar en el catálogo'):
      ['Código '+x.id,x.generic?'Genérico':'',detail.qty>0?'En carrito: '+detail.qty:''].filter(Boolean).map(esc).join(' · ');
-   return '<button type="button" class="nv61-item" role="option" aria-selected="false" data-nv61="'+i+'">'+
+   const bulk=!word&&window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()&&window.NAVARRO_COBRO_RAPIDO_V3079?.canBulk?.(x.id);
+   return '<div class="nv3079-suggestion-row"><button type="button" class="nv61-item" role="option" aria-selected="false" data-nv61="'+i+'">'+
     '<span class="nv61-symbol" aria-hidden="true">'+(word?'⌕':'+')+'</span>'+
     '<span class="nv61-main"><span class="nv61-name">'+esc(word?x.text:x.name)+'</span>'+
     '<span class="nv61-extra">'+secondary+'</span></span>'+
-    (word?'':'<span class="nv61-action"><strong>'+esc(detail.price)+'</strong><span class="nv61-add">+ Agregar</span></span>')+'</button>';
+    (word?'':'<span class="nv61-action"><strong>'+esc(detail.price)+'</strong><span class="nv61-add">+ Agregar</span></span>')+'</button>'+(bulk?'<button type="button" class="nv3079-bulk" data-nv3079-bulk="'+i+'" aria-label="Agregar varias unidades">+ Cant.</button>':'')+'</div>';
   }).join('');
   popup.hidden=false;active.setAttribute('aria-expanded','true');position();
  }
@@ -426,7 +427,19 @@ function init(){
   });
  });
  popup.addEventListener('mousedown',e=>e.preventDefault());
- popup.addEventListener('click',e=>{const b=e.target.closest('[data-nv61]');if(b)choose(Number(b.dataset.nv61));});
+ popup.addEventListener('click',e=>{
+  const bulk=e.target.closest('[data-nv3079-bulk]');
+  if(bulk){
+   const choice=options[Number(bulk.dataset.nv3079Bulk)],api=window.NAVARRO_COBRO_RAPIDO_V3079,keypad=window.NAVARRO_TECLADO_V3079;
+   if(!choice||!api?.linked?.()||!api.canBulk(choice.id)||!keypad)return;
+   const field=active;hide();field?.blur();
+   keypad.open({title:'Agregar unidades',name:choice.name,initial:'',decimal:0,max:9999,apply:raw=>{
+    const result=api.addBulk(choice.id,Number(raw));if(!result.ok)return result;
+    return true;
+   }});return;
+  }
+  const b=e.target.closest('[data-nv61]');if(b)choose(Number(b.dataset.nv61));
+ });
  document.addEventListener('click',e=>{if(!popup.contains(e.target)&&!inputs.includes(e.target))hide();});
  const pausados=new Set();
  function reanudar(campo){
