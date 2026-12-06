@@ -377,9 +377,7 @@ function init(){
    if(!result?.ok){if(result?.reason)window.alert(result.reason);return;}
    try{sessionStorage.setItem('navarro_ultimo_producto_v1',String(choice.id))}catch{}
    const item=popup.querySelector('[data-nv61="'+i+'"] .nv61-extra');
-   if(item){const d=productDetail(choice.id);item.textContent=[d.price,'✓ Agregado',d.qty>0?'En carrito: '+d.qty:''].filter(Boolean).join(' · ');}
-   const count=popup.querySelector('[data-nv61="'+i+'"] .nv61-add');
-   if(count)count.textContent='+1';
+   if(item){const d=productDetail(choice.id);item.textContent=['✓ Agregado',d.qty>0?'En carrito: '+d.qty:''].filter(Boolean).join(' · ');}
    return;
   }
   hide();field.value=choice.text;
