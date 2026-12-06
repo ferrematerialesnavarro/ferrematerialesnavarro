@@ -130,16 +130,16 @@
  }
  const generateButton=actions.querySelector('#nv24-generate');
  generateButton.addEventListener('click',async()=>{
-  if(busy)return;busy=true;generateButton.disabled=true;save.disabled=true;
+  if(busy||!smart.valid())return;const reservationKey=smart.key();busy=true;form.inert=true;generateButton.disabled=true;save.disabled=true;
   try{
    state.textContent='Comprobando códigos existentes y reservando uno nuevo en Windows…';
-   const result=await request({action:'reserve'});
+   const result=await request({action:'reserve'});if(reservationKey!==smart.key())throw Error('La caja cambió; no se asignó el código reservado.');
    if(!/^29\d{11}$/.test(result.code))throw Error('Windows no devolvió un código válido');
    labelSvg=ean13Svg(result.code);generated=result.code;
    codeField.value=generated;preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false;codeField.dispatchEvent(new Event('input',{bubbles:true}));
    state.textContent='✓ Código único reservado para esta caja. Completa el producto y guarda. No corresponde a un código oficial de fabricante.';
   }catch(error){state.textContent=error.message||'No fue posible reservar el código';}
-  finally{busy=false;generateButton.disabled=false;save.disabled=false;}
+  finally{busy=false;form.inert=false;generateButton.disabled=false;smart.refresh();smart.persist();}
  });
  codeField.addEventListener('input',()=>{if(codeField.value!==generated){preview.hidden=true;generated='';labelSvg='';}});
  preview.querySelector('#nv24-copy').addEventListener('click',async()=>{
@@ -245,10 +245,10 @@
   if(!w||!h||w>12000||h>12000||w*h>32000000)throw Error('Imagen demasiado grande o inválida');
   const scale=Math.min(1,430/Math.max(w,h));
   const canvas=document.createElement('canvas');
-  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+  canvas.width=430;canvas.height=430;
   const ctx=canvas.getContext('2d',{alpha:false});
   if(!ctx)throw Error('No está disponible el editor de imágenes');
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,(430-w*scale)/2,(430-h*scale)/2,w*scale,h*scale);
   for(const quality of [.78,.65,.5,.38,.28]){
    const jpeg=canvas.toDataURL('image/jpeg',quality);
    if(jpeg.length<=70000)return jpeg;
@@ -443,11 +443,10 @@
    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('No se pudo leer la fotografía.'));img.src=objectUrl;});
    const scale=Math.min(1,430/Math.max(img.naturalWidth||1,img.naturalHeight||1));
    const canvas=document.createElement('canvas');
-   canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
-   canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+   canvas.width=430;canvas.height=430;
    const context=canvas.getContext('2d');
    context.fillStyle='#ffffff';context.fillRect(0,0,canvas.width,canvas.height);
-   context.drawImage(img,0,0,canvas.width,canvas.height);
+   const w=Math.max(1,Math.round(img.naturalWidth*scale)),h=Math.max(1,Math.round(img.naturalHeight*scale));context.drawImage(img,(430-w)/2,(430-h)/2,w,h);
    for(const quality of [.75,.60,.45,.32]){
     const result=canvas.toDataURL('image/jpeg',quality);
     if(result.length<=70000)return result;
@@ -473,7 +472,7 @@
  function resetForm(){form.reset();photoPending=false;generated='';labelSvg='';preview.hidden=true;}
  const smart=window.NAVARRO_ALTAS_V3082.mount({form,mask,state,save,button,codeField,close,resetForm,busy:()=>busy,key:()=>{const d=device(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();return pair()&&d&&i?.reconocido&&['COMPUTADORA','PABLO','DIANA','GOLI'].includes(i.caja)?'navarro-altas-v3082:'+i.caja+':'+d.deviceId:null},
   photo:()=>({data:nv28Data,source:nv28Source,generated}),restorePhoto:x=>{if(x.data)nv28Preview(x.data,x.source);if(x.generated===codeField.value&&/^29\d{11}$/.test(x.generated)){try{generated=x.generated;labelSvg=ean13Svg(generated);preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false}catch{}}},
-  invalidatePhoto:()=>{++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true},
+  invalidatePhoto:()=>{++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true;if(nv28Data){nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';nv28Notice('Cambió el nombre: vuelve a elegir la fotografía para verificar que corresponda.')}},
   barcode:ean13Svg});
  button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();});
  mask.querySelector('#nv23-cancel').addEventListener('click',close);
@@ -499,7 +498,7 @@
   }catch(error){status((error.message||'No se pudo guardar el producto.')+' Consulta el código antes de reintentar. Se conserva el borrador.');load().catch(()=>{});}
   finally{busy=false;form.inert=false;smart.refresh();}
  });
- visible();window.addEventListener('pageshow',visible);
+ visible();window.addEventListener('pageshow',visible);window.addEventListener('navarro:stock-refresh',visible);
  setTimeout(()=>{visible();load();},3500);
  setInterval(()=>{if(!document.hidden){visible();load();}},30000);
  window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,recargar:load});

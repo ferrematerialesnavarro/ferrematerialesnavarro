@@ -12,6 +12,7 @@ function category(name){
 const el=(tag,txt,parent)=>{const e=document.createElement(tag);if(txt!==null)e.textContent=txt;if(parent)parent.append(e);return e};
 const btn=(txt,parent,fn)=>{const b=el('button',txt,parent);b.type='button';b.addEventListener('click',fn);return b};
 const money=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n);
+const equivalentCodes=code=>[code,...(code.length===12?['0'+code]:code.length===13&&code.startsWith('0')?[code.slice(1)]:[])];
 const parseVariants=(raw,current)=>[...new Set(String(raw).split(/\r?\n/).map(x=>x.trim()).filter(x=>x.length>=3&&x.length<=110&&x!==current))].slice(0,20);
 function mount(o){
  const f=o.form,fields=['code','name','price','stock','cat','unit'],lookup=()=>window.NAVARRO_ALTAS_CONSULTA_V3082;
@@ -54,7 +55,7 @@ function mount(o){
  function product(p,host,exact){const r=el('div',null,host);r.className='nv3082-row';el('strong',p.name,r);el('small',p.id+' · '+money(p.cents/100),r);btn(exact?'Consultar / ajustar stock o precio':'Consultar producto',r,()=>go(p.id));if(!exact)btn('Usar nombre y unidad',r,()=>{f.elements.name.value=p.name;f.elements.unit.value=['pieza','metro','kilo','litro'].includes(p.unit)?p.unit:'pieza';o.invalidatePhoto();refresh();persist()})}
  function refresh(){
   codeInfo.replaceChildren();matches.replaceChildren();cat.replaceChildren();
-  const code=o.codeField.value.trim(),name=f.elements.name.value.trim(),p=lookup()?.get(code);
+  const code=o.codeField.value.trim(),name=f.elements.name.value.trim(),p=equivalentCodes(code).map(x=>lookup()?.get(x)).find(Boolean);
   if(p){el('strong','⚠ Este código ya existe. No se creará otro registro.',codeInfo);product(p,codeInfo,true)}else if(/^\d{5,30}$/.test(code))el('small','No encontrado en catálogo cargado. Windows validará el código.',codeInfo);
   const found=(lookup()?.similar(name)||[]).filter(x=>x.id!==code);
   if(found.length){el('strong','Productos similares · verifica marca y medida',matches);for(const x of found)product(x,matches,false)}
@@ -66,7 +67,7 @@ function mount(o){
  function renderHistory(){rows.replaceChildren();if(!valid())return;const list=read(active+':history',[]);if(!Array.isArray(list)||!list.length){el('p','Sin altas registradas en este dispositivo.',rows);return}const fresh=window.NAVARRO_PUBLICOS_V25?.estado?.();
   for(const x of list.slice(0,50)){const r=el('div',null,rows);r.className='nv3082-row';el('strong',x.name,r);const pub=window.NAVARRO_PUBLICOS_V25?.verificar?.(x.code);const verified=fresh?.listo&&!fresh.error&&pub?.name===x.name&&Number(pub.price)===x.price;el('small',x.code+' · '+money(x.price)+' · '+new Date(x.at).toLocaleString('es-MX')+' · '+(verified?'Visible en catálogo consultado':x.published?'Enviado a publicación; verificar':'Guardado en Windows; publicación pendiente'),r);if(x.internal)btn('Imprimir etiqueta con precio',r,()=>print(x));btn('Consultar producto',r,()=>go(x.code))}
  }
- function before(name,submitter){if(!valid())throw Error('Caja sin autorización.');
+ function before(name,submitter){if(!valid())throw Error('Caja sin autorización.');if(equivalentCodes(o.codeField.value.trim()).some(x=>lookup()?.get(x)))throw Error('El código ya existe o corresponde al mismo UPC/EAN. Consulta el producto.');
   const c=cost.value.trim()?Math.round(Number(cost.value)*100):null,s=supplier.value,n=newSupplier.value.trim();
   if(c!==null&&(!Number.isSafeInteger(c)||c<1||c>99999999)||n&&n.length<2)throw Error('Revisa costo y proveedor.');
   if((c!==null||s||n)&&typeof window.NAVARRO_COMPRAS_V3042?.altaPrivada!=='function')throw Error('Módulo privado de Compras no disponible.');
@@ -81,7 +82,7 @@ function mount(o){
   try{localStorage.removeItem(active+':draft')}catch{}
   const remaining=queue.slice();o.resetForm();clear();
   if(data.next){f.elements.cat.value=x.cat;f.elements.unit.value=x.unit;supplier.value=data.s;queue=remaining;if(queue.length)f.elements.name.value=queue.shift();showQueue();o.mask.querySelector('#nv23-panel').scrollTop=0;queueMicrotask(()=>persist())}
-  else history.open=true;
+  else{history.open=true;history.scrollIntoView({block:'nearest'})}
   renderHistory();o.state.textContent=note;
  }
  f.addEventListener('input',e=>{if(o.busy()||!valid())return;if(e.target===f.elements.name)o.invalidatePhoto();clearTimeout(timer);timer=setTimeout(()=>{refresh();persist()},200)});
@@ -89,5 +90,5 @@ function mount(o){
  window.addEventListener('pagehide',()=>persist());window.addEventListener('navarro:stock-refresh',()=>{if(valid()&&!o.mask.hidden&&!o.busy())refresh()});
  return {key:o.key,valid,open,closed:()=>{active=null;clear()},persist,before,saved,refresh};
 }
-window.NAVARRO_ALTAS_V3082=Object.freeze({mount,category,parseVariants});
+window.NAVARRO_ALTAS_V3082=Object.freeze({mount,category,parseVariants,equivalentCodes});
 })();
