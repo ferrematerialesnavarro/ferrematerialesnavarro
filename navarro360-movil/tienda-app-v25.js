@@ -588,7 +588,19 @@ function addBulk(id,quantity){
   return result.ok?{ok:true,quantity:next}:result;
  }catch(e){return {ok:false,reason:e.message||'No se pudo agregar la cantidad.'}}
 }
-window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister});
+function counterSearch(raw){
+ const term=String(raw||'').trim();if(term.length<2)return [];
+ if(term==='00'||/^PRODUCTOS?\s+VARIOS$/i.test(term))return [{id:'00000',name:'PRODUCTOS VARIOS',cents:null}];
+ const code=term.replace(/[\s-]/g,'');
+ if(/^\d+$/.test(code)){
+  const item=dictionary.get(code);return item?[{id:item.id,name:item.name,cents:unitCents(item.id,salePrices())}]:[];
+ }
+ const engine=window.NAVARRO_BUSCADOR_COMPLETO;
+ if(!engine||engine.total!==LIST.length||engine.genericos!==2189)return [];
+ const prices=salePrices();
+ return engine.searchByName(term,dictionary,()=>null).slice(0,12).map(x=>({id:x.id,name:x.name,cents:unitCents(x.id,prices)}));
+}
+window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister,search:counterSearch});
 /* Escáner: no multiplica clavos, solicita importe. */
 window.NAVARRO_ESCANER_AGREGAR=function(rawCode){
  const code=String(rawCode||'').trim();

@@ -501,6 +501,7 @@ function install(){
  new MutationObserver(attach).observe(document.body,{childList:true,subtree:true});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
+window.NAVARRO_ESCANER_VENTA_V3080=()=>{unlockAudio();return open()};
 window.NAVARRO_ESCANER_CONTEO=()=>{unlockAudio();return open(true)};
 window.NAVARRO_ESCANER_RECEPCION=()=>{unlockAudio();return open('receipt')};
 window.NAVARRO_ESCANER_PROBAR_CODIGO=decoded;

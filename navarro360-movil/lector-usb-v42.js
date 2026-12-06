@@ -3,7 +3,7 @@
 'use strict';
 if(window.NAVARRO_LECTOR_USB_V42)return;
 window.NAVARRO_LECTOR_USB_V42=true;
-const SELECTOR='#search,#search-mobile';
+const SELECTOR='#search,#search-mobile,#nv3080-cart-search';
 const MIN=5,MAX=20,FAST_MS=95,QUIET_MS=180;
 let trace={el:null,last:0,count:0},timer=0,busy=false,lastAdd={code:'',at:0};
 function lookup(raw){
@@ -13,6 +13,7 @@ function lookup(raw){
  if(code.length===13&&code[0]==='0')candidates.push(code.slice(1));
  if(code.length===12)candidates.push('0'+code);
  for(const id of candidates){
+  const live=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);if(live)return {code:id,name:live.name};
   const row=window.NAVARRO_DB.find(x=>String(x&&x[0])===id);
   if(row)return {code:id,name:String(row[1]||'Producto')};
  }
@@ -24,6 +25,7 @@ function announce(message,error){
   const host=document.querySelector('#search')?.closest('.search-wrap');if(host)host.after(node);
  }
  if(node){node.textContent=message;node.style.color=error?'#a52a2a':'#166534';}
+ window.dispatchEvent(new CustomEvent('navarro:usb-feedback-v3080',{detail:{message,error:!!error}}));
 }
 function reset(el){
  clearTimeout(timer);timer=0;
@@ -31,7 +33,7 @@ function reset(el){
  if(!el)return;
  const prior=el.value.trim();
  // Hay dos barras vinculadas por la tienda: vaciar ambas, no solo la que recibió el escaneo.
- const fields=[...document.querySelectorAll(SELECTOR)];
+ const fields=el.id==='nv3080-cart-search'?[el]:[...document.querySelectorAll('#search,#search-mobile')];
  for(const field of fields)field.value='';
  // Avisar al buscador original para restablecer resultados y su estado interno.
  el.dispatchEvent(new Event('input',{bubbles:true}));
