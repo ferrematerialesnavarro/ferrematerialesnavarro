@@ -287,7 +287,14 @@ function render(){
  const amount=parseMoney(cash.value);
  const result=$('nv-ce-v2-result'),apply=$('nv-ce-v2-apply');
  const guest=esInvitado();
- try{window.NAVARRO_CLIENTES_V299?.renderCheckout?.(method)}catch(e){announce('No se pudo mostrar Clientes: '+e.message,true)}
+ const creditStatus=$('nv-credit-client-status');
+ try{
+  const clients=window.NAVARRO_CLIENTES_V299;
+  clients?.renderCheckout?.(method);
+  const show=method==='credit'&&!guest&&!clients?.checkoutStatus?.()?.authorized;
+  creditStatus.hidden=!show;
+  if(show)creditStatus.textContent=clients?'Reconoce esta caja para asignar un cliente. El crédito no se finalizará sin expediente.':'Cargando módulo de clientes. Si no aparece, vuelve a abrir la página.';
+ }catch(e){creditStatus.hidden=method!=='credit'||guest;creditStatus.textContent='No se pudo mostrar Clientes: '+e.message;}
  const enviarPorWhatsApp=enviarDomicilio(method);
  $('nv-aviso-enviar').hidden=!enviarPorWhatsApp;
  apply.hidden=!enviarPorWhatsApp&&!guest;
@@ -322,6 +329,7 @@ function prepareFinalPayment(){
  if(!state)throw Error('No se encontró el estado del ticket.');
  const method=view.method.value||'cash';
  const result=resolvePayment(method,esInvitado(),q.total,cashAuto?'':cash.value);
+ if(method==='credit'&&!esInvitado()&&typeof window.NAVARRO_CLIENTES_V299?.bindCheckout!=='function')throw Error('El módulo de clientes no está disponible. No se puede finalizar el crédito.');
  window.NAVARRO_CLIENTES_V299?.bindCheckout?.(method);
  if(result.received!==null)cash.value=(result.received/100).toFixed(2);
  state.value=result.state;
@@ -379,6 +387,7 @@ function mount(){
    '<label for="nv-ce-v2-method">Método</label>'+
    '<select id="nv-ce-v2-method"><option value="cash">💵 Efectivo</option><option value="transfer">🏦 Transferencia</option><option value="card">💳 Tarjeta de débito o crédito</option><option value="credit">🧾 Por cobrar</option></select>'+
    '<div class="nv-payment-tiles" role="group" aria-label="Seleccionar forma de pago"><button type="button" data-nv-payment-method="cash" aria-pressed="true">💵 Efectivo</button><button type="button" data-nv-payment-method="transfer" aria-pressed="false">🏦 Transferencia</button><button type="button" data-nv-payment-method="card" aria-pressed="false">💳 Tarjeta</button><button type="button" data-nv-payment-method="credit" aria-pressed="false">🧾 Por cobrar</button></div>'+
+   '<div id="nv-credit-client-slot"></div><p id="nv-credit-client-status" role="status" hidden></p>'+
    '<div id="nv-guest-transfer" hidden><dl><dt>Banco</dt><dd>Banamex</dd><dt>CLABE interbancaria</dt><dd><input readonly aria-label="CLABE interbancaria" value="002320701431657931"></dd><dt>Nombre del beneficiario</dt><dd>Diana Navarro</dd></dl><div id="nv-transfer-instructions" hidden><p>Cuando termines la transferencia, toca el botón y adjunta tu comprobante en el chat de Ferremateriales Navarro.</p><p><a id="nv-proof-link" target="_blank" rel="noopener noreferrer">Enviar pedido y comprobante por WhatsApp</a></p><p><a id="nv-share-order" target="_blank" rel="noopener noreferrer">Compartir pedido en otro chat</a></p><p>Tu pedido queda por cobrar hasta que confirmemos el depósito.</p></div></div>'+
    '<div id="nv-ce-v2-cash-section">'+
     '<label for="nv-ce-v2-cash">Efectivo recibido (exacto por defecto)</label>'+
@@ -423,6 +432,7 @@ function mount(){
   ,'#nv-proof-link{display:block;text-align:center;padding:12px;border-radius:9px;background:#205b3b;color:white;font-weight:750;text-decoration:none}#nv-guest-transfer dl{margin:12px 0;padding:14px;border:1px solid #b8d5c0;border-radius:10px;background:white}#nv-guest-transfer dt{font-size:13px;font-weight:700;color:#526857}#nv-guest-transfer dd{margin:2px 0 12px;font-weight:750}#nv-guest-transfer dd:last-child{margin-bottom:0}'
  ].join('');
  style.textContent+=' #nv-ce-v2 .nv-payment-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}#nv-ce-v2 .nv-payment-tiles button{min-height:56px;font-size:14px;text-align:center;background:#fff;border:2px solid #b2cbb8}#nv-ce-v2 .nv-payment-tiles button[aria-pressed="true"],#nv-ce-v2 .nv-ce-v2-quick button[aria-pressed="true"]{background:#196640;color:white;border-color:#196640}#nv-ce-v2 .nv-ce-v2-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}#nv-ce-v2 .nv-ce-v2-quick button{font-size:15px;min-height:45px}#nv-ce-v2-cash{font-size:24px!important;font-weight:800;text-align:center}#nv-ce-v2-result[data-nv-cash-state="ready"],#nv-ce-v2-result[data-nv-cash-state="short"]{padding:13px;border-radius:10px;text-align:center;font-size:22px;line-height:1.2;margin:8px 0}#nv-ce-v2-result[data-nv-cash-state="ready"]{background:#dff3e5;color:#14532d}#nv-ce-v2-result[data-nv-cash-state="short"]{background:#fff0e8;color:#9a3412}#nv-ce-v2-total{font-size:30px!important}';
+ style.textContent+=' #nv-credit-client-slot:empty{display:none}#nv-credit-client-status:not([hidden]){display:block;padding:10px;background:#fff4e5;color:#8a4a12;border-radius:9px;font-size:13px;font-weight:700}#nv-credit-client-status[hidden]{display:none!important}';
  document.head.appendChild(style);
  // Mantener el selector original y sus eventos para lectores, teclado y otros módulos.
  const selector=view.method;
@@ -483,6 +493,9 @@ function mount(){
    if(submitting)return;
    view.method.value=methodButton.dataset.nvPaymentMethod;
    view.method.dispatchEvent(new Event('change',{bubbles:true}));
+   if(view.method.value==='credit'&&!esInvitado()){
+    try{window.NAVARRO_CLIENTES_V299?.beginCheckout?.()}catch(e){announce(e.message,true)}
+   }
    return;
   }
   const b=event.target.closest('button[data-cash]');

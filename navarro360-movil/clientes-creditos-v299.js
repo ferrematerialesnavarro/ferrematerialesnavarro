@@ -216,7 +216,9 @@ function createFromFields(){
  const r={id:crypto.randomUUID(),box,name,phone,at:new Date().toISOString()};put(box,'cliente',r);pick(r,box);scheduleSync();
 }
 function ensureCheckout(){
- const method=$('nv-ce-v2-method');if(!method)return false;if(wrap?.isConnected)return true;
+ const method=$('nv-ce-v2-method');if(!method)return false;
+ const slot=$('nv-credit-client-slot');
+ if(wrap?.isConnected){if(slot&&wrap.parentElement!==slot)slot.append(wrap);return true;}
  wrap=node('div');wrap.id='nv299-credit-client';wrap.hidden=true;
  wrap.style.cssText='margin:8px 0;padding:10px;border:1px solid #b8d5c0;border-radius:10px;background:#fff;min-width:0';
  node('strong','Cliente del crédito',wrap);
@@ -240,8 +242,8 @@ function ensureCheckout(){
  action('Cancelar',newForm,closePanels);
  for(const e of [nameField,phoneField])e.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();ev.stopPropagation();if(e===nameField)phoneField.focus();else try{createFromFields()}catch(err){setText(notice,err.message)}}});
  notice=node('small','',wrap);notice.setAttribute('role','status');notice.style.cssText='display:block;margin-top:7px;overflow-wrap:anywhere';
- const css=node('style',undefined,document.head);css.textContent='#nv299-credit-client [hidden]{display:none!important}#nv299-credit-client .nv30-client-option{display:block;text-align:left;width:100%;margin:4px 0;min-height:44px;font-size:14px;white-space:normal}#nv299-credit-client .nv30-client-option small{display:block;font-weight:400}';
- method.after(wrap);return true;
+ const css=node('style',undefined,document.head);css.textContent='#nv299-credit-client[hidden],#nv299-credit-client [hidden]{display:none!important}#nv299-credit-client:not([hidden]){display:block!important;position:relative;clip-path:none;visibility:visible;opacity:1;width:auto;max-width:100%;box-sizing:border-box} #nv299-credit-client .nv30-client-option{display:block;text-align:left;width:100%;margin:4px 0;min-height:44px;font-size:14px;white-space:normal}#nv299-credit-client .nv30-client-option small{display:block;font-weight:400}';
+ if(slot)slot.append(wrap);else method.after(wrap);return true;
 }
 function renderCheckout(method){
  // No recrear controles ni consultar el almacenamiento en cada intervalo.
@@ -253,6 +255,15 @@ function renderCheckout(method){
  visible(wrap,true);lastMode='credit';
  if(changed){showBalance();scheduleSync()}
 }
+function checkoutStatus(){
+ const box=caja();
+ return {authorized:!!box,selected:!!(box&&checkoutBox===box&&selected)};
+}
+function beginCheckout(){
+ renderCheckout('credit');
+ if(caja()&&!selected&&picker?.hidden&&newForm?.hidden)openPicker();
+ return checkoutStatus();
+}
 function onCreditSync(){
  if(!wrap||wrap.hidden||lastMode!=='credit')return;
  const box=caja();if(!box||checkoutBox!==box)return;
@@ -260,8 +271,11 @@ function onCreditSync(){
 }
 function bindCheckout(method){
  if(method!=='credit'){clear();return}
- if(!selected)return;
- const box=caja();if(!box||checkoutBox!==box)throw Error('La caja del cliente cambió. Selecciona nuevamente el expediente.');
+ // Invitados conservan pedidos por cobrar sin acceso a expedientes privados.
+ if(window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()!==true)return;
+ const box=caja();if(!box)throw Error('La caja aún no está reconocida. No se puede asignar el crédito.');
+ if(!selected){renderCheckout('credit');if(picker?.hidden)openPicker();throw Error('Asigna un cliente o registra uno nuevo antes de finalizar el crédito.');}
+ if(checkoutBox!==box)throw Error('La caja del cliente cambió. Selecciona nuevamente el expediente.');
  const field=$('nv-ticket-client');if(!field)throw Error('No se encontró el nombre del cliente en el ticket.');
  field.value=selected.name;assignedName=selected.name;
 }
@@ -364,7 +378,7 @@ function mountAdmin(){
  rows=el('div',undefined,priv);renderAdmin();refreshNotice();
 }
 function estadoAvisos(){const b=caja();if(!b||!fresh())return {fresh:false};try{const totals=new Map();for(const r of merged(b,'venta'))totals.set(r.customer,(totals.get(r.customer)||0)+r.cents);for(const r of merged(b,'abono'))totals.set(r.customer,(totals.get(r.customer)||0)-r.cents);const pending=[...totals.values()].filter(n=>n>0);return {fresh:true,count:pending.length,cents:pending.reduce((a,n)=>a+n,0)}}catch{return {fresh:false}}}
-window.NAVARRO_CLIENTES_V299=Object.freeze({renderCheckout,bindCheckout,selection,clear,record,totalsDay,renderAdmin,estadoAvisos});
+window.NAVARRO_CLIENTES_V299=Object.freeze({renderCheckout,bindCheckout,selection,clear,record,totalsDay,renderAdmin,estadoAvisos,checkoutStatus,beginCheckout});
 let lastActive=false,lastBox=null;
 setInterval(()=>{mountAdmin();const box=caja(),isActive=!!area&&area.dataset.v27Active==='yes'&&!$('nv26-sheet')?.hidden;if(isActive&&(!lastActive||box!==lastBox)){renderAdmin();scheduleSync();}if(!box){remote=null;remoteKey='';lastSync=0;if(area){area.querySelector('#nv299-private').hidden=true;rows.replaceChildren();refreshNotice()}}lastActive=isActive;lastBox=box;if($('nv-ce-v2')&&!$('nv-ce-v2').hidden)renderCheckout($('nv-ce-v2-method')?.value);else if(wrap&&!wrap.hidden){clear();visible(wrap,false);lastMode=''}},600);
 window.addEventListener('storage',e=>{if(e.key?.startsWith(prefix)){scheduleSync();if(area?.dataset.v27Active==='yes'&&!working&&!area.contains(document.activeElement))renderAdmin()}});
