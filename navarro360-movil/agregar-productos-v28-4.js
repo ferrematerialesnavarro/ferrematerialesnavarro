@@ -508,7 +508,7 @@
    ++mutation;
    window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply([result.product]);
    const available=window.NAVARRO_CATALOGO_V3083?.get?.(code);
-   if(!available||available.name!==name||available.cents!==Math.round(price*100))throw Error('Windows guardó la ficha, pero no se confirmó su disponibilidad local. Consulta antes de repetir.');
+   if(!available||available.name!==String(result.product.name||'').trim()||available.cents!==Math.round(Number(result.product.price)*100))throw Error('Windows guardó la ficha, pero no se confirmó su disponibilidad local. Consulta antes de repetir.');
    smart.saved({code,name,price,stock,cat,unit,published:result.published,internal:generated===code},privateData);
    if(result.published)window.NAVARRO_PUBLICOS_V25?.recargar();load().catch(()=>{});
   }catch(error){status((error.message||'No se pudo guardar el producto.')+' Consulta el código antes de reintentar. Se conserva el borrador.');load().catch(()=>{});}

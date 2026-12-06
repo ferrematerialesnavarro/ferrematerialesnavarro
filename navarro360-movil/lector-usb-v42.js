@@ -20,7 +20,9 @@ function lookup(raw){
  }
  return null;
 }
+let feedbackEpoch=0;
 function announce(message,error){
+ feedbackEpoch++;
  let node=document.getElementById('nav-usb-feedback');
  if(!node){node=document.createElement('div');node.id='nav-usb-feedback';node.setAttribute('role','status');node.setAttribute('aria-live','polite');node.style.cssText='font-size:13px;font-weight:700;min-height:22px;margin:6px 0;color:#166534';
   const host=document.querySelector('#search')?.closest('.search-wrap');if(host)host.after(node);
@@ -65,7 +67,7 @@ function finish(el,byEnter){
   const sync=window.NAVARRO_ALTAS_SYNC_V3083;
   if(sync?.authorized?.()){
    announce('Consultando altas recientes. Si aparece el producto, vuelve a escanearlo.',true);
-   reset(el);void sync.refreshIfNeeded().then(()=>{const found=lookup(raw);if(found)announce('✓ '+found.name+' disponible. Escanea nuevamente para cobrar.',false);else announce('Código no encontrado en el catálogo: '+raw+'. No se agregó.',true)}).catch(()=>{});return;
+   const epoch=feedbackEpoch;reset(el);void sync.refreshIfNeeded().then(()=>{if(epoch!==feedbackEpoch||el.value.trim())return;const found=lookup(raw);if(found)announce('✓ '+found.name+' disponible. Escanea nuevamente para cobrar.',false);else announce('Código no encontrado en el catálogo: '+raw+'. No se agregó.',true)}).catch(()=>{});return;
   }
   announce('Código no registrado: '+raw+'. No se agregó.',true);reset(el);return
  }

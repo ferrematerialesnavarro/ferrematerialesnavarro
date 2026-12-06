@@ -84,6 +84,7 @@ function mount(o){
   if(data.next){f.elements.cat.value=x.cat;f.elements.unit.value=x.unit;supplier.value=data.s;queue=remaining;if(queue.length)f.elements.name.value=queue.shift();showQueue();o.mask.querySelector('#nv23-panel').scrollTop=0;queueMicrotask(()=>persist())}
   else{history.open=true;history.scrollIntoView({block:'nearest'})}
   renderHistory();o.state.textContent=note;
+  if(!data.next){const shortcut=btn('Ver producto para cobrar',rows,()=>go(x.code));shortcut.style.cssText='display:block;width:100%;background:#205e40;color:white;font-weight:800';rows.prepend(shortcut);}
  }
  f.addEventListener('input',e=>{if(o.busy()||!valid())return;if(e.target===f.elements.name)o.invalidatePhoto();clearTimeout(timer);timer=setTimeout(()=>{refresh();persist()},200)});
  f.addEventListener('change',()=>{if(valid()&&!o.busy()){refresh();persist()}});
