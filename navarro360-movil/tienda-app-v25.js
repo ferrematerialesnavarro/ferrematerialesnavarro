@@ -414,8 +414,8 @@ function agregarVarios(reemplazar=false,rawOverride){
  const cents=(reemplazar?0:actual)+Math.round(Number(value)*100);
  const qty=Math.round(cents/unit*1000)/1000;
  if(qty<=0||qty>9999||cents>99999999){window.alert('El importe está fuera del rango del carrito.');return false}
- const draft=window.NAVARRO_BORRADOR_CARRITO.capture();draft.cart[id]=qty;draft.importes[id]=cents;
- const result=window.NAVARRO_BORRADOR_CARRITO.restore(draft);if(!result.ok){window.alert(result.reason);return false}return true;
+ try{const draft=window.NAVARRO_BORRADOR_CARRITO.capture();draft.cart[id]=qty;draft.importes[id]=cents;
+ const result=window.NAVARRO_BORRADOR_CARRITO.restore(draft);if(!result.ok)throw Error(result.reason);return true}catch(e){window.alert(e.message||'No se confirmó el importe.');return false}
 }
 function editarClavo(id){return editarImporte(id);}
 function editarImporte(id,rawOverride){
@@ -573,8 +573,9 @@ function openAmount(id,replace=false){
  keypad.open({title:id==='00000'?(replace?'Nuevo importe total':'Importe a agregar'):'Importe total en pesos',name:p.name,initial,decimal:2,max:999999.99,apply:raw=>id==='00000'?agregarVarios(replace,raw):editarImporte(id,raw)});
  return true;
 }
-function canBulk(id){return dictionary.has(id)&&id!=='00000'&&!esClavo(id)&&!importeFinal(id);}
+function canBulk(id){const p=dictionary.get(id);return !!p&&Number.isFinite(p.price)&&p.price>0&&id!=='00000'&&!esClavo(id)&&!importeFinal(id);}
 function addBulk(id,quantity){
+ if(!assignedRegister())return {ok:false,reason:'Esta función es exclusiva de cajas vinculadas.'};
  if(!canBulk(id))return {ok:false,reason:'Este artículo requiere su importe o cantidad desde el carrito.'};
  if(!Number.isInteger(quantity)||quantity<1||quantity>9999)return {ok:false,reason:'Escribe una cantidad entera de 1 a 9,999.'};
  try{

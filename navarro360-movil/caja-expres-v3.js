@@ -271,12 +271,14 @@ function render(){
  let q;
  try{q=quote()}catch(e){
   $('nv-ce-v2-total').textContent='Revisar carrito';
+  window.dispatchEvent(new CustomEvent('navarro:quote-v3079',{detail:{total:null}}));
   $('nv-ce-v2-split').textContent=e.message||'No se pudo calcular';
   $('nv-ce-v2-result').textContent='';
   $('nv-ce-v2-apply').disabled=true;
   renderFavorites();return;
  }
  $('nv-ce-v2-total').textContent=money(q.total);
+ window.dispatchEvent(new CustomEvent('navarro:quote-v3079',{detail:{total:q.total}}));
  $('nv-ce-v2-split').textContent='Productos '+money(q.subtotal)+' · Envío adicional '+money(q.flete);
  const cash=$('nv-ce-v2-cash'),method=view.method.value;
  for(const button of root.querySelectorAll('[data-nv-payment-method]')){
