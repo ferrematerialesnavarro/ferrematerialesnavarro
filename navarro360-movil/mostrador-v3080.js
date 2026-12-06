@@ -74,13 +74,27 @@ function init(){
   queueMicrotask(()=>{const after=readDraft();if(!after||sig(before)===sig(after)||busy())return;previous=before;expected=sig(after);undo.hidden=false});
  },true);
  window.addEventListener('navarro:quantity-edit-v3080',e=>{const before=e.detail?.before,after=readDraft();if(!allowed()||busy()||!before||!after||sig(before)===sig(after))return;previous=before;expected=sig(after);undo.hidden=false});
- const side=el('aside',null,document.body);side.id='nv3080-side';side.hidden=true;
- el('h2','Carrito en vivo',side);const sideRows=el('div',null,side),sideTotal=el('strong','$0.00',side);
- button('Revisar carrito / Cobrar',side,()=>$('cart-top')?.click()).className='nv3080-primary';
- button('Salir de modo mostrador',side,()=>setCounter(false));
- const toggle=button('☰ Modo mostrador',null,()=>setCounter(!counter));toggle.id='nv3080-counter-toggle';products.before(toggle);
- const wide=matchMedia('(min-width:1100px)');let counter=false;
- function setCounter(v){counter=!!v&&wide.matches&&allowed();document.documentElement.classList.toggle('nv3080-counter',counter);side.hidden=!counter;toggle.setAttribute('aria-pressed',String(counter));refresh()}
+ const dock=()=>window.NAVARRO_CARRITO_MOSTRADOR_V3084;
+ const bar=el('div',null);bar.id='nv3084-toolbar';bar.hidden=true;
+ const searchHost=$('search')?.closest('.search-wrap');if(searchHost)searchHost.before(bar);else products.before(bar);
+ const toggle=button('☰ Activar modo mostrador',bar,()=>setCounter(!counter,true));toggle.id='nv3080-counter-toggle';
+ el('small','F2 Buscar · F4 Carrito · F8 Cobrar · F9 Terminar sin imprimir',bar);
+ const header=$('cart-title')?.parentElement;
+ const shortcuts=el('div',null);shortcuts.id='nv3084-jumps';shortcuts.hidden=true;header?.append(shortcuts);
+ button('Productos ↑',shortcuts,()=>drawer.scrollTo({top:0,behavior:'auto'}));
+ button('Cobrar ↓',shortcuts,()=>{const t=$('nv-ce-v2');if(t&&!t.hidden)t.scrollIntoView({block:'start'})});
+ const wide=matchMedia('(min-width:1024px) and (hover:hover) and (pointer:fine)');let counter=false,preferred=false;
+ try{preferred=localStorage.getItem('navarro-mostradordock-v3084')==='1'}catch{}
+ function setCounter(v,remember=false){
+  const next=!!v&&wide.matches&&allowed();
+  if(!dock()?.activar(next))return false;
+  counter=next;if(remember){preferred=next;try{localStorage.setItem('navarro-mostradordock-v3084',next?'1':'0')}catch{}}
+  toggle.textContent=counter?'Salir de modo mostrador':'☰ Activar modo mostrador';toggle.setAttribute('aria-pressed',String(counter));
+  tools.hidden=!allowed()||counter;shortcuts.hidden=!counter;
+  if(counter&&remember){const s=$('search');s?.focus({preventScroll:true});s?.scrollIntoView({block:'nearest'})}
+  return true;
+ }
+ window.addEventListener('navarro:salir-mostrador-v3084',()=>setCounter(false,true));
  const list=el('details',null);list.id='nv3080-list-tool';products.before(list);
  el('summary','Cotizar lista de materiales',list);el('p','Una línea por material. Ejemplo: 10 x cemento gris. Revisa cada coincidencia antes de agregar.',list);
  const paste=el('textarea',null,list);paste.rows=4;paste.maxLength=4000;paste.placeholder='10 x cemento gris\n5 x codo CPVC 1/2';
@@ -107,25 +121,26 @@ function init(){
   try{if(navigator.vibrate)navigator.vibrate(e.detail.error?[45,50,45]:40);if(audio?.state==='running'){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=e.detail.error?260:880;g.gain.value=.06;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.12)}}catch{}
  });
  function refresh(){
-  const permitted=allowed();tools.hidden=!permitted;toggle.hidden=!permitted||!wide.matches;list.hidden=!permitted;
+  const permitted=allowed();tools.hidden=!permitted||counter;bar.hidden=!permitted||!wide.matches;toggle.hidden=bar.hidden;list.hidden=!permitted;
   if(!permitted){forget();recentIds=[];input.value='';results.replaceChildren();recent.replaceChildren();listRows.replaceChildren();paste.value='';}
-  if(counter&&(!permitted||!wide.matches)){counter=false;side.hidden=true;document.documentElement.classList.remove('nv3080-counter')}
+  if(counter&&(!permitted||!wide.matches))setCounter(false);else if(!counter&&preferred&&permitted&&wide.matches)setCounter(true);
+  tools.hidden=!permitted||counter;
   const d=readDraft();
-  if(!d){forget();observed=null;sideRows.replaceChildren();sideTotal.textContent='Revisar carrito';return}
+  if(!d){forget();observed=null;return}
   if(!undoing&&expected&&sig(d)!==expected)forget();
   if(observed&&!undoing){
    const added=Object.keys(d.cart).filter(id=>id!=='00000'&&d.cart[id]>(observed.cart[id]||0));
    if(added.length){recentIds=[...new Set([...added,...recentIds])].slice(0,6);try{sessionStorage.setItem('nv3080-recent',JSON.stringify(recentIds))}catch{}}
   }
   observed=d;refreshRecent();
-  if(counter){sideRows.replaceChildren();for(const row of d.rows)el('p',row.qty+' × '+row.name+' · '+money(row.total),sideRows);sideTotal.textContent='Subtotal '+money(d.subtotal)}
+  // En modo mostrador, las líneas y el total son los del carrito original.
  }
  document.addEventListener('keydown',e=>{
   if(!allowed()||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||document.querySelector('.nv3079-modal,#nav-cart-quantity-overlay:not([hidden]),#nav-scan-overlay:not([hidden])'))return;
-  if(!wide.matches||!['F2','F4','F8','F9'].includes(e.key))return;
+  if(!wide.matches||!['F2','F4','F8','F9'].includes(e.key)||document.querySelector('#nv23-mask:not([hidden]),#nv-draft-overlay:not([hidden]),dialog[open]'))return;
   // Solo enfoque y navegación; nunca disparar el cobro o la impresión.
   e.preventDefault();
-  if(e.key==='F2'){const target=drawer.classList.contains('open')?input:$('search');target?.focus();target?.select()}
+  if(e.key==='F2'){const target=counter?$('search'):drawer.classList.contains('open')?input:$('search');target?.focus();target?.select()}
   if(e.key==='F4')$('cart-top')?.click();
   if(e.key==='F8'||e.key==='F9'){$('cart-top')?.click();const target=e.key==='F8'?$('nv-ce-v2'):$('nv-no-print');if(target&&!target.hidden&&!target.disabled&&target.getClientRects().length){target.scrollIntoView({block:'center'});if(e.key==='F9')target.focus()}}
  });

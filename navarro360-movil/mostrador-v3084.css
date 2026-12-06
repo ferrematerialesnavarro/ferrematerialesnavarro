@@ -1,0 +1,29 @@
+/* Mostrador de escritorio: mismo carrito, sin copia ni overlay. */
+#nv3084-toolbar[hidden],#nv3084-jumps[hidden]{display:none!important}
+#nv3084-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;padding:8px 10px;border:1px solid #b8d2bf;background:#f4faf6;border-radius:10px}
+#nv3084-toolbar #nv3080-counter-toggle{background:#205e40;color:#fff;margin:0;min-height:44px;padding:8px 16px;font-weight:850}
+#nv3084-toolbar small{font-size:12px;color:#355b48}
+#nv3084-jumps{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
+#nv3084-jumps button{border:1px solid #bdd2c3;border-radius:7px;background:#edf5ef;color:#205e40;font:750 12px system-ui;padding:7px;cursor:pointer;min-height:34px}
+@media screen and (min-width:1024px) and (hover:hover) and (pointer:fine){
+ html.nv3084-docked{--nv3084-width:clamp(420px,42vw,570px);overflow-x:hidden}
+ html.nv3084-docked body{box-sizing:border-box;padding-right:var(--nv3084-width)!important;min-width:0}
+ html.nv3084-docked #drawer.drawer.open{width:var(--nv3084-width)!important;max-width:none!important;right:0;left:auto;top:0;bottom:0;height:auto;transform:none!important;transition:none!important;border-left:2px solid #b4c8bc;box-shadow:-5px 0 18px #102b5415;scroll-padding-top:200px}
+ html.nv3084-docked .hero,html.nv3084-docked .spotlight,html.nv3084-docked .steps-section,html.nv3084-docked .catalog-footnote,html.nv3084-docked .main-nav,html.nv3084-docked #floating-cart,html.nv3084-docked #mobile-cartbar{display:none!important}
+ html.nv3084-docked .header{padding:8px 14px;gap:6px}
+ html.nv3084-docked #catalogo{padding:12px 14px 30px;scroll-margin-top:85px}
+ html.nv3084-docked .section-heading{margin-top:0}
+ html.nv3084-docked .section-heading h2{font-size:21px}
+ html.nv3084-docked .section-heading p,html.nv3084-docked .section-pill,html.nv3084-docked .sort-chip{display:none}
+ html.nv3084-docked .search-wrap{margin:8px 0 10px;height:51px;max-width:none}
+ html.nv3084-docked #search{font-size:17px}
+ html.nv3084-docked #products.products-grid:not(.nv3079-compact){grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
+ html.nv3084-docked #drawer .drawer-head{padding:12px 14px;background:#f5faf6;min-height:0}
+ html.nv3084-docked #drawer .drawer-head h2{font-size:20px}
+ html.nv3084-docked #drawer .drawer-head .eyebrow{margin:0 0 4px}
+ html.nv3084-docked #drawer #cart-items{padding:3px 14px}
+ html.nv3084-docked #drawer .cart-line{padding-top:10px;padding-bottom:10px}
+ html.nv3084-docked #drawer .drawer-bottom{padding:12px 14px 24px}
+ html.nv3084-docked #nv3079-cart-head strong{font-size:25px}
+ html.nv3084-docked #nv3084-toolbar{position:relative}
+}
