@@ -10,7 +10,7 @@ Sin calculadora ni cambios al panel. No modifica datos operativos.
 ## Pendiente de integración real
 - Devoluciones/cambios: API autenticada con ID idempotente, referencia a venta original, cantidad máxima descontando devoluciones previas, transacción inventario+contabilidad, reversión según forma de pago, auditoría y confirmación. Nunca incrementar stock por una devolución no confirmada.
 - Contingencia: conservar intento local, sin crear folio definitivo offline ni duplicar ventas; reconciliar con reserva central. Si se quiere vender con Windows apagado requiere coordinador compartido disponible.
-- Consulta sin internet: snapshot versionado explícitamente como no vigente, separado del flujo de cobro; no permitir modificar precio/stock ni comprometer folios sin confirmación.
+- Consulta sin internet implementada en esta rama: copia de códigos, nombres y últimos precios visibles en IndexedDB; pantalla de solo lectura, sin stock, carrito ni cobro. Fecha de guardado no equivale a vigencia. Pendiente comprobar en Safari/PWA sin red y tras actualización de service worker.
 - Respaldo automático: programar snapshot cifrado del almacén real de Windows y comprobar restauración; no almacenar credenciales en GitHub.
 - Frecuentes globales, historial de movimientos y rotación de 30/60/90 días: endpoint autorizado de ventas y movimientos históricos; verificar cobertura antes de clasificar sin venta. El historial local solo retiene 100 tickets como máximo.
 - Carga bajo demanda: mapear dependencias entre scripts administrativos antes de cambiar su orden; comprobar las cuatro cajas.

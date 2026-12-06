@@ -656,7 +656,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
    if(!window.NAVARRO_EXISTENCIAS)window.NAVARRO_EXISTENCIAS={};
    window.NAVARRO_EXISTENCIAS[id]=[stock,0];
   }
-  if(changed){save();renderProducts();renderCart();}
+  if(changed){save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));}
   return changed;
  },
  replacePublished:(rows,aliases)=>{
@@ -682,7 +682,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
   }
   for(const p of rows)nv25PublishedCodes.add(String(p.code||''));
   const added=window.NAVARRO_NUEVOS_PRODUCTOS_V23.apply(rows);
-  save();renderProducts();renderCart();
+  save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));
   return added;
  },
  migrate:(oldCode,newCode)=>{
@@ -693,7 +693,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
   delete cart[oldId];delete pendingExtraCart[oldId];
   nv23Products.delete(oldId);dictionary.delete(oldId);window.NAVARRO_BUSCADOR_COMPLETO?.updateTracked?.(dictionary,oldId);publicCodes.delete(oldId);
   const i=publicList.findIndex(p=>p.id===oldId);if(i>=0)publicList.splice(i,1);
-  save();renderProducts();renderCart();return true;
+  save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));return true;
  },
  get:code=>{const p=nv23Products.get(String(code));return p?{...p}:null},
  remove:code=>{
@@ -701,9 +701,10 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
   nv23Products.delete(id);dictionary.delete(id);window.NAVARRO_BUSCADOR_COMPLETO?.updateTracked?.(dictionary,id);publicCodes.delete(id);
   const i=publicList.findIndex(p=>p.id===id);if(i>=0)publicList.splice(i,1);
   delete cart[id];delete pendingExtraCart[id];
-  save();renderProducts();renderCart();return true;
+  save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));return true;
  }
 });
+window.NAVARRO_CATALOGO_LECTURA_V3076=Object.freeze({snapshot:()=>Array.from(dictionary.values()).filter(p=>p.id!=='00000').map(p=>[p.id,p.name,Math.round(p.price*100)])});
 window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
  get:id=>{const p=dictionary.get(String(id));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null},
  apply(rows){
@@ -713,7 +714,7 @@ window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
    const p=dictionary.get(id);if(!p||Math.round(p.price*100)===cents)continue;
    p.price=cents/100;if(raw.has(id))raw.get(id)[2]=p.price;if(featured.has(id))featured.get(id).price=p.price;if(nv23Products.has(id))nv23Products.get(id).price=p.price;changed=true;
   }
-  if(changed){renderProducts();renderCart();}
+  if(changed){renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));}
  }
 });
 q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts();save();

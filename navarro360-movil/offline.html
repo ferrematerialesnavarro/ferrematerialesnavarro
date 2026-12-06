@@ -6,5 +6,31 @@
 <p class="notice"><b>Tu carrito no se elimina por este aviso.</b> Por seguridad, no confirmes un pedido ni una venta mientras no se recuperen los datos actuales.</p>
 <button type="button" id="retry">↻ Volver a intentar</button>
 <a href="./index.html">Abrir catálogo cuando regrese la conexión</a>
-<small>Ferremateriales Navarro · Estado de conexión</small></main>
-<script>document.getElementById('retry').addEventListener('click',function(){location.href='./index.html?reintentar='+Date.now()});window.addEventListener('online',function(){location.href='./index.html?reconexion='+Date.now()});</script></body></html>
+<section id="consulta-offline" hidden style="text-align:left;border-top:1px solid #d9e5e4;margin-top:20px;padding-top:12px"><h2 style="font-size:20px">Consultar catálogo guardado</h2><p id="offline-date"></p><p class="notice">Precios orientativos de la copia local, sin stock confirmado. No es una cotización ni se puede cobrar desde esta pantalla.</p><label for="offline-query">Nombre o código</label><input id="offline-query" type="search" style="width:100%;font:inherit;padding:12px;margin:8px 0;border:1px solid #bccbc8;border-radius:10px" placeholder="Ej. cemento o código"><div id="offline-results" role="status"></div></section><p id="offline-unavailable"></p><small>Ferremateriales Navarro · Estado de conexión</small></main>
+<script>document.getElementById('retry').addEventListener('click',function(){location.href='./index.html?reintentar='+Date.now()});window.addEventListener('online',function(){location.href='./index.html?reconexion='+Date.now()});</script><script>
+(function(){
+'use strict';
+const $=id=>document.getElementById(id),norm=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
+const unavailable=()=>$('offline-unavailable').textContent='No hay una copia del catálogo disponible en este navegador.';
+try{
+ const req=indexedDB.open('navarro-catalogo-lectura-v3076',1);
+ req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('snapshots'))req.result.createObjectStore('snapshots')};
+ req.onerror=unavailable;req.onblocked=unavailable;
+ req.onsuccess=()=>{const db=req.result,tx=db.transaction('snapshots','readonly'),get=tx.objectStore('snapshots').get('public');
+  tx.oncomplete=()=>db.close();get.onerror=unavailable;
+  get.onsuccess=()=>{const s=get.result;if(s?.v!==1||!Array.isArray(s.rows)||!s.rows.length||!Number.isFinite(Date.parse(s.savedAt))){unavailable();return}
+   const rows=s.rows.filter(r=>Array.isArray(r)&&/^\d{5,30}$/.test(r[0])&&typeof r[1]==='string'&&Number.isSafeInteger(r[2])&&r[2]>=0).map(r=>({code:r[0],name:r[1],cents:r[2],text:norm(r[1])}));
+   if(!rows.length){unavailable();return}
+   $('consulta-offline').hidden=false;$('offline-date').textContent='Copia local guardada el '+new Date(s.savedAt).toLocaleString('es-MX')+'. No confirma la vigencia de sus precios.';
+   const q=$('offline-query'),out=$('offline-results'),money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+   function render(){out.replaceChildren();const value=norm(q.value);if(value.length<2){out.textContent='Escribe al menos dos caracteres.';return}
+    const terms=value.split(/\s+/),numeric=/^\d+$/.test(value),found=[];
+    for(const r of rows){if(numeric?r.code===value:terms.every(t=>r.text.includes(t))){found.push(r);if(found.length>=25)break}}
+    if(!found.length){out.textContent='Sin coincidencias en la copia local.';return}
+    for(const r of found){const line=document.createElement('p');line.textContent=r.name+' · '+r.code+' · '+money.format(r.cents/100);out.append(line)}
+   }q.addEventListener('input',render);render();
+  };
+ };
+}catch{unavailable()}
+})();
+</script></body></html>
