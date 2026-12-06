@@ -110,12 +110,14 @@ function reloadWithCart(next){
 }
 function updateQuantity(id,n){
  if(!validId(id)||!Number.isFinite(n)||n<0||n>MAX)return false;
+ let before=null;try{if(window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.())before=window.NAVARRO_BORRADOR_CARRITO?.capture?.()}catch{}
  const current=readCart();
  if(n>0)current[id]=n;else delete current[id];
  if(!reloadWithCart(current)){
   window.alert('No se pudo guardar la cantidad. Tu carrito continúa sin cambios.');
   return false;
  }
+ if(before)window.dispatchEvent(new CustomEvent('navarro:quantity-edit-v3080',{detail:{before}}));
  return true;
 }
 function removeWholeSku(id){

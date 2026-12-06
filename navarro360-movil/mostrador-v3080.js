@@ -7,7 +7,7 @@ const money=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).
 const el=(tag,txt,parent)=>{const e=document.createElement(tag);if(txt!==null)e.textContent=txt;if(parent)parent.append(e);return e};
 const button=(label,parent,fn)=>{const b=el('button',label,parent);b.type='button';b.addEventListener('click',fn);return b};
 const readDraft=()=>{try{return allowed()?draft()?.capture():null}catch{return null}};
-const sig=d=>JSON.stringify([d.cart,d.clavos,d.importes,d.prices]);
+const sig=d=>JSON.stringify([d.cart,d.clavos,d.importes,d.prices,d.rows]);
 function parseLine(line){
  const s=String(line).trim().replace(/^[-•]\s*/,'');const m=s.match(/^(\d{1,4})\s*(?:[x×]\s*|\s+)(.+)$/i);
  return m?{qty:Number(m[1]),query:m[2].trim()}:{qty:1,query:s};
@@ -31,7 +31,7 @@ function init(){
  try{recentIds=JSON.parse(sessionStorage.getItem('nv3080-recent')||'[]').filter(x=>/^\d{5,30}$/.test(x)&&x!=='00000').slice(0,6)}catch{}
  function say(s){feedback.textContent=s}
  function forget(){previous=null;expected=null;undo.hidden=true}
- function busy(){try{return !!localStorage.getItem('navarro-v3066-impresion-aceptada')||!!document.querySelector('#nv-no-print:disabled,#nv-print-ticket-button:disabled')}catch{return true}}
+ function busy(){try{return window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()===true||!!localStorage.getItem('navarro-v3066-impresion-aceptada')}catch{return true}}
  function undoAction(){
   if(!allowed()||busy())return;
   const now=readDraft();if(!safeUndo(previous,now,expected)){forget();say('El carrito cambió. No se aplicó el deshacer.');return}
@@ -67,11 +67,13 @@ function init(){
  // Solo deshacer cambios explícitos +/- o eliminar una línea, nunca cierres, presupuestos ni vaciado general.
  document.addEventListener('click',e=>{
   const b=e.target.closest?.('button');if(!b||!allowed())return;
-  if(b.matches('#nv-no-print,#nv-print-ticket-button,#nv-ce-v2-apply,#clear-cart,#nv-draft-entry,#send-whatsapp')||b.closest('#nv299-credit-client')){forget();return}
+  if(b.matches('#nv-no-print,#nv-print-ticket-button,#nv-ce-v2-apply,#clear-cart,#nv-draft-entry,#send-whatsapp')){forget();listRows.replaceChildren();paste.value='';return}
+  if(b.closest('#nv299-credit-client')){forget();return}
   if(!b.closest('#cart-items')||!b.matches('[data-dec],[data-inc],[data-remove],[data-nav-remove]')||busy())return;
   const before=readDraft();if(!before)return;
   queueMicrotask(()=>{const after=readDraft();if(!after||sig(before)===sig(after)||busy())return;previous=before;expected=sig(after);undo.hidden=false});
  },true);
+ window.addEventListener('navarro:quantity-edit-v3080',e=>{const before=e.detail?.before,after=readDraft();if(!allowed()||busy()||!before||!after||sig(before)===sig(after))return;previous=before;expected=sig(after);undo.hidden=false});
  const side=el('aside',null,document.body);side.id='nv3080-side';side.hidden=true;
  el('h2','Carrito en vivo',side);const sideRows=el('div',null,side),sideTotal=el('strong','$0.00',side);
  button('Revisar carrito / Cobrar',side,()=>$('cart-top')?.click()).className='nv3080-primary';
