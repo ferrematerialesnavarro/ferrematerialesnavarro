@@ -27,3 +27,5 @@
  html.nv3084-docked #nv3079-cart-head strong{font-size:25px}
  html.nv3084-docked #nv3084-toolbar{position:relative}
 }
+
+@media screen and (min-width:1024px) and (hover:hover) and (pointer:fine){html.nv3084-docked #nv3080-tools .nv3080-field,html.nv3084-docked #nv3080-results,html.nv3084-docked #nv3080-recent{display:none!important}html.nv3084-docked #nv3080-tools{padding:0 14px;border:0;background:transparent}html.nv3084-docked #nv3080-feedback:empty{display:none}html.nv3084-docked #nv3080-undo{margin:6px 0}html.nv3084-docked .header .brand{min-width:0}html.nv3084-docked .header-actions{flex-shrink:0}html.nv3084-docked .footer{padding:14px;font-size:12px}}

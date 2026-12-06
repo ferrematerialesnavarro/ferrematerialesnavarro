@@ -90,8 +90,9 @@ function init(){
   if(!dock()?.activar(next))return false;
   counter=next;if(remember){preferred=next;try{localStorage.setItem('navarro-mostradordock-v3084',next?'1':'0')}catch{}}
   toggle.textContent=counter?'Salir de modo mostrador':'☰ Activar modo mostrador';toggle.setAttribute('aria-pressed',String(counter));
-  tools.hidden=!allowed()||counter;shortcuts.hidden=!counter;
+  tools.hidden=!allowed();shortcuts.hidden=!counter;
   if(counter&&remember){const s=$('search');s?.focus({preventScroll:true});s?.scrollIntoView({block:'nearest'})}
+  if(!counter&&remember)toggle.focus({preventScroll:true});
   return true;
  }
  window.addEventListener('navarro:salir-mostrador-v3084',()=>setCounter(false,true));
@@ -121,10 +122,10 @@ function init(){
   try{if(navigator.vibrate)navigator.vibrate(e.detail.error?[45,50,45]:40);if(audio?.state==='running'){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=e.detail.error?260:880;g.gain.value=.06;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.12)}}catch{}
  });
  function refresh(){
-  const permitted=allowed();tools.hidden=!permitted||counter;bar.hidden=!permitted||!wide.matches;toggle.hidden=bar.hidden;list.hidden=!permitted;
+  const permitted=allowed();tools.hidden=!permitted;bar.hidden=!permitted||!wide.matches;toggle.hidden=bar.hidden;list.hidden=!permitted;
   if(!permitted){forget();recentIds=[];input.value='';results.replaceChildren();recent.replaceChildren();listRows.replaceChildren();paste.value='';}
   if(counter&&(!permitted||!wide.matches))setCounter(false);else if(!counter&&preferred&&permitted&&wide.matches)setCounter(true);
-  tools.hidden=!permitted||counter;
+  tools.hidden=!permitted;
   const d=readDraft();
   if(!d){forget();observed=null;return}
   if(!undoing&&expected&&sig(d)!==expected)forget();
