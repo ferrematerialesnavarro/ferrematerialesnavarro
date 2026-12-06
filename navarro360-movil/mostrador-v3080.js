@@ -127,7 +127,7 @@ function init(){
   e.preventDefault();
   if(e.key==='F2'){const target=drawer.classList.contains('open')?input:$('search');target?.focus();target?.select()}
   if(e.key==='F4')$('cart-top')?.click();
-  if(e.key==='F8'||e.key==='F9'){$('cart-top')?.click();const target=e.key==='F8'?$('nv-ce-v2'):$('nv-print-ticket-button');if(target&&!target.hidden){target.scrollIntoView({block:'center'});if(e.key==='F9')target.focus()}}
+  if(e.key==='F8'||e.key==='F9'){$('cart-top')?.click();const target=e.key==='F8'?$('nv-ce-v2'):$('nv-no-print');if(target&&!target.hidden&&!target.disabled&&target.getClientRects().length){target.scrollIntoView({block:'center'});if(e.key==='F9')target.focus()}}
  });
  wide.addEventListener?.('change',refresh);window.addEventListener('pageshow',refresh);window.addEventListener('navarro:stock-refresh',refresh);
  window.addEventListener('navarro:cart-updated-v3079',()=>queueMicrotask(refresh));
