@@ -313,11 +313,14 @@ function suggest(raw){
  const normalized=norm(raw);
  if(normalized.length<2)return [];
  if(/^\d{5,}$/.test(normalized)){
+  const live=window.NAVARRO_CATALOGO_V3083?.get?.(normalized);
+  if(live)return [{type:'product',id:live.id,name:live.name,generic:!!aprobados.isApproved(live.id,live.name)}];
+  if(window.NAVARRO_CATALOGO_V3083)return [];
   const pos=codeIndex.get(normalized);return pos==null?[]:[{type:'product',...rows[pos]}];
  }
  if(/^\d+$/.test(normalized))return [];
  const tk=tokens(raw);if(!tk.length)return [];
- const consistent=buscador.searchByName(raw,suggestDictionary,()=>null);
+ const consistent=window.NAVARRO_CATALOGO_V3083?.search?.(raw)??buscador.searchByName(raw,suggestDictionary,()=>null);
  const correction=buscador.correction?.()||'';
  // Medidas y correcciones siguen el motor principal, sin sugerir otra dimensión.
  if(correction||/\d|[½¼¾]|\b(?:MEDIA|MEDIO|OCTAVO|OCTAVOS|CUARTO|CUARTOS)\b/i.test(raw)){
@@ -426,6 +429,7 @@ function init(){
    }else if(e.key==='Enter'&&selected>=0){e.preventDefault();choose(selected);}
   });
  });
+ window.addEventListener('navarro:catalogo-altas-v3083',()=>{if(active&&document.activeElement===active&&!composing)schedule(active)});
  popup.addEventListener('mousedown',e=>e.preventDefault());
  popup.addEventListener('click',e=>{
   const bulk=e.target.closest('[data-nv3079-bulk]');

@@ -76,6 +76,8 @@ const publicCodes=new Set(publicList.map(x=>x.id));
 /* V23: catálogo adicional almacenado por el servidor privado de Windows.
    No modifica LIST ni el índice original, protegiendo las búsquedas verificadas. */
 const nv23Products=new Map();const nv25PublishedCodes=new Set();
+// Consulta de lectura para autocompletado y escáner, no altera el catálogo base.
+window.NAVARRO_CATALOGO_V3083=Object.freeze({search:raw=>window.NAVARRO_BUSCADOR_COMPLETO.searchByName(raw,dictionary,()=>null),get:code=>{const p=dictionary.get(String(code));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null}});
 const categories=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
 const subs=['Todos','Cementos y morteros','Pegapisos y acabados','Junteadores y boquillas','Arenas y agregados','Acero y estructuras','Ladrillos y paneles','Láminas y cubiertas'];
 const toolSubs=['Todos',...new Set(publicList.filter(p=>p.cat==='Herramientas').map(p=>p.sub).filter(Boolean))];
@@ -685,6 +687,9 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
    const photo=typeof p.photo==='string'&&p.photo.length<=70000&&/^(?:data:image\/jpeg;base64,[A-Za-z0-9+/=]+|\.\/altas-publicas-v25\/img\/[a-f0-9-]+\.jpg)$/.test(p.photo)?p.photo:'';
    const row={id,name,display:name,price,cat,unit,img:'',sub:unit==='pieza'?'':'Venta por '+unit,photo,public:true,updatedAt:String(p.updatedAt||p.at||''),uid:String(p.uid||'')};
    const prior=nv23Products.get(id);
+   const oldAt=Date.parse(prior?.updatedAt||''),newAt=Date.parse(row.updatedAt);
+   // No sustituir una ficha más reciente por una copia retrasada de GitHub o Windows.
+   if(prior&&Number.isFinite(oldAt)&&Number.isFinite(newAt)&&newAt<oldAt)continue;
    if(!prior||JSON.stringify(prior)!==JSON.stringify(row))changed++;
    nv23Products.set(id,row);
    dictionary.set(id,{id,name,price,unit});
@@ -694,7 +699,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
    if(!window.NAVARRO_EXISTENCIAS)window.NAVARRO_EXISTENCIAS={};
    window.NAVARRO_EXISTENCIAS[id]=[stock,0];
   }
-  if(changed){save();renderProducts();renderCart();}
+  if(changed){save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-altas-v3083'));}
   return changed;
  },
  replacePublished:(rows,aliases)=>{

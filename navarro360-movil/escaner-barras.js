@@ -34,6 +34,9 @@ function productFor(value){
  if(code.length===13&&code.charAt(0)==='0')candidates.push(code.slice(1));
  if(code.length===12)candidates.push('0'+code);
  for(var candidate of candidates){
+  var live=window.NAVARRO_CATALOGO_V3083?.get?.(candidate);
+  if(live)return {code:live.id,name:live.name};
+  if(window.NAVARRO_CATALOGO_V3083)continue;
   var p=window.NAVARRO_DB.find(row=>String(row?.[0])===candidate);
   if(p)return {code:candidate,name:String(p[1]||'Producto')};
  }
@@ -193,8 +196,13 @@ async function decoded(value,source='camera'){
   var code=String(value||'').trim(),now=Date.now();
   if(unknown===code&&now-unknownAt<1800)return;
   unknown=code;unknownAt=now;
-  setStatus('Código no registrado: '+code+(inventoryMode?'. No se agregó al conteo.':'. No se agregó al carrito.'),true);
-  return;
+  if(!inventoryMode&&window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()){
+   var lookupSession=session;busy=true;updateProgress();setStatus('Consultando altas recientes en Windows…');
+   try{await window.NAVARRO_ALTAS_SYNC_V3083.refreshIfNeeded()}catch(_){}
+   if(closed||lookupSession!==session)return;
+   busy=false;updateProgress();p=productFor(value);
+  }
+  if(!p){setStatus('Código no registrado: '+code+(inventoryMode?'. No se agregó al conteo.':'. No se agregó al carrito.'),true);return;}
  }
  // Una etiqueta inmóvil nunca suma dos veces. Para repetir el mismo SKU, pulsar +1.
  if(p.code===lastCode&&(source==='camera'||source==='alternative'))return;

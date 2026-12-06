@@ -5,6 +5,8 @@
  const CATS=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
  const RE_CODE=/^\d{5,30}$/, RE_TOKEN=/^[a-f0-9]{64}$/, RE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
  let busy=false,loading=false,photoPending=false;
+ let loadPromise=null,lastAttempt=0,lastSuccess=0,failures=0,mutation=0;
+ const authorized=()=>!!smart.key();
  function pair(){try{const p=JSON.parse(localStorage.getItem(PAIR_KEY)||'null');return p&&/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)&&RE_TOKEN.test(p.token)?p:null;}catch{return null;}}
  function device(){try{const d=JSON.parse(localStorage.getItem(DEVICE_KEY)||'null');return d&&RE_UUID.test(d.deviceId)&&RE_TOKEN.test(d.deviceToken)?d:null;}catch{return null;}}
  async function request(payload){
@@ -454,20 +456,31 @@
    throw Error('La fotografía sigue siendo demasiado grande. Prueba otra más ligera.');
   }finally{URL.revokeObjectURL(objectUrl);}
  }
- async function load(){
-  if(loading||!pair()||!device())return;
-  loading=true;
-  try{
-   let cursor=null,rows=[],pages=0;
-   do{
-    const result=await request({action:'list',cursor});
-    if(!Array.isArray(result.rows))throw Error('Lista de productos inválida.');
-    rows.push(...result.rows);cursor=result.cursor;
-    if(++pages>35)throw Error('Demasiados productos.');
-   }while(cursor!==null&&cursor!==undefined);
-   window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply(rows);
-  }catch(e){/* Si Windows está desconectado, el catálogo anterior continúa funcionando. */}
-  finally{loading=false;}
+ function load(){
+  if(loadPromise)return loadPromise;
+  if(!authorized())return Promise.resolve(false);
+  const key=smart.key(),generation=mutation;lastAttempt=Date.now();loading=true;
+  loadPromise=(async()=>{
+   try{
+    let cursor=null,rows=[],pages=0;
+    do{
+     const result=await request({action:'list',cursor});
+     if(key!==smart.key())throw Error('Cambió la caja.');
+     if(!Array.isArray(result.rows))throw Error('Lista de productos inválida.');
+     rows.push(...result.rows);cursor=result.cursor;
+     if(++pages>35)throw Error('Demasiados productos.');
+    }while(cursor!==null&&cursor!==undefined);
+    if(generation!==mutation)return false; // No aplicar una lectura que comenzó antes de registrar un producto.
+    window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply(rows);
+    lastSuccess=Date.now();failures=0;return true;
+   }catch(e){failures=Math.min(failures+1,4);return false}
+  })().finally(()=>{loading=false;loadPromise=null});
+  return loadPromise;
+ }
+ function refreshIfNeeded(){
+  if(loadPromise)return loadPromise;
+  if(!authorized()||Date.now()-lastAttempt<Math.min(60000,6000*Math.pow(2,failures)))return Promise.resolve(false);
+  return load();
  }
  function resetForm(){form.reset();photoPending=false;generated='';labelSvg='';preview.hidden=true;}
  const smart=window.NAVARRO_ALTAS_V3082.mount({form,mask,state,save,button,codeField,close,resetForm,busy:()=>busy,key:()=>{const d=device(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();return pair()&&d&&i?.reconocido&&['COMPUTADORA','PABLO','DIANA','GOLI'].includes(i.caja)?'navarro-altas-v3082:'+i.caja+':'+d.deviceId:null},
@@ -492,14 +505,19 @@
    const photo=nv28Data||'';
    const result=await request({action:'create',code,name,price,stock,cat,unit,photo});if(!result.product||String(result.product.code)!==code)throw Error('Windows no confirmó la ficha exacta. Consulta antes de repetir.');
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Alta aceptada por Windows',code,name,after:price}}));
+   ++mutation;
    window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply([result.product]);
+   const available=window.NAVARRO_CATALOGO_V3083?.get?.(code);
+   if(!available||available.name!==name||available.cents!==Math.round(price*100))throw Error('Windows guardó la ficha, pero no se confirmó su disponibilidad local. Consulta antes de repetir.');
    smart.saved({code,name,price,stock,cat,unit,published:result.published,internal:generated===code},privateData);
    if(result.published)window.NAVARRO_PUBLICOS_V25?.recargar();load().catch(()=>{});
   }catch(error){status((error.message||'No se pudo guardar el producto.')+' Consulta el código antes de reintentar. Se conserva el borrador.');load().catch(()=>{});}
   finally{busy=false;form.inert=false;smart.refresh();}
  });
- visible();window.addEventListener('pageshow',visible);window.addEventListener('navarro:stock-refresh',visible);
- setTimeout(()=>{visible();load();},3500);
- setInterval(()=>{if(!document.hidden){visible();load();}},30000);
+ visible();window.addEventListener('pageshow',()=>{visible();void refreshIfNeeded()});window.addEventListener('navarro:stock-refresh',()=>{visible();if(!document.hidden)void refreshIfNeeded()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshIfNeeded()});window.addEventListener('online',()=>{lastAttempt=0;failures=0;void refreshIfNeeded()});
+ setTimeout(()=>{visible();void refreshIfNeeded()},1500);
+ setInterval(()=>{if(!document.hidden){visible();void refreshIfNeeded()}},8000);
+ window.NAVARRO_ALTAS_SYNC_V3083=Object.freeze({authorized,refreshIfNeeded,estado:()=>({lastSuccess,loading,failures})});
  window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,recargar:load});
 })();

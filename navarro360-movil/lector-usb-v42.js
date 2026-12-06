@@ -14,6 +14,7 @@ function lookup(raw){
  if(code.length===12)candidates.push('0'+code);
  for(const id of candidates){
   const live=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);if(live)return {code:id,name:live.name};
+  if(window.NAVARRO_CATALOGO_V3083)continue;
   const row=window.NAVARRO_DB.find(x=>String(x&&x[0])===id);
   if(row)return {code:id,name:String(row[1]||'Producto')};
  }
@@ -60,7 +61,14 @@ function finish(el,byEnter){
  const isScan=byEnter||speed;
  if(!isScan||!/^\d{5,20}$/.test(raw.replace(/[\s-]/g,'')))return;
  const product=lookup(raw);
- if(!product){announce('Código no registrado: '+raw+'. No se agregó.',true);reset(el);return}
+ if(!product){
+  const sync=window.NAVARRO_ALTAS_SYNC_V3083;
+  if(sync?.authorized?.()){
+   announce('Consultando altas recientes. Si aparece el producto, vuelve a escanearlo.',true);
+   reset(el);void sync.refreshIfNeeded().then(()=>{const found=lookup(raw);if(found)announce('✓ '+found.name+' disponible. Escanea nuevamente para cobrar.',false);else announce('Código no encontrado en el catálogo: '+raw+'. No se agregó.',true)}).catch(()=>{});return;
+  }
+  announce('Código no registrado: '+raw+'. No se agregó.',true);reset(el);return
+ }
  if(typeof window.NAVARRO_ESCANER_AGREGAR!=='function'){announce('El carrito aún no está listo para recibir el escaneo.',true);reset(el);return}
  if(lastAdd.code===product.code&&Date.now()-lastAdd.at<380){reset(el);return}
  busy=true;

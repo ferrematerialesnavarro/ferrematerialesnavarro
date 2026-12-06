@@ -75,7 +75,7 @@ function mount(o){
   if(!persist()&&!confirm('No se pudo conservar el borrador. ¿Continuar?'))return null;
   return {c,s,n,next:submitter===next||queue.length>0,key:active};
  }
- function saved(x,data){let note=x.published?'✓ Guardado en Windows y enviado a publicación.':'✓ Guardado en Windows; publicación pendiente.';
+ function saved(x,data){let note=x.published?'✓ Disponible para cobrar en esta caja. Enviado a publicación.':'✓ Disponible para cobrar en esta caja. Publicación para clientes pendiente.';
   if(!valid()||active!==data.key){o.state.textContent=note+' La caja cambió. Verifica el registro.';return}
   try{if(data.c!==null||data.s||data.n)window.NAVARRO_COMPRAS_V3042.altaPrivada(x.code,data.c,data.s,data.n)}catch(e){note+=' Costo/proveedor no guardado: '+e.message+'. Asígnalo en Compras.'}
   const old=read(active+':history',[]);if(!put(active+':history',[{...x,at:new Date().toISOString()},...(Array.isArray(old)?old:[]).filter(y=>y.code!==x.code)].slice(0,100)))note+=' Historial local no guardado.';
