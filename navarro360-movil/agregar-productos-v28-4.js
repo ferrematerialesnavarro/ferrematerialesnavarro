@@ -4,7 +4,7 @@
  const BOXES=['Computadora','Pablo','Diana','Goli'];
  const CATS=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
  const RE_CODE=/^\d{5,30}$/, RE_TOKEN=/^[a-f0-9]{64}$/, RE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
- let busy=false,loading=false;
+ let busy=false,loading=false,photoPending=false;
  function pair(){try{const p=JSON.parse(localStorage.getItem(PAIR_KEY)||'null');return p&&/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)&&RE_TOKEN.test(p.token)?p:null;}catch{return null;}}
  function device(){try{const d=JSON.parse(localStorage.getItem(DEVICE_KEY)||'null');return d&&RE_UUID.test(d.deviceId)&&RE_TOKEN.test(d.deviceToken)?d:null;}catch{return null;}}
  async function request(payload){
@@ -67,7 +67,7 @@
  const mask=document.createElement('div');
  mask.id='nv23-mask';mask.hidden=true;mask.setAttribute('role','dialog');mask.setAttribute('aria-modal','true');mask.setAttribute('aria-labelledby','nv23-title');
  mask.innerHTML=[
-  '<div id="nv23-panel"><h2 id="nv23-title">＋ Nuevo producto</h2>',
+  '<div id="nv23-panel"><h2 id="nv23-title">＋ Registro inteligente de productos</h2>',
   '<p>Solo cuatro cajas registradas. Se publican para clientes cuando GitHub está autorizado en Windows. SIFO requiere dar de alta el código por separado.</p>',
   '<form id="nv23-form">',
   '<label class="nv23-wide">Código de barras<input name="code" autocomplete="off" inputmode="numeric" pattern="[0-9]{5,30}" required maxlength="30" placeholder="Escanea o escribe el código"></label>',
@@ -136,7 +136,7 @@
    const result=await request({action:'reserve'});
    if(!/^29\d{11}$/.test(result.code))throw Error('Windows no devolvió un código válido');
    labelSvg=ean13Svg(result.code);generated=result.code;
-   codeField.value=generated;preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false;
+   codeField.value=generated;preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false;codeField.dispatchEvent(new Event('input',{bubbles:true}));
    state.textContent='✓ Código único reservado para esta caja. Completa el producto y guarda. No corresponde a un código oficial de fabricante.';
   }catch(error){state.textContent=error.message||'No fue posible reservar el código';}
   finally{busy=false;generateButton.disabled=false;save.disabled=false;}
@@ -191,7 +191,7 @@
  }
  function nv28Reset(){
   ++nv28Seq;nv28Preview('','');nv28Results.replaceChildren();nv28Results.hidden=true;nv28LocalGrid.replaceChildren();nv28Local.hidden=true;
-  nv28SearchKey='';nv28Gallery.value='';nv28Camera.value='';
+  nv28SearchKey='';nv28Searching=false;nv28Search.disabled=false;nv28Gallery.value='';nv28Camera.value='';
   nv28Notice('Escribe el nombre del producto para recibir recomendaciones.');
  }
  function nv28PhotoScore(photo,rawName){
@@ -216,18 +216,19 @@
   const file=input.files?.[0];if(!file)return;
   nv28Results.hidden=true;nv28Local.hidden=true;
   nv28Notice('Preparando fotografía...');
+  const seq=++nv28Seq;photoPending=true;nv28Searching=false;
   compress(file).then(photo=>{
-   if(!photo)return;
+   if(!photo||seq!==nv28Seq||mask.hidden)return;
    nv28Preview(photo,source);
    nv28Notice('✓ Fotografía lista. Se guardará junto con el producto.');
-  }).catch(e=>nv28Notice('No se pudo preparar la foto: '+e.message));
+  }).catch(e=>{if(seq===nv28Seq)nv28Notice('No se pudo preparar la foto: '+e.message)}).finally(()=>{if(seq===nv28Seq){photoPending=false;smart.persist()}});
  }
  mask.querySelector('#nv28-camera-button').addEventListener('click',()=>nv28Camera.click());
  mask.querySelector('#nv28-gallery-button').addEventListener('click',()=>nv28Gallery.click());
  nv28Camera.addEventListener('change',()=>nv28ChooseFile(nv28Camera,'Tomada con la cámara'));
  nv28Gallery.addEventListener('change',()=>nv28ChooseFile(nv28Gallery,'Seleccionada de la galería'));
  mask.querySelector('#nv28-clear').addEventListener('click',()=>{
-  nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';
+  ++nv28Seq;photoPending=false;nv28Searching=false;nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';smart.persist();
   nv28Notice('Foto descartada; puedes elegir otra o continuar sin foto.');
  });
  async function nv28FromWeb(url){
@@ -259,17 +260,17 @@
   const remote=[p.thumbnail,p.url].map(nv28SafeUrl).filter(Boolean);
   if(!remote.length)return nv28Notice('No hay una fotografía válida. Elige cámara o galería.');
   if(p.source==='navarro'&&!confirm('Es una foto de otro artículo: '+p.title+'. ¿Es realmente igual al producto que estás agregando?'))return;
-  nv28Notice('Preparando la foto seleccionada...');
+  nv28Notice('Preparando la foto seleccionada...');const seq=++nv28Seq;photoPending=true;nv28Searching=false;
   for(const u of remote){
    try{
-    const jpeg=await nv28FromWeb(u);
+    const jpeg=await nv28FromWeb(u);if(seq!==nv28Seq||mask.hidden)return;
     nv28Preview(jpeg,(p.source==='navarro'?'Catálogo NAVARRO · '+p.code:p.source==='commons'?'Wikimedia Commons':'Openverse')+' · '+String(p.title||'Imagen libre').slice(0,80)+' · '+String(p.license||'').toUpperCase());
     nv28Results.hidden=true;
-    nv28Notice('✓ Fotografía recomendada seleccionada. Comprueba que coincida con tu producto antes de guardar.');
+    nv28Notice('✓ Fotografía recomendada seleccionada. Comprueba que coincida con tu producto antes de guardar.');photoPending=false;smart.persist();
     return;
    }catch(_){}
   }
-  nv28Notice('La fuente no permite importar esta imagen al iPhone. Prueba otra recomendación o usa Tomar foto / Galería.');
+  if(seq===nv28Seq){photoPending=false;nv28Notice('La fuente no permite importar esta imagen al iPhone. Prueba otra recomendación o usa Tomar foto / Galería.')}
  }
  function nv28RenderPhotos(list,name){
   nv28Results.replaceChildren();nv28Results.hidden=!list.length;
@@ -384,6 +385,7 @@
  }
 
  async function nv28FindImages(manual){
+  if(photoPending||busy)return;
   const name=form.elements.name.value.trim();
   if(name.length<4){if(manual)nv28Notice('Escribe al menos cuatro letras del producto.');return;}
   const key=nv28Word(name);
@@ -430,8 +432,8 @@
  });
 
  const status=message=>{state.textContent=message||'';};
- function visible(){button.hidden=!(pair()&&device());}
- function close(){if(busy)return;mask.hidden=true;form.reset();status('');}
+ function visible(){button.hidden=!smart.key();if(!mask.hidden&&!busy&&!smart.valid()){mask.hidden=true;resetForm();smart.closed()}}
+ function close(){if(busy)return;smart.persist();mask.hidden=true;resetForm();smart.closed();status('');}
  async function compress(file){
   if(!file)return '';
   if(file.size>8*1024*1024)throw Error('La fotografía es demasiado grande. Usa una imagen menor a 8 MB.');
@@ -468,37 +470,34 @@
   }catch(e){/* Si Windows está desconectado, el catálogo anterior continúa funcionando. */}
   finally{loading=false;}
  }
- button.addEventListener('click',()=>{visible();if(button.hidden)return;mask.hidden=false;status('');form.elements.code.focus();});
+ function resetForm(){form.reset();photoPending=false;generated='';labelSvg='';preview.hidden=true;}
+ const smart=window.NAVARRO_ALTAS_V3082.mount({form,mask,state,save,button,codeField,close,resetForm,busy:()=>busy,key:()=>{const d=device(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();return pair()&&d&&i?.reconocido&&['COMPUTADORA','PABLO','DIANA','GOLI'].includes(i.caja)?'navarro-altas-v3082:'+i.caja+':'+d.deviceId:null},
+  photo:()=>({data:nv28Data,source:nv28Source,generated}),restorePhoto:x=>{if(x.data)nv28Preview(x.data,x.source);if(x.generated===codeField.value&&/^29\d{11}$/.test(x.generated)){try{generated=x.generated;labelSvg=ean13Svg(generated);preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false}catch{}}},
+  invalidatePhoto:()=>{++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true},
+  barcode:ean13Svg});
+ button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();});
  mask.querySelector('#nv23-cancel').addEventListener('click',close);
  mask.addEventListener('click',e=>{if(e.target===mask)close();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!mask.hidden){e.stopPropagation();close();}});
  form.addEventListener('submit',async e=>{
-  e.preventDefault();if(busy)return;
+  e.preventDefault();if(busy)return;if(photoPending){status('Espera a que termine la fotografía.');return}if(!smart.valid()){status('Caja sin autorización.');return}
   const code=String(form.elements.code.value||'').trim();
   const name=String(form.elements.name.value||'').trim().replace(/\s+/g,' ');
   const price=Number(form.elements.price.value),stock=Number(form.elements.stock.value);
   const cat=form.elements.cat.value,unit=form.elements.unit.value;
   if(!RE_CODE.test(code)||name.length<3||!Number.isFinite(price)||price<=0||!Number.isFinite(stock)||stock<0){status('Revisa los datos del producto.');return;}
   if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains(code)){status('Ya existe ese código. Usa Ajustar stock.');return;}
-  if(!confirm('Agregar '+name+' · Código '+code+' · $'+price.toFixed(2)+'\n\nSe publicará para clientes cuando GitHub esté autorizado. SIFO necesita alta por separado.'))return;
-  busy=true;save.disabled=true;status('Guardando en Windows…');
+  let privateData;try{privateData=smart.before(name,e.submitter)}catch(e){status(e.message);return}if(!privateData)return;
+  busy=true;form.inert=true;save.disabled=true;status('Guardando en Windows…');
   try{
-   const photo=nv28Data||await compress(form.elements.image.files[0]);
-   const result=await request({action:'create',code,name,price,stock,cat,unit,photo});
+   const photo=nv28Data||'';
+   const result=await request({action:'create',code,name,price,stock,cat,unit,photo});if(!result.product||String(result.product.code)!==code)throw Error('Windows no confirmó la ficha exacta. Consulta antes de repetir.');
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Alta aceptada por Windows',code,name,after:price}}));
    window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply([result.product]);
-   if(result.published){
-    mask.hidden=true;form.reset();preview.hidden=true;generated='';labelSvg='';
-    alert('Producto enviado al catálogo público. GitHub Pages puede tardar en mostrarlo.');
-    window.NAVARRO_PUBLICOS_V25?.recargar();
-   }else{
-    state.textContent='Guardado en Windows, pero AÚN NO visible a clientes. '+(result.publishError||'Autoriza GitHub en Windows y pulsa Publicar pendientes.');
-   }
-   const search=document.getElementById('search');
-   if(search){search.value=code;search.dispatchEvent(new Event('input',{bubbles:true}));}
-   load().catch(()=>{});
-  }catch(error){status(error.message||'No se pudo guardar el producto.');}
-  finally{busy=false;save.disabled=false;}
+   smart.saved({code,name,price,stock,cat,unit,published:result.published,internal:generated===code},privateData);
+   if(result.published)window.NAVARRO_PUBLICOS_V25?.recargar();load().catch(()=>{});
+  }catch(error){status((error.message||'No se pudo guardar el producto.')+' Consulta el código antes de reintentar. Se conserva el borrador.');load().catch(()=>{});}
+  finally{busy=false;form.inert=false;smart.refresh();}
  });
  visible();window.addEventListener('pageshow',visible);
  setTimeout(()=>{visible();load();},3500);

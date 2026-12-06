@@ -195,6 +195,16 @@ window.addEventListener('navarro:precio-oficial-confirmado',e=>{
  const b=box(),x=e.detail;if(!b||!x||x.box!==b||!c.validCode(x.code)||!c.validCents(x.before)||!c.validCents(x.after)||x.before===x.after||typeof x.id!=='string')return;
  try{const d=load(b);if(d.history.some(r=>r.id===x.id))return;d.history=[x,...d.history].slice(0,500);save(b,d)}catch{message('Cambio de precio confirmado, pero no se pudo guardar el historial local.')}
 });
-window.NAVARRO_COMPRAS_V3042=Object.freeze({render});render();
+function altaPrivada(code,cost,supplier,newName){
+ const b=box();if(!b)throw Error('Caja sin autorización para Compras.');
+ if(!c.validCode(code)||!window.NAVARRO_PRECIOS_CATALOGO?.get?.(code))throw Error('Producto todavía no disponible.');
+ if(cost!==null&&!c.validCents(cost))throw Error('Costo inválido.');
+ const d=load(b),old=d.products[code]||{};let id=String(supplier||'');
+ const name=String(newName||'').trim();
+ if(name){if(name.length<2||name.length>100)throw Error('Proveedor inválido.');const found=d.suppliers.find(s=>c.norm(s.name)===c.norm(name));if(found)id=found.id;else{id=crypto.randomUUID();d.suppliers.push({id,name,phone:''})}}
+ if(id&&!d.suppliers.some(s=>s.id===id))throw Error('Proveedor no disponible.');
+ d.products[code]={...old,cost:cost??old.cost??null,supplier:id||old.supplier||''};save(b,d);return true;
+}
+window.NAVARRO_COMPRAS_V3042=Object.freeze({render,altaPrivada,proveedoresAlta:()=>{const b=box();return b?load(b).suppliers.map(s=>({id:s.id,name:s.name})):[]}});render();
 setInterval(()=>{if(sec.dataset.v27Active==='yes'&&!$('nv26-sheet')?.hidden){const b=box();if(b!==lastBox)render()}},2000);
 })();

@@ -742,6 +742,16 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
   save();renderProducts();renderCart();return true;
  }
 });
+window.NAVARRO_ALTAS_CONSULTA_V3082=Object.freeze({
+ get(code){const x=dictionary.get(String(code));return x?{id:x.id,name:x.name,cents:Math.round(x.price*100),unit:x.unit||'pieza'}:null},
+ similar(raw){
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+  const term=norm(raw);if(term.length<3)return [];
+  const words=term.split(' ').filter(x=>x.length>=2);if(!words.length)return [];
+  const out=[];for(const x of dictionary.values()){if(x.id==='00000')continue;const n=norm(x.name),exact=n===term;if(exact||n.includes(term)||words.every(w=>n.includes(w)))out.push({id:x.id,name:x.name,cents:Math.round(x.price*100),unit:x.unit||'pieza',exact})}
+  return out.sort((a,b)=>Number(b.exact)-Number(a.exact)||a.name.length-b.name.length||a.name.localeCompare(b.name,'es')).slice(0,8);
+ }
+});
 window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
  get:id=>{const p=dictionary.get(String(id));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null},
  apply(rows){
