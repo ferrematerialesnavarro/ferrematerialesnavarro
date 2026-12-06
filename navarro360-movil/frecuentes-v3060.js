@@ -96,7 +96,9 @@ function init(){
  document.addEventListener('input',e=>{if(['search','search-mobile'].includes(e.target?.id))refresh()});
  window.addEventListener('storage',e=>{if(e.key===KEY||e.key===null){signature='';refresh()}});
  window.addEventListener('pageshow',refresh);
- setInterval(()=>{if(!document.hidden)refresh()},3000);
+ window.addEventListener('navarro:historial-actualizado',refresh);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+ setInterval(()=>{if(!document.hidden)refresh()},15000);
  refresh();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

@@ -156,6 +156,21 @@
     }
     return selected;
   }
+  // El catálogo principal registra explícitamente cambios de nombre/altas/bajas.
+  // Los consumidores externos sin registro conservan el recorrido original.
+  const trackedDictionaries=new WeakMap();
+  function updateTracked(dictionary,id){
+    const changes=trackedDictionaries.get(dictionary);
+    if(!changes)return;
+    id=String(id);const p=dictionary.get(id);
+    if(p&&id!=='00000'&&/^\d{5,30}$/.test(id)&&indexedNames.get(id)!==p.name){
+      const tk=tokens(p.name,true);
+      changes.set(id,{id,name:p.name,tk,wordSet:new Set(tk),flat:tk.join(' '),normalized:normalize(p.name,true),generic:!!(verified&&approved.isApproved(id,p.name))});
+    }else changes.delete(id);
+  }
+  function registerDictionary(dictionary){
+    if(!trackedDictionaries.has(dictionary)){trackedDictionaries.set(dictionary,new Map());for(const id of dictionary.keys())updateTracked(dictionary,id);}
+  }
   let lastCorrection='';
   const nameOrder=new Intl.Collator('es',{numeric:true});
   function score(row,q) {
@@ -202,12 +217,15 @@
     // Altas y nombres modificados: buscarlos con la misma normalización y medidas.
     // No usar una coincidencia parcial de números ni inventar productos.
     const fresh=[];
-    for(const [id,p] of dictionary){
+    const tracked=trackedDictionaries.get(dictionary);
+    const matchesFresh=row=>tk.every(t=>row.wordSet.has(t)||(/^[A-Z]{3,}$/.test(t)&&!protectedTerms.has(t)&&row.tk.some(w=>w.startsWith(t))));
+    if(tracked){
+      for(const row of tracked.values())if(dictionary.get(row.id)?.name===row.name&&matchesFresh(row))fresh.push(row);
+    }else for(const [id,p] of dictionary){
       if(!p||id==='00000'||!/^\d{5,30}$/.test(id)||indexedNames.get(id)===p.name)continue;
       const words=tokens(p.name,true),wordSet=new Set(words);
-      if(tk.every(t=>wordSet.has(t)||(/^[A-Z]{3,}$/.test(t)&&!protectedTerms.has(t)&&words.some(w=>w.startsWith(t))))){
-        fresh.push({id,name:p.name,tk:words,wordSet,flat:words.join(' '),normalized:normalize(p.name,true),generic:!!(verified&&approved.isApproved(id,p.name))});
-      }
+      const row={id,name:p.name,tk:words,wordSet,flat:words.join(' '),normalized:normalize(p.name,true),generic:!!(verified&&approved.isApproved(id,p.name))};
+      if(matchesFresh(row))fresh.push(row);
     }
     selected=[...selected,...fresh];
     const q={tk,normalized,phrase:tk.join(' ')};
@@ -230,12 +248,12 @@
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3073-genericos-y-nombres',
+    version:'3076-indice-incremental',
     correction:()=>lastCorrection,
     total:rows.length,
     genericos:rows.filter(x=>x.generic).length,
     protegidos:rows.filter(x=>!x.generic).length,
-    searchByName
+    searchByName,registerDictionary,updateTracked
   });
 })();
 
@@ -271,6 +289,7 @@ for(const p of db){
 }
 const vocab=[...posting.keys()],cache=new Map(),vocabPrefix=new Map();
 const suggestDictionary=new Map(db.map(p=>[String(p[0]),{id:String(p[0]),name:String(p[1]),price:Number(p[2])}]));
+buscador.registerDictionary(suggestDictionary);
 for(const word of vocab){const key=word.slice(0,2);if(!vocabPrefix.has(key))vocabPrefix.set(key,[]);vocabPrefix.get(key).push(word);}
 function distance(a,b,max){
  if(Math.abs(a.length-b.length)>max)return max+1;

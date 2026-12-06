@@ -53,10 +53,10 @@ function record(job,paymentMethod){
  if(existing)return true;
  const entry={job:fixed,paymentMethod:normalizeMethod(fixed.state,paymentMethod),receivedAt:new Date().toISOString(),copies:0,source:'cola_windows'};
  const next=[entry,...all].slice(0,MAX);
- if(persist(next)){refreshCount();return true}
+ if(persist(next)){refreshCount();window.dispatchEvent(new Event('navarro:historial-actualizado'));return true}
  // Safari puede llenar su almacenamiento: conservar por lo menos 1 ticket.
  for(const limit of [50,20,10,1]){
-  if(persist(next.slice(0,limit))){refreshCount();return true}
+  if(persist(next.slice(0,limit))){refreshCount();window.dispatchEvent(new Event('navarro:historial-actualizado'));return true}
  }
  return false;
 }
@@ -174,6 +174,6 @@ function mount(){
  document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!overlay.hidden)close()});
  refreshCount();
 }
-window.NAVARRO_HISTORIAL=Object.freeze({version:2,record,get,markReprint,list:()=>load().map(x=>({jobId:x.job.jobId,folio:x.job.folio||null,at:x.receivedAt,total:x.job.subtotal+x.job.flete,copies:x.copies,method:normalizeMethod(x.job.state,x.paymentMethod)}))});
+window.NAVARRO_HISTORIAL=Object.freeze({version:3,record,get,markReprint,entries:()=>load().map(x=>({job:validJob(x.job),paymentMethod:normalizeMethod(x.job.state,x.paymentMethod),receivedAt:x.receivedAt})),list:()=>load().map(x=>({jobId:x.job.jobId,folio:x.job.folio||null,at:x.receivedAt,total:x.job.subtotal+x.job.flete,copies:x.copies,method:normalizeMethod(x.job.state,x.paymentMethod)}))});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();

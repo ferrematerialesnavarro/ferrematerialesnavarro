@@ -7,6 +7,7 @@ const WHATSAPP='525639129040';
 const LIST=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
 const HIGHLIGHTS=Array.isArray(window.NAVARRO_DESTACADOS)?window.NAVARRO_DESTACADOS:[];
 const dictionary=new Map(LIST.map(p=>[String(p[0]),{id:String(p[0]),name:String(p[1]),price:Number(p[2])}]));
+window.NAVARRO_BUSCADOR_COMPLETO?.registerDictionary?.(dictionary);
 // Producto especial visible sin alterar el catálogo maestro de 17 mil productos.
 dictionary.set('00000',{id:'00000',name:'PRODUCTOS VARIOS',price:20});
 // Sólo clavos sueltos: no modifica empaques y blísteres.
@@ -648,14 +649,14 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
    const prior=nv23Products.get(id);
    if(!prior||JSON.stringify(prior)!==JSON.stringify(row))changed++;
    nv23Products.set(id,row);
-   dictionary.set(id,{id,name,price,unit});
+   dictionary.set(id,{id,name,price,unit});window.NAVARRO_BUSCADOR_COMPLETO?.updateTracked?.(dictionary,id);
    if(Object.hasOwn(pendingExtraCart,id)){cart[id]=pendingExtraCart[id];delete pendingExtraCart[id];}
    if(!publicCodes.has(id)){publicList.unshift(row);publicCodes.add(id);}
    else{const idx=publicList.findIndex(x=>x.id===id);if(idx>=0)publicList[idx]=row;}
    if(!window.NAVARRO_EXISTENCIAS)window.NAVARRO_EXISTENCIAS={};
    window.NAVARRO_EXISTENCIAS[id]=[stock,0];
   }
-  if(changed){save();renderProducts();renderCart();}
+  if(changed){save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));}
   return changed;
  },
  replacePublished:(rows,aliases)=>{
@@ -666,7 +667,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
    nv25PublishedCodes.delete(code);
    if(!nv23Products.has(code))continue;
    nv23Products.delete(code);
-   dictionary.delete(code);publicCodes.delete(code);
+   dictionary.delete(code);window.NAVARRO_BUSCADOR_COMPLETO?.updateTracked?.(dictionary,code);publicCodes.delete(code);
    const i=publicList.findIndex(p=>p.id===code);if(i>=0)publicList.splice(i,1);
   }
   // Migrar carritos guardados tras una corrección de código nuevo.
@@ -681,7 +682,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
   }
   for(const p of rows)nv25PublishedCodes.add(String(p.code||''));
   const added=window.NAVARRO_NUEVOS_PRODUCTOS_V23.apply(rows);
-  save();renderProducts();renderCart();
+  save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));
   return added;
  },
  migrate:(oldCode,newCode)=>{
@@ -690,19 +691,20 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
   const qty=cart[oldId]??pendingExtraCart[oldId]??0;
   if(qty>0)cart[newId]=Math.min(9999,Number((Number(cart[newId]||0)+qty).toFixed(3)));
   delete cart[oldId];delete pendingExtraCart[oldId];
-  nv23Products.delete(oldId);dictionary.delete(oldId);publicCodes.delete(oldId);
+  nv23Products.delete(oldId);dictionary.delete(oldId);window.NAVARRO_BUSCADOR_COMPLETO?.updateTracked?.(dictionary,oldId);publicCodes.delete(oldId);
   const i=publicList.findIndex(p=>p.id===oldId);if(i>=0)publicList.splice(i,1);
-  save();renderProducts();renderCart();return true;
+  save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));return true;
  },
  get:code=>{const p=nv23Products.get(String(code));return p?{...p}:null},
  remove:code=>{
   const id=String(code);if(!nv23Products.has(id))return false;
-  nv23Products.delete(id);dictionary.delete(id);publicCodes.delete(id);
+  nv23Products.delete(id);dictionary.delete(id);window.NAVARRO_BUSCADOR_COMPLETO?.updateTracked?.(dictionary,id);publicCodes.delete(id);
   const i=publicList.findIndex(p=>p.id===id);if(i>=0)publicList.splice(i,1);
   delete cart[id];delete pendingExtraCart[id];
-  save();renderProducts();renderCart();return true;
+  save();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));return true;
  }
 });
+window.NAVARRO_CATALOGO_LECTURA_V3076=Object.freeze({snapshot:()=>Array.from(dictionary.values()).filter(p=>p.id!=='00000').map(p=>[p.id,p.name,Math.round(p.price*100)])});
 window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
  get:id=>{const p=dictionary.get(String(id));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null},
  apply(rows){
@@ -712,7 +714,7 @@ window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
    const p=dictionary.get(id);if(!p||Math.round(p.price*100)===cents)continue;
    p.price=cents/100;if(raw.has(id))raw.get(id)[2]=p.price;if(featured.has(id))featured.get(id).price=p.price;if(nv23Products.has(id))nv23Products.get(id).price=p.price;changed=true;
   }
-  if(changed){renderProducts();renderCart();}
+  if(changed){renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-cambio'));}
  }
 });
 q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts();save();
