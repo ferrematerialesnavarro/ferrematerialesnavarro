@@ -243,7 +243,7 @@ function mount(){
   '#nv-history-status{font:800 12px/1.5 system-ui}'+
   '.nv-history-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;background:#f4faf6;border:1px solid #c7dccc;border-radius:10px}.nv-history-filters label:first-child{grid-column:1/-1}.nv-history-filters label,.nv-history-return label{display:flex;flex-direction:column;gap:4px;font:700 12px system-ui}.nv-history-filters input,.nv-history-filters select,.nv-history-return input{box-sizing:border-box;width:100%;min-width:0;min-height:40px;font:16px system-ui;border:1px solid #b9d1c0;border-radius:8px;padding:7px;background:white;color:#173c2a}.nv-history-filters button{background:#e4f1e7;border:1px solid #bad1c0;border-radius:8px;color:#205e40;padding:8px;font-weight:700}.nv-history-return{background:#f7faf7;border:1px solid #c4d8c9;border-radius:9px;padding:10px;margin-top:8px}.nv-history-return label{margin-bottom:8px}.nv-history-return strong:last-child{display:block;color:#205e40;padding:8px 0}';
  document.head.appendChild(style);
- button.addEventListener('click',()=>{render();overlay.hidden=false});
+ button.addEventListener('click',()=>{if(!linked())return;render();overlay.hidden=false});
  $('nv-history-close').addEventListener('click',close);
  overlay.addEventListener('click',ev=>{if(ev.target===overlay)close()});
  document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!overlay.hidden)close()});

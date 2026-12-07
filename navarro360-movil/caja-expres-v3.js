@@ -300,7 +300,7 @@ function render(){
  const enviarPorWhatsApp=enviarDomicilio(method);
  $('nv-aviso-enviar').hidden=!enviarPorWhatsApp;
  apply.hidden=!enviarPorWhatsApp&&!guest;
- apply.textContent=enviarPorWhatsApp?'Confirmar pedido y abrir WhatsApp':'Continuar';
+ apply.textContent=enviarPorWhatsApp?'Confirmar pedido y abrir WhatsApp':guest?'Enviar pedido por WhatsApp':'Continuar';
  const current=guest||method==='credit'?'cobrar':'pagado';
  $('nv-ce-v2-ticket-state').textContent=current==='pagado'?'Al finalizar: PAGADO':current==='cobrar'?'Al finalizar: POR COBRAR':'Estado actual del ticket: sin especificar';
  $('nv-ce-v2-cash-section').hidden=guest||method!=='cash';
@@ -484,6 +484,17 @@ function mount(){
     announce(error.message||'No se pudo confirmar la recepción del pedido. El carrito se conserva.',true);
     window.alert(error.message||'No se pudo confirmar el pedido. Revisa el carrito antes de repetir.');
    }finally{submitting=false;details.inert=false;render()}
+   return;
+  }
+  // Los invitados sin domicilio envían su solicitud al negocio sin crear
+  // una venta de caja ni dar por confirmado un pedido que el servidor no recibió.
+  if(esInvitado()){
+   try{
+    const q=quote();if(!q.count)throw Error('Agrega productos al carrito.');
+    prepareFinalPayment();
+    const text=textoPedido(q,view.method.value,true);
+    window.location.href=whatsappURL({guest:true,text});
+   }catch(e){announce(e.message||'No se pudo preparar el pedido.',true)}
    return;
   }
   if(!applyPayment())return;

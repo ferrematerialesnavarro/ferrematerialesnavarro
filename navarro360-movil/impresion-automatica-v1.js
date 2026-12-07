@@ -66,6 +66,7 @@ function receivePair(){
  }catch(err){status('No se pudo vincular la impresora: '+(err.message||'vuelve a abrir el enlace'),true)}
 }
 function refreshPairUI(){
+ document.documentElement.classList.toggle('nv3086-caja-vinculada',!!pair);
  const button=$('nv-print-ticket-button');
  if(button&&pair){
   button.textContent='🖨 Imprimir';
@@ -596,7 +597,7 @@ function queueReport(job,meta){
  }catch(_){return false;}
 }
 async function finishWithoutPrint(){
- if(busy)return;
+ if(!pair||busy)return;
  busy=true;
  try{
   const previous=acceptedPrint();
@@ -624,7 +625,7 @@ async function finishWithoutPrint(){
 }
 
 function setupReports(button){
- const controls=document.createElement('div');
+ const controls=document.createElement('div');controls.id='nv3086-report-controls';
  controls.style.cssText='margin:0 0 12px;font:13px system-ui;color:#195233';
  controls.innerHTML='<button type="button" hidden>Conectar reportes</button> <button type="button" id="nv-report-retry" hidden>Reintentar envío</button> <button type="button" id="nv-no-print">Finalizar venta sin imprimir</button><div role="status"></div>';
  const refLabel=document.createElement('label');
@@ -749,8 +750,7 @@ async function closeAccepted(x){
  if(x.recorded===false)status('Ticket aceptado por Windows. El servidor informó que su registro no se confirmó; revisa el panel.',true);
 }
 async function autoPrint(event){
- if(automatic&&!pair){event.preventDefault();event.stopImmediatePropagation();status('Vincula la impresora para imprimir o elige Finalizar venta sin imprimir.',true);return;}
- if(!pair)return;
+ if(!pair){event.preventDefault();event.stopImmediatePropagation();return;}
  event.preventDefault();event.stopImmediatePropagation();
  if(busy)return;
  const button=$('nv-print-ticket-button');
