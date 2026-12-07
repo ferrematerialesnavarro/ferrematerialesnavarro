@@ -814,19 +814,31 @@ function nextProductField(preferred){
  if(preferred&&['search','search-mobile'].includes(preferred.id)&&available(preferred))return preferred;
  return [q('#search'),q('#search-mobile')].find(available)||null;
 }
+// V3091: desplazamiento explícito que no deja el cursor bajo la cabecera fija.
+function revealSearchField(field,force=false){
+ const inCart=field.id==='nv3080-cart-search';
+ const head=document.querySelector(inCart?'#drawer > .drawer-head':'.header');
+ const r=field.getBoundingClientRect(),headerRect=head?.getBoundingClientRect();
+ const top=headerRect&&headerRect.top<=1?Math.max(0,headerRect.bottom):0;
+ const bottom=window.visualViewport?.height||innerHeight;
+ if(force||r.top<top+12||r.bottom>bottom-12){
+  field.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+ }
+}
 function readyForNextProduct(preferred){
  const field=nextProductField(preferred);if(!field)return false;
  field.value='';field.dispatchEvent(new Event('input',{bubbles:true}));
  focusWithoutScroll(field);
  try{field.setSelectionRange(0,0)}catch{}
- if(document.activeElement===field){const r=field.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)field.scrollIntoView({block:'nearest',behavior:'instant'});}
+ if(document.activeElement===field)revealSearchField(field);
  return document.activeElement===field;
 }
 function focusProductSearch(preferred){
  const field=nextProductField(preferred);if(!field)return false;
- // Primero desplazar, luego enfocar; la rueda ya no bloquea la escritura en PC.
- field.scrollIntoView({block:'nearest',behavior:'instant'});
+ // F2 siempre coloca la barra en una zona visible, aun si estaba detrás de la cabecera.
+ revealSearchField(field,true);
  focusWithoutScroll(field);try{field.select()}catch{}
+ if(document.activeElement===field)revealSearchField(field);
  return document.activeElement===field&&!field.readOnly;
 }
 window.NAVARRO_CURSOR_CAJA_V3089=Object.freeze({activo:desktopRegister,preparar:readyForNextProduct,enfocar:focusProductSearch});
