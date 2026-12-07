@@ -69,7 +69,7 @@ function open(config){
   if(!re.test(raw)||!Number.isFinite(n)||n<=0||n>config.max){status.textContent='Escribe una cantidad válida mayor a cero.';return}
   busy=true;ok.disabled=true;
   try{const result=config.apply(raw);
-   if(result===true||result?.ok===true){close();return}
+   if(result===true||result?.ok===true){close();try{config.onSuccess?.()}catch{}return}
    status.textContent=result?.reason||'No se confirmó el cambio. Revisa los datos antes de repetir.';
   }catch(err){status.textContent=err.message||'No se pudo guardar.'}
   finally{busy=false;ok.disabled=false}

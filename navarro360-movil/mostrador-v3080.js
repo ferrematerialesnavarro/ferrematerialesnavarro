@@ -46,9 +46,9 @@ function init(){
  function add(p,n){
   if(!allowed()||busy())return;
   try{
-   if(p.id==='00000'){api().openAmount(p.id);return}
+   if(p.id==='00000'){api().openAmount(p.id,false,()=>window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(input));return}
    const result=n===1?window.NAVARRO_ESCANER_AGREGAR?.(p.id):api().addBulk(p.id,n);
-   say(result?.ok?'✓ '+p.name+' agregado.':result?.reason||'No se confirmó el agregado.');if(result?.ok)renderSearch();
+   say(result?.ok?'✓ '+p.name+' agregado.':result?.reason||'No se confirmó el agregado.');if(result?.ok&&!window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(input))renderSearch();
   }catch(e){say(e.message)}
  }
  function renderSearch(){
@@ -59,7 +59,7 @@ function init(){
   for(const p of rows){
    const row=el('div',null,results);row.className='nv3080-row';const name=el('span',p.name,row);el('small',p.id+' · '+(p.cents===null?'Importe libre':money(p.cents)),name);
    button('+1',row,()=>add(p,1)).className='nv3080-primary';
-   if(api().canBulk(p.id))button('+ Cant.',row,()=>window.NAVARRO_TECLADO_V3079?.open({title:'Agregar unidades',name:p.name,initial:'',decimal:0,max:9999,apply:raw=>{const r=api().addBulk(p.id,Number(raw));if(r.ok){say('✓ '+p.name+' agregado.');renderSearch()}return r}}));
+   if(api().canBulk(p.id))button('+ Cant.',row,()=>window.NAVARRO_TECLADO_V3079?.open({title:'Agregar unidades',name:p.name,initial:'',decimal:0,max:9999,apply:raw=>{const r=api().addBulk(p.id,Number(raw));if(r.ok){say('✓ '+p.name+' agregado.');renderSearch()}return r},onSuccess:()=>window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(input)}));
   }
  }
  input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(renderSearch,100)});

@@ -379,6 +379,7 @@ function init(){
    let result;try{result=add(choice.id)}catch(e){window.alert(e.message||'No se pudo agregar.');return;}
    if(!result?.ok){if(result?.reason)window.alert(result.reason);return;}
    try{sessionStorage.setItem('navarro_ultimo_producto_v1',String(choice.id))}catch{}
+   if(window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(field)){hide();return;}
    const item=popup.querySelector('[data-nv61="'+i+'"] .nv61-extra');
    if(item){const d=productDetail(choice.id);item.textContent=['✓ Agregado',d.qty>0?'En carrito: '+d.qty:''].filter(Boolean).join(' · ');}
    return;
@@ -440,7 +441,7 @@ function init(){
    keypad.open({title:'Agregar unidades',name:choice.name,initial:'',decimal:0,max:9999,apply:raw=>{
     const result=api.addBulk(choice.id,Number(raw));if(!result.ok)return result;
     return true;
-   }});return;
+   },onSuccess:()=>window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(field)});return;
   }
   const b=e.target.closest('[data-nv61]');if(b)choose(Number(b.dataset.nv61));
  });

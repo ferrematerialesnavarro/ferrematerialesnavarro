@@ -51,7 +51,9 @@ function reset(el){
   // Cursor listo: las lectoras USB se comportan como teclado.
   try{el.setSelectionRange(el.value.length,el.value.length)}catch(_){}
  }
+ // En escritorio no volver a tomar el foco después de una nueva acción del cajero.
  focusNext();
+ if(window.NAVARRO_CURSOR_CAJA_V3089?.activo?.())return;
  requestAnimationFrame(focusNext);
  setTimeout(focusNext,80);
 }
