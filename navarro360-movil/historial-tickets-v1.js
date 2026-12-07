@@ -74,7 +74,71 @@ function markReprint(id){
 function refreshCount(){
  const el=$('nv-history-open');if(el)el.textContent='🧾 Tickets recientes ('+load().length+')';
 }
-let overlay,items,status;
+let overlay,items,status,queryField,dateField,methodField;
+const norm=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const day=x=>{const d=new Date(x);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).format(d):''};
+function matchesTicket(entry,query,date,method){
+ const j=entry.job,q=norm(query);
+ if(date&&day(j.at)!==date)return false;
+ if(method&&normalizeMethod(j.state,entry.paymentMethod)!==method)return false;
+ if(!q)return true;
+ const amount=q.replace(/^\$/,'').replace(/,/g,'');
+ return [j.folio,j.jobId,j.client,j.phone,...j.rows.flatMap(r=>[r.name,r.id])].some(v=>norm(v).includes(q))||
+  (/^\d+(?:\.\d{1,2})?$/.test(amount)&&Math.round(Number(amount)*100)===j.subtotal+j.flete);
+}
+function repeatPlan(job,get,canFractional){
+ if(!job||!['pagado','cobrar'].includes(job.state))throw Error('Solo se pueden repetir ventas finalizadas.');
+ const cart={};let total=0;
+ for(const r of job.rows){
+  if(r.special||r.id==='00000')throw Error('Este ticket contiene importes especiales. Captúralos manualmente.');
+  const p=get(r.id);if(!p||!Number.isSafeInteger(p.cents)||p.cents<=0)throw Error('Producto no disponible: '+r.name);
+  const qty=Math.round(((cart[r.id]||0)+r.qty)*1000)/1000;
+  if(qty<=0||qty>9999||(!Number.isInteger(qty)&&!canFractional(r.id)))throw Error('Revisa cantidad de '+r.name);
+  cart[r.id]=qty;total+=Math.round(p.cents*r.qty);
+ }
+ return {cart,total};
+}
+function returnEstimate(row,qty){
+ if(!Number.isFinite(qty)||qty<0||qty>row.qty||Math.abs(qty*1000-Math.round(qty*1000))>1e-7)return null;
+ if(Number.isInteger(row.qty)&&!Number.isInteger(qty))return null;
+ return Math.round(row.total*qty/row.qty);
+}
+function linked(){return window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()===true}
+function pending(){
+ try{return window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()===true||Object.keys(localStorage).some(k=>k==='navarro-v3066-impresion-aceptada'||k.startsWith('navarro-v303-folio-pendiente:')||k.startsWith('navarro-v303-borrador-pendiente:')||k.startsWith('navarro-recuperador-v3044-pendiente:'))||!!localStorage.getItem('navarro-recuperador-v3044-activo')}catch{return true}
+}
+function repeatTicket(job){
+ if(!linked()||pending())throw Error('Caja no autorizada o cierre/recuperación pendiente.');
+ const api=window.NAVARRO_BORRADOR_CARRITO,live=window.NAVARRO_CARRITO_EN_VIVO_V66,cat=window.NAVARRO_PRECIOS_CATALOGO;
+ if(!api||!live||!cat)throw Error('Catálogo o carrito no disponible.');
+ if(Object.keys(api.capture().cart).length)throw Error('Termina o guarda el carrito actual primero. No se reemplazará.');
+ const plan=repeatPlan(job,id=>cat.get(id),id=>live.canFractional(id));
+ if(!confirm('¿Preparar una NUEVA venta con los artículos del folio '+(job.folio||'sin folio')+'? Precios actuales: '+money(plan.total)+'. No copia el pago, cliente, flete, descuentos ni folio anterior.'))return false;
+ if(!linked()||pending()||Object.keys(api.capture().cart).length)throw Error('Cambió el estado del carrito.');
+ const result=api.restore({cart:plan.cart,clavos:{},importes:{},prices:{}});
+ if(!result?.ok)throw Error(result?.reason||'No se confirmó el carrito.');
+ window.NAVARRO_COBRANZA_ENTREGA?.reset?.();window.NAVARRO_CAJA_EXPRES_V3?.limpiarMetodo?.();
+ for(const id of ['nv-ticket-client','nv-credit-ref','nv-ce-v2-cash'])if($(id))$(id).value='';
+ if($('nv-ticket-status'))$('nv-ticket-status').value='none';if($('nv-ticket-flete'))$('nv-ticket-flete').checked=false;
+ close();$('cart-top')?.click();return true;
+}
+function reviewReturn(wrap,job){
+ const old=wrap.querySelector('.nv-history-return');if(old){old.remove();return}
+ const box=document.createElement('section');box.className='nv-history-return';
+ const title=document.createElement('strong');title.textContent='Revisar posible devolución (solo cálculo)';box.append(title);
+ const note=document.createElement('p');note.textContent='Importes proporcionales del ticket original. No registra devolución, no cambia existencias ni dinero y no verifica devoluciones anteriores. Flete excluido.';box.append(note);
+ const fields=[];
+ for(const row of job.rows){
+  const l=document.createElement('label');l.textContent=row.name+' · vendido: '+row.qty+' · '+money(row.total);
+  const input=document.createElement('input');input.type='number';input.min='0';input.max=String(row.qty);input.step=Number.isInteger(row.qty)?'1':'0.001';input.value='0';input.setAttribute('aria-label','Cantidad a revisar de '+row.name);
+  if(row.special||row.id==='00000'){input.disabled=true;l.append(document.createTextNode(' · importe especial: revisar manualmente'))}
+  l.append(input);box.append(l);fields.push({row,input});
+ }
+ const result=document.createElement('strong');result.setAttribute('role','status');box.append(result);
+ function update(){let cents=0;for(const {row,input} of fields){if(input.disabled)continue;const v=returnEstimate(row,Number(input.value));if(v===null){result.textContent='Revisa las cantidades.';return}cents+=v}result.textContent='Importe estimado: '+money(cents)}
+ box.addEventListener('input',update);update();wrap.append(box);
+}
+window.NAVARRO_HISTORIAL_UTIL_V3085=Object.freeze({matchesTicket,repeatPlan,returnEstimate});
 function setMessage(message,failed){
  if(!status)return;
  status.textContent=message;status.style.color=failed?'#b02c2c':'#226341';
@@ -126,7 +190,13 @@ function makeRow(entry){
   if(job.address){const line=document.createElement('div');line.textContent='Entrega: '+job.address;detailsNode.appendChild(line)}
   wrap.appendChild(detailsNode);
  });
- actions.appendChild(detailsButton);wrap.appendChild(actions);
+ actions.appendChild(detailsButton);
+ if(linked()&&['pagado','cobrar'].includes(job.state)){
+  const again=document.createElement('button');again.type='button';again.textContent='Repetir venta';
+  again.addEventListener('click',()=>{try{repeatTicket(job)}catch(e){setMessage(e.message,true)}});actions.append(again);
+  const returns=document.createElement('button');returns.type='button';returns.textContent='Revisar devolución';returns.addEventListener('click',()=>reviewReturn(wrap,job));actions.append(returns);
+ }
+ wrap.appendChild(actions);
  return wrap;
 }
 function render(){
@@ -136,7 +206,9 @@ function render(){
  if(!all.length){
   const empty=document.createElement('p');empty.textContent='Aún no hay tickets registrados en este dispositivo. Los nuevos aparecerán aquí cuando Windows los acepte.';items.appendChild(empty);return;
  }
- for(const item of all)items.appendChild(makeRow(item));
+ const filtered=all.filter(x=>matchesTicket(x,queryField?.value,dateField?.value,methodField?.value));
+ if(!filtered.length){const p=document.createElement('p');p.textContent='No hay tickets que coincidan en este dispositivo.';items.append(p);return}
+ for(const item of filtered)items.appendChild(makeRow(item));
 }
 function close(){if(overlay){overlay.hidden=true;setMessage('',false)}}
 function mount(){
@@ -149,9 +221,11 @@ function mount(){
  overlay.innerHTML='<section class="nv-history-box" role="dialog" aria-modal="true" aria-labelledby="nv-history-title">'+
   '<div class="nv-history-top"><h2 id="nv-history-title">🧾 Tickets recientes</h2><button type="button" id="nv-history-close" aria-label="Cerrar historial">✕</button></div>'+
   '<p class="nv-history-warning">Guardados solo en este iPhone o navegador. «En cola Windows» no confirma impresión física ni registro en SIFO. No se comparten entre equipos.</p>'+
-  '<div id="nv-history-list"></div><p id="nv-history-status" role="status"></p></section>';
+  '<div class="nv-history-filters"><label>Buscar ticket<input id="nv-history-query" type="search" placeholder="Folio, cliente, artículo o importe" autocomplete="off"></label><label>Fecha<input id="nv-history-date" type="date"></label><label>Forma de pago<select id="nv-history-method"><option value="">Todas</option><option value="cash">Efectivo</option><option value="card">Tarjeta</option><option value="transfer">Transferencia</option><option value="credit">Por cobrar</option><option value="unknown">Sin clasificar</option></select></label><button id="nv-history-clear" type="button">Limpiar filtros</button></div>'+
+  '<p id="nv-history-status" role="status"></p><div id="nv-history-list"></div></section>';
  document.body.appendChild(overlay);
- items=$('nv-history-list');status=$('nv-history-status');
+ items=$('nv-history-list');status=$('nv-history-status');queryField=$('nv-history-query');dateField=$('nv-history-date');methodField=$('nv-history-method');
+ queryField.addEventListener('input',render);dateField.addEventListener('change',render);methodField.addEventListener('change',render);$('nv-history-clear').addEventListener('click',()=>{queryField.value='';dateField.value='';methodField.value='';render()});
  const style=document.createElement('style');
  style.textContent=
   '#nv-history-overlay[hidden]{display:none!important}'+
@@ -166,7 +240,8 @@ function mount(){
   ' .nv-history-actions{display:flex;flex-wrap:wrap;gap:8px}.nv-history-actions button{flex:1;min-height:43px;border:0;border-radius:9px;background:#1a6944;color:white;font:800 13px system-ui}'+
   '.nv-history-actions button+button{background:#e6f1e9;color:#215c38}.nv-history-actions button:disabled{opacity:.5}'+
   '.nv-history-details{font:12px/1.7 system-ui;border-top:1px dashed #cbd8ce;margin-top:9px;padding-top:8px;overflow-wrap:anywhere}'+
-  '#nv-history-status{font:800 12px/1.5 system-ui}';
+  '#nv-history-status{font:800 12px/1.5 system-ui}'+
+  '.nv-history-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px;background:#f4faf6;border:1px solid #c7dccc;border-radius:10px}.nv-history-filters label:first-child{grid-column:1/-1}.nv-history-filters label,.nv-history-return label{display:flex;flex-direction:column;gap:4px;font:700 12px system-ui}.nv-history-filters input,.nv-history-filters select,.nv-history-return input{box-sizing:border-box;width:100%;min-width:0;min-height:40px;font:16px system-ui;border:1px solid #b9d1c0;border-radius:8px;padding:7px;background:white;color:#173c2a}.nv-history-filters button{background:#e4f1e7;border:1px solid #bad1c0;border-radius:8px;color:#205e40;padding:8px;font-weight:700}.nv-history-return{background:#f7faf7;border:1px solid #c4d8c9;border-radius:9px;padding:10px;margin-top:8px}.nv-history-return label{margin-bottom:8px}.nv-history-return strong:last-child{display:block;color:#205e40;padding:8px 0}';
  document.head.appendChild(style);
  button.addEventListener('click',()=>{render();overlay.hidden=false});
  $('nv-history-close').addEventListener('click',close);
