@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="./tienda-estilos-v71.css?v=72-scroll-cart">
 <link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="NAVARRO 360"><link rel="stylesheet" href="./electricidad.css?v=6">
 <script defer src="./navarro-v40-mejoras.js?v=40"></script>
-<script defer src="./lector-usb-v42.js?v=3089-cursor"></script>
+<script defer src="./lector-usb-v42.js?v=3092-ficha"></script>
 <script defer src="./fotos-plomeria-carrito-v47.js?v=47"></script>
 <script defer src="./truper-fotos-catalogo-v53.js?v=53"></script>
 <script defer src="./truper-fotos-integracion-v48.js?v=52"></script>
@@ -128,6 +128,21 @@
  html.nv3086-caja-vinculada #nv3080-cart-search:focus{outline:3px solid #207347;outline-offset:2px}
 }
 </style>
+<style id="nv3092-ficha">
+#nv3092-dismiss[hidden],#nv3092-cart-view[hidden]{display:none!important}
+@media (min-width:768px) and (hover:hover) and (pointer:fine){
+ #catalogo.nv3092-ficha-escaneada #subfilters,#catalogo.nv3092-ficha-escaneada #filters,#catalogo.nv3092-ficha-escaneada #plumbing-panel,#catalogo.nv3092-ficha-escaneada #electric-panel{display:none!important}
+ #catalogo.nv3092-ficha-escaneada .listing-head{margin:10px 0 8px}
+ #catalogo.nv3092-ficha-escaneada .listing-head .sort-chip{display:none}
+ #catalogo.nv3092-ficha-escaneada #listing-title{color:#17643e;font-size:19px}
+ #nv3092-dismiss{background:#e7f2eb;color:#205e40;border:1px solid #b6d0c0;border-radius:9px;padding:9px 12px;font:750 13px system-ui;cursor:pointer}
+ #catalogo.nv3092-ficha-escaneada #products.products-grid{grid-template-columns:minmax(0,680px)!important}
+ #catalogo.nv3092-ficha-escaneada #products article[data-card]{display:grid!important;grid-template-columns:minmax(100px,32%) minmax(0,1fr)!important;min-height:0!important;height:auto!important;border:2px solid #279256;box-shadow:0 4px 18px #17643e18}
+ #catalogo.nv3092-ficha-escaneada #products .product-visual{display:block!important;min-height:120px!important;height:100%!important;max-height:230px!important;align-self:start}
+ #catalogo.nv3092-ficha-escaneada #products .product-info{min-height:0!important;padding:10px!important}
+ #catalogo.nv3092-ficha-escaneada #products .product-info h3{min-height:0!important;height:auto!important}
+}
+</style>
 </head>
 <body>
 <div class="preview-banner"><span class="preview-dot"></span> VISTA PREVIA PRIVADA · Precios sujetos a confirmación</div>
@@ -168,7 +183,7 @@
  <div class="subfilters" id="subfilters" role="group" aria-label="Tipos de materiales de construcción" hidden></div>
  <div id="plumbing-panel" class="plumbing-panel" hidden aria-label="Explorar plomería"></div>
  <div id="electric-panel" class="electric-panel" hidden aria-label="Explorar Electricidad"></div>
- <div class="listing-head"><div><strong id="listing-title">Productos destacados</strong><small id="results-info">Seleccionados para tu obra</small></div><span class="sort-chip">Catálogo recuperado · no sincronizado en vivo</span></div>
+ <div class="listing-head"><div><strong id="listing-title">Productos destacados</strong><small id="results-info">Seleccionados para tu obra</small></div><span class="sort-chip">Catálogo recuperado · no sincronizado en vivo</span><button type="button" id="nv3092-dismiss" hidden>Volver al catálogo</button></div>
  <div id="products" class="products-grid" aria-live="polite"></div><div id="search-more-wrap" style="text-align:center;margin:18px 0 24px" hidden><button type="button" id="search-more" class="btn btn-outline">Mostrar más productos</button></div>
  <p id="no-results" class="no-results" hidden>No encontramos una coincidencia segura. Prueba con otra descripción o introduce el código de barras completo. <a href="https://wa.me/525639129040">Consulta directamente por WhatsApp.</a></p>
  <p class="catalog-footnote">Fotografías de productos proporcionadas por Ferremateriales Navarro. Copia recuperada del catálogo de la tienda, con 17,835 artículos; actualmente no sincronizada con la PC. El buscador consulta toda la copia del catálogo: los productos ajenos al Grupo Truper aparecen por nombre general; Grupo Truper y relacionados aparecen por código exacto o una descripción suficientemente específica. Los precios no están sincronizados con SIFO y podrían haber cambiado; verificar precio y disponibilidad antes de la venta.</p>
@@ -188,9 +203,9 @@
 <script src="./actualizacion-catalogo-20261123.js?v=3072"></script>
 <script src="./existencias-completas-20261123.js?v=3072"></script><script src="./destacados-navarro-v71.js?v=3075-materiales"></script><script src="./plomeria-base-v71.js?v=3037-valvulas-hidraulico"></script><script src="./genericos-verificados-v71.js?v=3072"></script><script src="./atlas-fotos-v71.js"></script><script src="./electricidad-nav.js?v=7"></script>
 <script src="./buscador-completo.js?v=3090-f2"></script>
-<script src="./tienda-app-v25.js?v=3091-cursor-visible"></script><script defer src="./altas-publicas-v25.js?v=290"></script>
+<script src="./tienda-app-v25.js?v=3092-ficha"></script><script defer src="./altas-publicas-v25.js?v=290"></script>
 <script defer src="./cobro-rapido-v3079.js?v=3089-cursor"></script>
-<script defer src="./mostrador-v3080.js?v=3090-f2"></script>
+<script defer src="./mostrador-v3080.js?v=3092-ficha"></script>
 <script defer src="./carrito-seguro.js?v=3080-deshacer"></script>
 <script defer src="./ticket-directo-v1.js?v=3067-folios"></script>
 <script defer src="./cobranza-entrega-v1.js?v=historial-6"></script>

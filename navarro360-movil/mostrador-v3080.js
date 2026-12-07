@@ -24,6 +24,7 @@ function init(){
  button('×',field,()=>{input.value='';renderSearch()}).setAttribute('aria-label','Limpiar búsqueda');
  button('📷',field,()=>{if(typeof window.NAVARRO_ESCANER_VENTA_V3080==='function')window.NAVARRO_ESCANER_VENTA_V3080();else say('Escáner no disponible. Recarga la página.')}).setAttribute('aria-label','Abrir cámara');
  const feedback=el('p','',tools);feedback.id='nv3080-feedback';feedback.setAttribute('role','status');
+ const scanView=button('Ver ficha del último escaneado',tools,()=>window.NAVARRO_FICHA_ESCANEO_V3092?.verUltimo?.());scanView.id='nv3092-cart-view';scanView.hidden=true;
  const undo=button('↶ Deshacer último cambio de cantidad',tools,undoAction);undo.id='nv3080-undo';undo.hidden=true;
  const results=el('div',null,tools);results.id='nv3080-results';
  const recent=el('div',null,tools);recent.id='nv3080-recent';
@@ -118,11 +119,11 @@ function init(){
  function unlock(){try{if(!allowed())return;const C=window.AudioContext||window.webkitAudioContext;if(C&&!audio)audio=new C();if(audio?.state==='suspended')audio.resume().catch(()=>{})}catch{}}
  document.addEventListener('pointerdown',unlock,{passive:true,once:true});
  window.addEventListener('navarro:usb-feedback-v3080',e=>{
-  if(!allowed())return;say(e.detail.message);
+  if(!allowed())return;say(e.detail.message);scanView.hidden=!window.NAVARRO_FICHA_ESCANEO_V3092?.ultimo?.();
   try{if(navigator.vibrate)navigator.vibrate(e.detail.error?[45,50,45]:40);if(audio?.state==='running'){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=e.detail.error?260:880;g.gain.value=.06;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.12)}}catch{}
  });
  function refresh(){
-  const permitted=allowed();tools.hidden=!permitted;bar.hidden=!permitted||!wide.matches;toggle.hidden=bar.hidden;list.hidden=!permitted;
+  const permitted=allowed();scanView.hidden=!permitted||!window.NAVARRO_FICHA_ESCANEO_V3092?.ultimo?.();tools.hidden=!permitted;bar.hidden=!permitted||!wide.matches;toggle.hidden=bar.hidden;list.hidden=!permitted;
   if(!permitted){forget();recentIds=[];input.value='';results.replaceChildren();recent.replaceChildren();listRows.replaceChildren();paste.value='';}
   if(counter&&(!permitted||!wide.matches))setCounter(false);else if(!counter&&preferred&&permitted&&wide.matches)setCounter(true);
   tools.hidden=!permitted;

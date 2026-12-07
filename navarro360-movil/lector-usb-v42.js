@@ -81,9 +81,11 @@ function finish(el,byEnter){
  try{result=window.NAVARRO_ESCANER_AGREGAR(product.code)}catch(e){result={ok:false,reason:'Error al agregar al carrito'}}
  if(result&&result.ok){
   lastAdd={code:product.code,at:Date.now()};
+  window.NAVARRO_FICHA_ESCANEO_V3092?.registrar?.(product.code,el);
   announce('✓ '+product.name+' agregado. Listo para escanear otro código.',false);
  }else{announce((result&&result.reason)||'No se pudo confirmar el carrito. Revisa antes de repetir.',true)}
  busy=false;reset(el);
+ if(result?.ok)window.NAVARRO_FICHA_ESCANEO_V3092?.mostrar?.(el);
 }
 document.addEventListener('keydown',e=>{
  const el=e.target.closest?.(SELECTOR);if(!el||e.isComposing)return;
