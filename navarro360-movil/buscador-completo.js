@@ -415,7 +415,7 @@ function init(){
   el.setAttribute('aria-expanded','false');
   el.addEventListener('compositionstart',()=>{composing=true;});
   el.addEventListener('compositionend',()=>{composing=false;schedule(el);});
-  el.addEventListener('focus',()=>schedule(el));
+  el.addEventListener('focus',()=>{reanudar(el);schedule(el)});
   el.addEventListener('click',()=>{if(popup.hidden)schedule(el)});
   el.addEventListener('input',()=>{if(!composing)schedule(el);});
   el.addEventListener('keydown',e=>{
@@ -449,7 +449,10 @@ function init(){
  const pausados=new Set();
  function reanudar(campo){
   if(pausados.delete(campo))campo.readOnly=false;
+  return !!campo&&!campo.readOnly;
  }
+ // Permite a F2 y a la cobranza continua reactivar únicamente las barras de búsqueda.
+ window.NAVARRO_REANUDAR_BUSQUEDA_V3090=campo=>inputs.includes(campo)?reanudar(campo):!!campo&&!campo.readOnly;
  for(const campo of inputs){
   campo.addEventListener('pointerdown',()=>reanudar(campo),true);
   campo.addEventListener('touchstart',()=>reanudar(campo),{passive:true});
@@ -487,7 +490,9 @@ function init(){
   deslizando=false;inicio=null;
  },{capture:true,passive:true});
  document.addEventListener('wheel',e=>{
-  if(e.deltaY&&!popup.contains(e.target))cerrarBusqueda();
+  if(!e.deltaY||popup.contains(e.target))return;
+  if(matchMedia('(hover:hover) and (pointer:fine)').matches){active=null;hide();return;}
+  cerrarBusqueda();
  },{capture:true,passive:true});
  window.addEventListener('scroll',e=>{
   if(inicio){

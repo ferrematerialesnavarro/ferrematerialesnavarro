@@ -91,7 +91,7 @@ function init(){
   counter=next;if(remember){preferred=next;try{localStorage.setItem('navarro-mostradordock-v3084',next?'1':'0')}catch{}}
   toggle.textContent=counter?'Salir de modo mostrador':'☰ Activar modo mostrador';toggle.setAttribute('aria-pressed',String(counter));
   tools.hidden=!allowed();shortcuts.hidden=!counter;
-  if(counter&&remember){const s=$('search');s?.focus({preventScroll:true});s?.scrollIntoView({block:'nearest'})}
+  if(counter&&remember)window.NAVARRO_CURSOR_CAJA_V3089?.enfocar?.($('search'));
   if(!counter&&remember)toggle.focus({preventScroll:true});
   return true;
  }
@@ -141,7 +141,7 @@ function init(){
   if(!wide.matches||!['F2','F4','F8','F9'].includes(e.key)||document.querySelector('#nv23-mask:not([hidden]),#nv-draft-overlay:not([hidden]),dialog[open]'))return;
   // Solo enfoque y navegación; nunca disparar el cobro o la impresión.
   e.preventDefault();
-  if(e.key==='F2'){const target=counter?$('search'):drawer.classList.contains('open')?input:$('search');target?.focus();target?.select()}
+  if(e.key==='F2'){const target=counter?$('search'):drawer.classList.contains('open')?input:$('search');window.NAVARRO_CURSOR_CAJA_V3089?.enfocar?.(target)}
   if(e.key==='F4')$('cart-top')?.click();
   if(e.key==='F8'||e.key==='F9'){$('cart-top')?.click();const target=e.key==='F8'?$('nv-ce-v2'):$('nv-no-print');if(target&&!target.hidden&&!target.disabled&&target.getClientRects().length){target.scrollIntoView({block:'center'});if(e.key==='F9')target.focus()}}
  });

@@ -805,7 +805,11 @@ function nextProductField(preferred){
  if(!desktopRegister()||document.hidden||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()===true)return null;
  if(document.querySelector('dialog[open],.nv3079-modal,#nav-cart-quantity-overlay:not([hidden])'))return null;
  const drawer=q('#drawer'),modalCart=drawer?.classList.contains('open')&&!cartDocked;
- const available=el=>!!(el&&el.isConnected&&!el.disabled&&!el.readOnly&&el.getClientRects().length);
+ const available=el=>{
+  if(!el||!el.isConnected||el.disabled||!el.getClientRects().length)return false;
+  if(el.readOnly)window.NAVARRO_REANUDAR_BUSQUEDA_V3090?.(el);
+  return !el.readOnly;
+ };
  if(modalCart){const el=q('#nv3080-cart-search');return available(el)?el:null}
  if(preferred&&['search','search-mobile'].includes(preferred.id)&&available(preferred))return preferred;
  return [q('#search'),q('#search-mobile')].find(available)||null;
@@ -818,7 +822,14 @@ function readyForNextProduct(preferred){
  if(document.activeElement===field){const r=field.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight)field.scrollIntoView({block:'nearest',behavior:'instant'});}
  return document.activeElement===field;
 }
-window.NAVARRO_CURSOR_CAJA_V3089=Object.freeze({activo:desktopRegister,preparar:readyForNextProduct});
+function focusProductSearch(preferred){
+ const field=nextProductField(preferred);if(!field)return false;
+ // Primero desplazar, luego enfocar; la rueda ya no bloquea la escritura en PC.
+ field.scrollIntoView({block:'nearest',behavior:'instant'});
+ focusWithoutScroll(field);try{field.select()}catch{}
+ return document.activeElement===field&&!field.readOnly;
+}
+window.NAVARRO_CURSOR_CAJA_V3089=Object.freeze({activo:desktopRegister,preparar:readyForNextProduct,enfocar:focusProductSearch});
 function clearSearchField(input){
  input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));focusWithoutScroll(input);
 }
