@@ -492,15 +492,17 @@ async function postReview(raw,id){
 
 }
 async function confirmGuestOrder(method){
- if(busy||!$('nv-cobro-domicilio')?.checked)throw Error('Revisa el pedido antes de confirmar.');
+ if(busy||(pair&&!$('nv-cobro-domicilio')?.checked))throw Error('Revisa el pedido antes de confirmar.');
  busy=true;
  try{
   if(acceptedPrint())throw Error('Hay una venta pendiente de cierre. Resuélvela antes de crear otro pedido.');
   const job=buildTicket(),version=saleVersion();
-  if(!job.address.trim())throw Error('Escribe la dirección de entrega.');
+  const pickup=!pair&&!$('nv-cobro-domicilio')?.checked;
+  if(pickup){if(job.flete||job.rows.some(r=>r.id==='7777000010'))throw Error('Retira el flete para recoger en sucursal.');job.address='RECOGER EN SUCURSAL';job.phone='';}
+  else if(!job.address.trim())throw Error('Escribe la dirección de entrega.');
   const creditChoice=pair&&method==='credit'?window.NAVARRO_CLIENTES_V299?.selection?.('cobrar'):null;
   if(creditChoice){job.creditClientId=creditChoice.id;job.creditBox=creditChoice.box;}else{delete job.creditClientId;delete job.creditBox;}
-  const labels={cash:'Efectivo al entregar',card:'Llevar terminal para cobrar',transfer:'Transferencia por verificar',credit:'Método por definir'};
+  const labels=pickup?{cash:'Recoger en sucursal · Efectivo',card:'Recoger en sucursal · Tarjeta',transfer:'Recoger en sucursal · Transferencia por verificar',credit:'Recoger en sucursal · Pagar al recoger'}:{cash:'Efectivo al entregar',card:'Llevar terminal para cobrar',transfer:'Transferencia por verificar',credit:pair?'Método por definir':'Pagar al recibir'};
   if(!labels[method])throw Error('Selecciona una forma de pago.');
   const record={caja:assignedBox()||'SIN_ASIGNAR',vendedor:reportSeller(),estado:'cobrar',metodo:'credit',reference:labels[method],address:job.address,phone:job.phone,subtotal:job.subtotal,flete:job.flete,rows:job.rows.map(({id,name,qty,unit,total})=>({id,name,qty,unit,total}))};
   if(pair)record.pagoMostrador=method;
@@ -535,7 +537,9 @@ async function confirmGuestOrder(method){
   const share=window.NAVARRO_CAJA_EXPRES_V3?.guardarTicketPedido;
   if(typeof share==='function')share(job,method,!pair);
   await confirmFolio(job);
-  resetPrintedSale(job,version,false);
+  // Pickup marker is a reception instruction, not a delivery address. The original
+  // empty address must be used when verifying that the local cart did not change.
+  resetPrintedSale(pickup?{...job,address:''}:job,version,false);
   if(!Object.keys(read('navarro_cart_v1')).length&&read(key).record?.id===job.jobId)localStorage.removeItem(key);
   return {folio:job.folio||job.jobId};
  }finally{busy=false}
