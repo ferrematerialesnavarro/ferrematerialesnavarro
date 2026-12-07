@@ -189,7 +189,8 @@ function save(prices=salePrices()){
  return ok;
 } 
 function toast(msg){let t=document.querySelector('.toast');if(t)t.remove();t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.append(t);setTimeout(()=>t.remove(),2400)}
-let searchCorrection='',scanCardCode='',lastScanCode='';
+let searchCorrection='',scanCardCode='',lastScanCode='',scanReading=false,scanReadingTimer=0;
+function stopScanReading(){clearTimeout(scanReadingTimer);scanReadingTimer=0;scanReading=false;}
 function exactProduct(code){
  const item=dictionary.get(code);if(!item)return null;
  const feat=publicList.find(p=>p.id===code),manual=nv23Products.get(code);
@@ -198,6 +199,7 @@ function exactProduct(code){
 function scanPreview(){return desktopRegister()&&!search.trim()&&scanCardCode?exactProduct(scanCardCode):null}
 function productResults(){
   searchCorrection='';
+  if(scanReading){nameMatches=0;return []}
   const preview=scanPreview();if(preview){nameMatches=1;return [preview]}
   // Búsqueda por código siempre exacta, en los 17,835 artículos disponibles.
   const entered=String(search||'').trim();
@@ -259,14 +261,15 @@ function renderFilters(){
 }
 function renderProducts(){
  const preview=scanPreview();
- const plActive=category==='Plomería'&&!search.trim()&&!preview;
- const elActive=category==='Electricidad'&&!search.trim()&&!preview;
+ const plActive=category==='Plomería'&&!search.trim()&&!preview&&!scanReading;
+ const elActive=category==='Electricidad'&&!search.trim()&&!preview&&!scanReading;
  if(plomeria)plomeria.render(plActive);
  if(electricidad)electricidad.render(elActive);
  const results=productResults().map(p=>({...p,price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
  q('#results-info').textContent=(search.trim()||category==='Construcción')&&nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!((search.trim()||category==='Construcción')&&nameMatches>results.length);
  if(searchCorrection&&results.length)q('#results-info').textContent+=' · Posible corrección: '+searchCorrection;
- q('#catalogo').classList.toggle('nv3092-ficha-escaneada',!!preview);
+ q('#catalogo').classList.toggle('nv3092-ficha-escaneada',!!preview||scanReading);
+ if(scanReading){q('#listing-title').textContent='Leyendo código…';q('#results-info').textContent='Esperando el código completo del artículo';q('#no-results').hidden=true;q('#search-more-wrap').hidden=true;}
  const dismiss=q('#nv3092-dismiss');if(dismiss)dismiss.hidden=!preview;
  if(preview){q('#listing-title').textContent='Último producto escaneado';q('#results-info').textContent='Ficha del artículo · buscador listo para el siguiente';q('#search-more-wrap').hidden=true;}
  q('#products').innerHTML=results.map(p=>{
@@ -798,15 +801,26 @@ window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
  }
 });
 q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts();save();
-q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat]');if(!btn)return;scanCardCode='';category=btn.dataset.cat;subcat='Todos';nameLimit=LIMIT;renderFilters();renderProducts()});
+q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat]');if(!btn)return;stopScanReading();scanCardCode='';category=btn.dataset.cat;subcat='Todos';nameLimit=LIMIT;renderFilters();renderProducts()});
 // El menú de tipos permanece abierto en las categorías correspondientes.
-q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(!btn)return;scanCardCode='';subcat=btn.dataset.sub;nameLimit=LIMIT;renderFilters();renderProducts()});
+q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(!btn)return;stopScanReading();scanCardCode='';subcat=btn.dataset.sub;nameLimit=LIMIT;renderFilters();renderProducts()});
 // V3074: ambas barras comparten texto y botón de borrado, independiente del carrito.
 function syncSearchField(value){
+ const wasReading=scanReading;
+ stopScanReading();
  if(String(value).trim())scanCardCode='';
  nameLimit=LIMIT;search=value;
  for(const id of ['search','search-mobile']){const field=document.getElementById(id);if(field&&field.value!==value)field.value=value;}
  for(const id of ['clear-search','clear-search-mobile']){const button=document.getElementById(id);if(button){button.hidden=!value;button.style.display=value?'inline-flex':'none';}}
+ // Un lector HID teclea de forma progresiva: nunca presentar coincidencias de prefijos
+ // (incluido 00 de PRODUCTOS VARIOS). Solo mostrar la búsqueda numérica completa.
+ if(desktopRegister()&&/^\d{1,20}$/.test(String(value).trim())){
+  scanReading=true;
+  if(!wasReading)renderProducts();
+  const expected=value;
+  scanReadingTimer=setTimeout(()=>{if(!scanReading||search!==expected)return;stopScanReading();renderProducts()},360);
+  return;
+ }
  renderProducts();
 }
 function desktopRegister(){return assignedRegister()&&matchMedia('(min-width:768px) and (hover:hover) and (pointer:fine)').matches}
@@ -855,8 +869,17 @@ window.NAVARRO_CURSOR_CAJA_V3089=Object.freeze({activo:desktopRegister,preparar:
 function registerScanCard(code,field){
  code=String(code||'');if(!desktopRegister()||!dictionary.has(code)||code==='00000')return false;
  lastScanCode=code;
- if(field?.id!=='nv3080-cart-search')scanCardCode=code;
+ if(field?.id!=='nv3080-cart-search'){
+  stopScanReading();scanCardCode=code;
+ }
  return true;
+}
+function completeScanCard(code,field){
+ if(!registerScanCard(code,field))return false;
+ if(field?.id==='nv3080-cart-search')return false;
+ // La consulta vacía y el código confirmado se cambian juntos, sin mostrar destacados.
+ syncSearchField('');
+ return scanPreview()?.id===code;
 }
 function revealScanCard(field){
  if(!scanPreview()||!field||field.id==='nv3080-cart-search'||document.activeElement!==field)return false;
@@ -879,7 +902,7 @@ function openLastScanCard(){
  f.value='';f.dispatchEvent(new Event('input',{bubbles:true}));
  focusWithoutScroll(f);revealScanCard(f);return true;
 }
-window.NAVARRO_FICHA_ESCANEO_V3092=Object.freeze({registrar:registerScanCard,mostrar:revealScanCard,verUltimo:openLastScanCard,ultimo:()=>desktopRegister()?lastScanCode:''});
+window.NAVARRO_FICHA_ESCANEO_V3092=Object.freeze({registrar:registerScanCard,completar:completeScanCard,mostrar:revealScanCard,verUltimo:openLastScanCard,ultimo:()=>desktopRegister()?lastScanCode:''});
 q('#nv3092-dismiss')?.addEventListener('click',()=>{scanCardCode='';renderProducts();focusProductSearch(q('#search'))});
 function clearSearchField(input){
  input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));focusWithoutScroll(input);

@@ -408,6 +408,8 @@ function init(){
  function schedule(input){
   active=input;clearTimeout(timer);
   if(!input.value.trim()){hide();return;}
+  const numeric=window.NAVARRO_CURSOR_CAJA_V3089?.activo?.()&&/^\d{1,20}$/.test(input.value.trim());
+  if(numeric){hide();timer=setTimeout(show,380);return;}
   timer=setTimeout(show,80);
  }
  inputs.forEach(el=>{

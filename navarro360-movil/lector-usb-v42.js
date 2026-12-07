@@ -30,7 +30,7 @@ function announce(message,error){
  if(node){node.textContent=message;node.style.color=error?'#a52a2a':'#166534';}
  window.dispatchEvent(new CustomEvent('navarro:usb-feedback-v3080',{detail:{message,error:!!error}}));
 }
-function reset(el){
+function reset(el,confirmedCode){
  clearTimeout(timer);timer=0;
  trace={el:null,last:0,count:0};
  if(!el)return;
@@ -38,7 +38,9 @@ function reset(el){
  // Hay dos barras vinculadas por la tienda: vaciar ambas, no solo la que recibió el escaneo.
  const fields=el.id==='nv3080-cart-search'?[el]:[...document.querySelectorAll('#search,#search-mobile')];
  for(const field of fields)field.value='';
- // Avisar al buscador original para restablecer resultados y su estado interno.
+ // En caja, fijar la ficha exacta y limpiar la consulta como una sola transición.
+ const completed=confirmedCode&&window.NAVARRO_FICHA_ESCANEO_V3092?.completar?.(confirmedCode,el);
+ // También notifica los módulos de autocompletado/lector con la consulta ya vacía.
  el.dispatchEvent(new Event('input',{bubbles:true}));
  for(const field of fields)field.value='';
  function focusNext(){
@@ -74,7 +76,7 @@ function finish(el,byEnter){
   announce('Código no registrado: '+raw+'. No se agregó.',true);reset(el);return
  }
  if(typeof window.NAVARRO_ESCANER_AGREGAR!=='function'){announce('El carrito aún no está listo para recibir el escaneo.',true);reset(el);return}
- if(lastAdd.code===product.code&&Date.now()-lastAdd.at<380){reset(el);return}
+ if(lastAdd.code===product.code&&Date.now()-lastAdd.at<380){reset(el,product.code);window.NAVARRO_FICHA_ESCANEO_V3092?.mostrar?.(el);return}
  busy=true;
  const before=(()=>{try{return JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}')[product.code]||0}catch(_){return 0}})();
  let result;
@@ -84,7 +86,7 @@ function finish(el,byEnter){
   window.NAVARRO_FICHA_ESCANEO_V3092?.registrar?.(product.code,el);
   announce('✓ '+product.name+' agregado. Listo para escanear otro código.',false);
  }else{announce((result&&result.reason)||'No se pudo confirmar el carrito. Revisa antes de repetir.',true)}
- busy=false;reset(el);
+ busy=false;reset(el,result?.ok?product.code:undefined);
  if(result?.ok)window.NAVARRO_FICHA_ESCANEO_V3092?.mostrar?.(el);
 }
 document.addEventListener('keydown',e=>{
