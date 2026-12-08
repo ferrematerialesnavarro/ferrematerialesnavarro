@@ -535,13 +535,13 @@ function editarCantidad(id,stay=false){
  cart[id]=n;delete clavoCents[id];delete importesCents[id];const ok=save();renderCart();if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();if(ok)toast('✓ Cantidad actualizada: '+formatearCantidad(n));
  return ok;
 }
-function change(id,amount,stay=false){
+function change(id,amount,stay=false,deferProducts=false){
  if(id==='00000'&&amount>0)return agregarVarios();
  if(!dictionary.has(id))return;
  delete clavoCents[id];delete importesCents[id];
  const n=Math.max(0,Math.min(9999,Math.round(((cart[id]||0)+amount)*1000)/1000));
  if(n)cart[id]=n;else delete cart[id];
- const ok=save();renderCart();if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();return ok;
+ const ok=save();renderCart();if(!deferProducts){if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();}return ok;
 }
 
 
@@ -682,14 +682,17 @@ window.NAVARRO_COTIZAR_DATOS_V3101=Object.freeze({
 });
 window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister,search:counterSearch});
 /* Escáner: no multiplica clavos, solicita importe. */
-window.NAVARRO_ESCANER_AGREGAR=function(rawCode){
+window.NAVARRO_ESCANER_AGREGAR=function(rawCode,options){
  const code=canonicalCode(rawCode);
  if(code==='00'||code==='00000')return {ok:agregarVarios(),especial:'PRODUCTOS VARIOS'};
  if(!/^\d{5,}$/.test(code)||!dictionary.has(code))return {ok:false,reason:'Código no disponible en el catálogo'};
  if(esClavo(code))return editarClavo(code)?{ok:true,quantity:1,importe:clavoImporte(code)}:{ok:false,reason:'Falta confirmar el importe de clavos'};
  const before=cart[code]||0;
  if(before>=9999)return {ok:false,reason:'Este producto alcanzó el máximo de 9,999 unidades'};
- change(code,1);
+ // USB de mostrador: la ficha exacta se pintará al completar la lectura, no dos veces.
+ const field=options?.field;
+ const singlePaint=options?.source==='usb'&&desktopRegister()&&field===document.activeElement&&['search','search-mobile'].includes(field?.id)&&field.isConnected;
+ change(code,1,false,singlePaint);
  try{const saved=JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}');if(cart[code]===before+1&&saved?.[code]===before+1)return {ok:true,quantity:cart[code]}}catch(_){}
  return {ok:false,reason:'No se confirmó el guardado del carrito. Comprueba las cantidades antes de reintentar'};
 };

@@ -95,12 +95,10 @@ function addConfirmed(product,el){
  if(typeof window.NAVARRO_ESCANER_AGREGAR!=='function'){announce('El carrito aún no está listo para recibir el escaneo.',true);reset(el);return}
  if(lastAdd.code===product.code&&Date.now()-lastAdd.at<380){reset(el,product.code);window.NAVARRO_FICHA_ESCANEO_V3092?.mostrar?.(el);return}
  busy=true;
- const before=(()=>{try{return JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}')[product.code]||0}catch(_){return 0}})();
  let result;
- try{result=window.NAVARRO_ESCANER_AGREGAR(product.code)}catch(e){result={ok:false,reason:'Error al agregar al carrito'}}
+ try{result=window.NAVARRO_ESCANER_AGREGAR(product.code,{source:'usb',field:el})}catch(e){result={ok:false,reason:'Error al agregar al carrito'}}
  if(result&&result.ok){
   lastAdd={code:product.code,at:Date.now()};
-  window.NAVARRO_FICHA_ESCANEO_V3092?.registrar?.(product.code,el);
   announce('✓ '+product.name+' agregado. Listo para escanear otro código.',false);
  }else{announce((result&&result.reason)||'No se pudo confirmar el carrito. Revisa antes de repetir.',true)}
  busy=false;reset(el,result?.ok?product.code:undefined);
