@@ -202,7 +202,7 @@ function montarHistorialDomicilios(campo){
    const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
    const vigente=()=>credenciales()?.equipo.deviceToken===c.equipo.deviceToken;
    if(!a||revalidar){
-    const alta=await enviar({action:'link',bridge:window.NAVARRO_PUENTE_TRANSPORTE_V3104.resolve(c.par.url.replace(/\/$/,'')),key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
+    const alta=await enviar({action:'link',bridge:await window.NAVARRO_PUENTE_TRANSPORTE_V3104.resolve(c.par.url.replace(/\/$/,'')),key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
     if(!alta.ok){informar('Reconocimiento de caja pendiente · '+(alta.status===503?'El servicio no pudo consultar el puente':alta.status===403?'La vinculación no fue reconocida':'Respuesta del servicio')+' ('+alta.status+')');return}
     const {box}=await alta.json();
     if(!vigente()||!['COMPUTADORA','PABLO','DIANA','GOLI'].includes(box))return;
