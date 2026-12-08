@@ -508,6 +508,7 @@ function init(){
   if(inicio||deslizando){if(dentro)cerrarTeclado();else cerrarBusqueda()}
   inicio=null;deslizando=false;
  },{capture:true,passive:true});
+ window.addEventListener('navarro:scan-card-ready-v3094',()=>{hide()});
  window.addEventListener('resize',position,{passive:true});
  document.getElementById('clear-search')?.addEventListener('click',hide);
  document.getElementById('clear-search-mobile')?.addEventListener('click',hide);

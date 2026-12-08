@@ -40,8 +40,8 @@ function reset(el,confirmedCode){
  for(const field of fields)field.value='';
  // En caja, fijar la ficha exacta y limpiar la consulta como una sola transición.
  const completed=confirmedCode&&window.NAVARRO_FICHA_ESCANEO_V3092?.completar?.(confirmedCode,el);
- // También notifica los módulos de autocompletado/lector con la consulta ya vacía.
- el.dispatchEvent(new Event('input',{bubbles:true}));
+ if(!completed)el.dispatchEvent(new Event('input',{bubbles:true}));
+ else window.dispatchEvent(new Event('navarro:scan-card-ready-v3094'));
  for(const field of fields)field.value='';
  function focusNext(){
   if(!el.isConnected)return;
