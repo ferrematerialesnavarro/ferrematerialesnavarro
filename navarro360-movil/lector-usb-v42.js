@@ -13,7 +13,7 @@ function lookup(raw){
  if(code.length===13&&code[0]==='0')candidates.push(code.slice(1));
  if(code.length===12)candidates.push('0'+code);
  for(const id of candidates){
-  const live=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);if(live)return {code:id,name:live.name};
+  const live=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);if(live)return {code:live.id,name:live.name};
   if(window.NAVARRO_CATALOGO_V3083)continue;
   const row=window.NAVARRO_DB.find(x=>String(x&&x[0])===id);
   if(row)return {code:id,name:String(row[1]||'Producto')};

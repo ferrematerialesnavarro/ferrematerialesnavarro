@@ -36,6 +36,7 @@ function product(raw){
  const variants=[code];if(code.length===13&&code.startsWith('0'))variants.push(code.slice(1));if(code.length===12)variants.push('0'+code);
  for(const c of variants){
   if(!core.validCode(c))continue;
+  const live=window.NAVARRO_CATALOGO_V3083?.get?.(c);if(live)return {code:live.id,name:live.name};
   const p=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(c)||window.NAVARRO_PUBLICOS_V25?.listar?.()?.find(x=>String(x.code)===c);
   if(p?.name)return {code:c,name:String(p.name)};
   const base=window.NAVARRO_DB?.find(x=>String(x[0])===c);if(base)return {code:c,name:String(base[1])};

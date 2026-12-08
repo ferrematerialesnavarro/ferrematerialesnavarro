@@ -54,7 +54,7 @@ function product(raw){
  const code=String(raw||'').trim().replace(/[\s-]/g,'');
  if(!/^\d{5,30}$/.test(code)||code==='00000')return null;
  const options=[code];if(code.length===13&&code.startsWith('0'))options.push(code.slice(1));if(code.length===12)options.push('0'+code);
- for(const c of options){const r=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(c);if(r)return {code:c,name:r.name};const p=window.NAVARRO_DB?.find(x=>String(x[0])===c);if(p)return {code:c,name:String(p[1])};}
+ for(const c of options){const live=window.NAVARRO_CATALOGO_V3083?.get?.(c);if(live)return {code:live.id,name:live.name};const r=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(c);if(r)return {code:c,name:r.name};const p=window.NAVARRO_DB?.find(x=>String(x[0])===c);if(p)return {code:c,name:String(p[1])};}
  return null;
 }
 function active(){return ready&&!busy&&!!doc&&activeBox()===box&&panel.open&&area.dataset.v27Active==='yes'&&!$('nv26-sheet')?.hidden}

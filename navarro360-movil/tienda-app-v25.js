@@ -7,6 +7,17 @@ const WHATSAPP='525639129040';
 const LIST=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
 const HIGHLIGHTS=Array.isArray(window.NAVARRO_DESTACADOS)?window.NAVARRO_DESTACADOS:[];
 const dictionary=new Map(LIST.map(p=>[String(p[0]),{id:String(p[0]),name:String(p[1]),price:Number(p[2])}]));
+// Clave interna inmutable. Las correcciones de código son alias de lectura, nunca migraciones.
+let fichaRows=new Map(),fichaAliases=new Map();
+function canonicalCode(raw){const code=String(raw??'').trim();if(dictionary.has(code))return code;const id=fichaAliases.get(code);return id&&dictionary.has(id)?id:code}
+function fichaName(id,original){return fichaRows.get(id)?.name||original}
+function fichaBarcode(id){return fichaRows.get(id)?.barcode||id}
+function applyFichaNames(){
+ for(const [id,r] of fichaRows){const item=dictionary.get(id);if(!item)continue;
+  if(!Object.hasOwn(item,'originalName'))item.originalName=item.name;
+  item.name=r.name||item.originalName;
+ }
+}
 // Producto especial visible sin alterar el catálogo maestro de 17 mil productos.
 dictionary.set('00000',{id:'00000',name:'PRODUCTOS VARIOS',price:20});
 // Sólo clavos sueltos: no modifica empaques y blísteres.
@@ -77,7 +88,7 @@ const publicCodes=new Set(publicList.map(x=>x.id));
    No modifica LIST ni el índice original, protegiendo las búsquedas verificadas. */
 const nv23Products=new Map();const nv25PublishedCodes=new Set();
 // Consulta de lectura para autocompletado y escáner, no altera el catálogo base.
-window.NAVARRO_CATALOGO_V3083=Object.freeze({search:raw=>window.NAVARRO_BUSCADOR_COMPLETO.searchByName(raw,dictionary,()=>null),get:code=>{const p=dictionary.get(String(code));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null}});
+window.NAVARRO_CATALOGO_V3083=Object.freeze({search:raw=>window.NAVARRO_BUSCADOR_COMPLETO.searchByName(raw,dictionary,()=>null),get:code=>{const p=dictionary.get(canonicalCode(code));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null}});
 const categories=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
 const subs=['Todos','Cementos y morteros','Pegapisos y acabados','Junteadores y boquillas','Arenas y agregados','Acero y estructuras','Ladrillos y paneles','Láminas y cubiertas'];
 const toolSubs=['Todos',...new Set(publicList.filter(p=>p.cat==='Herramientas').map(p=>p.sub).filter(Boolean))];
@@ -102,7 +113,7 @@ function unidadVenta(id){
  if(p.unit==='kilo')return 'kg';
  if(p.unit==='metro')return 'm';
  if(p.unit==='litro')return 'L';
- const name=norm(p.name);
+ const name=norm(p.originalName||p.name);
  // Unidad real: "POR KILO", "KILO DE", "METRO DE", "LITRO DE".
  // No deducir venta fraccionada solo por tamaños de envase ("BOLSA CON 1 KG", "1 LITRO").
  const m=name.match(/\b(?:POR|AL)\s+(KILOGRAMOS?|KILOS?|KG|METROS?|MTS?|LITROS?|LTS?)\b/)
@@ -192,9 +203,9 @@ function toast(msg){let t=document.querySelector('.toast');if(t)t.remove();t=doc
 let searchCorrection='',scanCardCode='',lastScanCode='',scanReading=false,scanReadingTimer=0;
 function stopScanReading(){clearTimeout(scanReadingTimer);scanReadingTimer=0;scanReading=false;}
 function exactProduct(code){
- const item=dictionary.get(code);if(!item)return null;
+ code=canonicalCode(code);const item=dictionary.get(code);if(!item)return null;
  const feat=publicList.find(p=>p.id===code),manual=nv23Products.get(code);
- return {...feat,...manual,...item,display:displayNames[code]||item.name,cat:manual?.cat||feat?.cat||'Por código',sub:manual?.sub||feat?.sub||'',img:manual?.img||feat?.img||window.NAVARRO_FOTOS_PAGINA?.[code]||'',photo:manual?.photo||feat?.photo||''};
+ return {...feat,...manual,...item,display:fichaName(code,displayNames[code]||item.name),cat:manual?.cat||feat?.cat||'Por código',sub:manual?.sub||feat?.sub||'',img:manual?.img||feat?.img||window.NAVARRO_FOTOS_PAGINA?.[code]||'',photo:manual?.photo||feat?.photo||''};
 }
 function scanPreview(){return desktopRegister()&&!search.trim()&&scanCardCode?exactProduct(scanCardCode):null}
 function productResults(){
@@ -265,7 +276,7 @@ function renderProducts(){
  const elActive=category==='Electricidad'&&!search.trim()&&!preview&&!scanReading;
  if(plomeria)plomeria.render(plActive);
  if(electricidad)electricidad.render(elActive);
- const results=(scanReading?[]:preview?[preview]:productResults()).map(p=>({...p,price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
+ const results=(scanReading?[]:preview?[preview]:productResults()).map(p=>({...p,name:fichaName(p.id,p.name),display:fichaName(p.id,p.display||p.name),price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
  q('#results-info').textContent=(search.trim()||category==='Construcción')&&nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!((search.trim()||category==='Construcción')&&nameMatches>results.length);
  if(searchCorrection&&results.length)q('#results-info').textContent+=' · Posible corrección: '+searchCorrection;
  q('#catalogo').classList.toggle('nv3092-ficha-escaneada',!!preview||scanReading);
@@ -290,7 +301,7 @@ function renderProducts(){
  const pencil=esImporte(p.id)?`<button type="button" class="card-importe" data-importe-edit="${esc(p.id)}" aria-label="Ingresar importe en pesos para ${esc(p.display||p.name)}" title="Ingresar importe en pesos">✏️</button>`:'';
  const stock=window.NAVARRO_EXISTENCIAS?.[p.id]?.[0];
  const stockLabel=Number.isFinite(stock)?'Disponible: '+Math.max(0,stock).toLocaleString('es-MX',{maximumFractionDigits:6})+' · 23 nov 2026':'Existencia por confirmar';
- return `<article class="product tap-product ${n?'in-cart':''}" data-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display||p.name)}; precio base ${money(p.price)}. Tocar para sumar una unidad"><div class="product-visual">${pic}${pencil}<span class="product-cat">${esc(p.sub||p.cat)}</span></div><div class="product-info"><h3>${esc(p.display||p.name)}</h3><span class="product-code">Código ${esc(p.id)}</span>${p.id==='00000'?'':'<div class="nv-stock-box" data-inventory-code="'+esc(p.id)+'">'+stockLabel+'</div><button type="button" data-inventory-edit="'+esc(p.id)+'" hidden>Ajustar stock</button>'}<div class="product-bottom"><div><div class="price">${p.id==='00000'?'Importe libre':money(p.price)}</div><div class="price-note">${p.id==='00000'?'Base en SIFO: $20.00 · Indica el importe en WhatsApp':'Precio base'+(esImporte(p.id)?' por '+unidadVenta(p.id):'')}</div>${importeFinal(p.id)>0?'<div class="price-note">Importe del carrito: '+money(importeFinal(p.id))+'</div>':''}</div>${qty}</div>${esImporte(p.id)?`<button type="button" class="card-importe-inline" data-importe-edit="${esc(p.id)}" aria-label="Comprar por importe en pesos: ${esc(p.display||p.name)}">✏️ Comprar por importe</button>`:''}</div></article>`;
+ return `<article class="product tap-product ${n?'in-cart':''}" data-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display||p.name)}; precio base ${money(p.price)}. Tocar para sumar una unidad"><div class="product-visual">${pic}${pencil}<span class="product-cat">${esc(p.sub||p.cat)}</span></div><div class="product-info"><h3>${esc(p.display||p.name)}</h3><span class="product-code">Código ${esc(fichaBarcode(p.id))}</span>${p.id==='00000'?'':'<div class="nv-stock-box" data-inventory-code="'+esc(p.id)+'">'+stockLabel+'</div><button type="button" data-inventory-edit="'+esc(p.id)+'" hidden>Ajustar stock</button>'}<div class="product-bottom"><div><div class="price">${p.id==='00000'?'Importe libre':money(p.price)}</div><div class="price-note">${p.id==='00000'?'Base en SIFO: $20.00 · Indica el importe en WhatsApp':'Precio base'+(esImporte(p.id)?' por '+unidadVenta(p.id):'')}</div>${importeFinal(p.id)>0?'<div class="price-note">Importe del carrito: '+money(importeFinal(p.id))+'</div>':''}</div>${qty}</div>${esImporte(p.id)?`<button type="button" class="card-importe-inline" data-importe-edit="${esc(p.id)}" aria-label="Comprar por importe en pesos: ${esc(p.display||p.name)}">✏️ Comprar por importe</button>`:''}</div></article>`;
  }).join('');
  enforceExactScanCards();
 }
@@ -640,7 +651,7 @@ function counterSearch(raw){
  if(term==='00'||/^PRODUCTOS?\s+VARIOS$/i.test(term))return [{id:'00000',name:'PRODUCTOS VARIOS',cents:null}];
  const code=term.replace(/[\s-]/g,'');
  if(/^\d+$/.test(code)){
-  const item=dictionary.get(code);return item?[{id:item.id,name:item.name,cents:unitCents(item.id,salePrices())}]:[];
+  const item=dictionary.get(canonicalCode(code));return item?[{id:item.id,name:item.name,cents:unitCents(item.id,salePrices())}]:[];
  }
  const engine=window.NAVARRO_BUSCADOR_COMPLETO;
  if(!engine||engine.total!==LIST.length||engine.genericos!==2189)return [];
@@ -650,7 +661,7 @@ function counterSearch(raw){
 window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister,search:counterSearch});
 /* Escáner: no multiplica clavos, solicita importe. */
 window.NAVARRO_ESCANER_AGREGAR=function(rawCode){
- const code=String(rawCode||'').trim();
+ const code=canonicalCode(rawCode);
  if(code==='00'||code==='00000')return {ok:agregarVarios(),especial:'PRODUCTOS VARIOS'};
  if(!/^\d{5,}$/.test(code)||!dictionary.has(code))return {ok:false,reason:'Código no disponible en el catálogo'};
  if(esClavo(code))return editarClavo(code)?{ok:true,quantity:1,importe:clavoImporte(code)}:{ok:false,reason:'Falta confirmar el importe de clavos'};
@@ -717,7 +728,7 @@ async function copyOrder(){
 /* V23: permite agregar artículos del servidor privado sin alterar ni uno del catálogo base. */
 window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
  version:23,
- contains:code=>dictionary.has(String(code)),
+ contains:code=>dictionary.has(canonicalCode(code)),
  apply:rows=>{
   if(!Array.isArray(rows))return 0;
   let changed=0;
@@ -737,7 +748,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
    if(prior&&Number.isFinite(oldAt)&&Number.isFinite(newAt)&&newAt<oldAt)continue;
    if(!prior||JSON.stringify(prior)!==JSON.stringify(row))changed++;
    nv23Products.set(id,row);
-   dictionary.set(id,{id,name,price,unit});
+   dictionary.set(id,{id,name:fichaName(id,name),originalName:name,price,unit});
    if(Object.hasOwn(pendingExtraCart,id)){cart[id]=pendingExtraCart[id];delete pendingExtraCart[id];}
    if(!publicCodes.has(id)){publicList.unshift(row);publicCodes.add(id);}
    else{const idx=publicList.findIndex(x=>x.id===id);if(idx>=0)publicList[idx]=row;}
@@ -793,7 +804,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
  }
 });
 window.NAVARRO_ALTAS_CONSULTA_V3082=Object.freeze({
- get(code){const x=dictionary.get(String(code));return x?{id:x.id,name:x.name,cents:Math.round(x.price*100),unit:x.unit||'pieza'}:null},
+ get(code){const x=dictionary.get(canonicalCode(code));return x?{id:x.id,name:x.name,cents:Math.round(x.price*100),unit:x.unit||'pieza'}:null},
  similar(raw){
   const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
   const term=norm(raw);if(term.length<3)return [];
@@ -803,7 +814,7 @@ window.NAVARRO_ALTAS_CONSULTA_V3082=Object.freeze({
  }
 });
 window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
- get:id=>{const p=dictionary.get(String(id));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null},
+ get:id=>{const p=dictionary.get(canonicalCode(id));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null},
  apply(rows){
   let changed=false;const raw=new Map(LIST.map(p=>[String(p[0]),p]));const featured=new Map(publicList.map(p=>[p.id,p]));
   for(const [id,cents] of rows){
@@ -812,6 +823,18 @@ window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
    p.price=cents/100;if(raw.has(id))raw.get(id)[2]=p.price;if(featured.has(id))featured.get(id).price=p.price;if(nv23Products.has(id))nv23Products.get(id).price=p.price;changed=true;
   }
   if(changed){renderProducts();renderCart();}
+ }
+});
+window.NAVARRO_FICHAS_CATALOGO_V3095=Object.freeze({
+ get(code){const id=canonicalCode(code),item=dictionary.get(id);if(!item)return null;return {id,name:fichaName(id,displayNames[id]||item.name),barcode:fichaBarcode(id),version:fichaRows.get(id)?.version||0}},
+ resolve:canonicalCode,
+ apply(rows){
+  const next=new Map(),aliases=new Map();
+  for(const r of rows){next.set(r.id,r);for(const code of r.aliases){if(dictionary.has(code)&&code!==r.id)throw Error('Código en conflicto con catálogo: '+code);aliases.set(code,r.id)}}
+  // No crear productos ni cambiar la clave, foto, stock o precio.
+  for(const [id] of fichaRows){const item=dictionary.get(id);if(item&&Object.hasOwn(item,'originalName'))item.name=item.originalName;}
+  fichaRows=next;fichaAliases=aliases;applyFichaNames();
+  renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-altas-v3083'));return true;
  }
 });
 q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts();save();
