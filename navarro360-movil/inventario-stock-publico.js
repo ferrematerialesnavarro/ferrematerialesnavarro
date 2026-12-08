@@ -331,7 +331,7 @@
    const qty=Number(value);
    if(!confirm(name+'\n'+(before??'Sin dato')+' → '+qty+'\n¿Guardar el conteo de '+box+'?'))return;
    const version=crypto.randomUUID();
-   await post({action:'count',code,qty,previous:row?.[2]??null,version});
+   try{await post({action:'count',code,qty,previous:row?.[2]??null,version});}catch(e){if(!e.status)throw Error('No se confirmó el conteo. Consulta la existencia en Windows antes de repetirlo.');throw e;}
    acceptedCount(code,qty,version);
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name,before,after:qty,box,eventId:version}}));
    try{await refresh();alert('Existencia guardada en Windows. Las demás cajas la consultarán al actualizar.');}catch{alert('Conteo aceptado por Windows. La actualización general está pendiente; no repitas el ajuste.');}
@@ -346,12 +346,24 @@
  }).observe(products,{childList:true,subtree:true});
  window.addEventListener('navarro:visual-products',schedulePaint);
  window.addEventListener('storage',e=>{if(!e.key||e.key===PAIR_KEY||e.key===DEVICE_KEY)schedulePaint()});
- window.addEventListener('pageshow',()=>{paint();refreshPublic();if(printer())refresh().catch(()=>{});});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshPublic();if(printer())refresh().catch(()=>{});}});
- window.addEventListener('online',()=>{refreshPublic();if(printer())refresh().catch(()=>{});});
- paint();
- refreshPublic();
- if(printer())refresh().catch(()=>{});
- setInterval(()=>{if(document.hidden)return;refreshPublic();if(printer())refresh().catch(()=>{});},30000);
- window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
+ // Consultas automáticas espaciadas; los ajustes y recepciones siguen consultando sin esperar.
+ let nextPublic=0,nextPrivate=0,publicDelay=60000,privateDelay=60000,autoPublic=false,autoPrivate=false;
+ function automaticStock(force=false){
+  if(document.hidden||navigator.onLine===false)return;
+  const now=Date.now();
+  if(!autoPublic&&(force||now>=nextPublic)){
+   autoPublic=true;
+   refreshPublic().finally(()=>{publicDelay=publicFailed?Math.min(publicDelay*2,240000):60000;nextPublic=Date.now()+publicDelay;autoPublic=false;});
+  }
+  if(printer()&&!autoPrivate&&(force||now>=nextPrivate)){
+   autoPrivate=true;
+   refresh().catch(()=>{}).finally(()=>{privateDelay=windowsFailed?Math.min(privateDelay*2,240000):60000;nextPrivate=Date.now()+privateDelay;autoPrivate=false;});
+  }
+ }
+ window.addEventListener('pageshow',()=>{paint();automaticStock();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)automaticStock();});
+ window.addEventListener('online',()=>automaticStock(true));
+ paint();automaticStock();
+ setInterval(()=>{automaticStock();if(!document.hidden)paint();},15000);
+ window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
 })();
