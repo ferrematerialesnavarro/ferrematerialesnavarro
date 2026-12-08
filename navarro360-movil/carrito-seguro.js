@@ -452,6 +452,8 @@ function captureQuantityClicks(e){
  }
  const container=target.closest?.('#products');
  if(!container)return;
+ // Cada clic de ratón desde categorías suma una unidad, sin interceptar el doble clic.
+ if(window.NAVARRO_MENU_CAPTURA_V3102?.activo?.()===true){lastTap={code:'',at:0};return;}
  const card=target.closest?.('[data-card]');
  if(!card)return;
  const id=card.getAttribute('data-card');

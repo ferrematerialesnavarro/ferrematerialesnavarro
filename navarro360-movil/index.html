@@ -146,7 +146,16 @@
 }
 </style>
 <style>#products [data-nv3095-field]{cursor:pointer;touch-action:manipulation}#products [data-nv3095-field]:focus-visible{outline:2px solid #205e40;outline-offset:3px;border-radius:3px}</style>
-</head>
+<style id="nv3102-menu-css">
+@media (min-width:768px) and (hover:hover) and (pointer:fine){
+#products .nv3102-qty{display:flex;flex-wrap:nowrap;align-items:center;justify-content:center;gap:3px;user-select:none;flex-shrink:0}
+#products .nv3102-qty button{min-width:30px;min-height:34px;padding:4px 6px;border-radius:7px;cursor:pointer;font-weight:800}
+#products .nv3102-qty button[data-inc]{background:#205e40;color:#fff}
+#products .nv3102-qty button.nv3102-qty-value{min-width:36px;width:auto;background:#f1f6f2;color:#184b32;border:1px solid #c0d6c7;font-variant-numeric:tabular-nums}
+#products .nv3102-qty button:disabled{opacity:.4;cursor:default}
+#products article:has(.nv3102-qty) .product-bottom{flex-wrap:wrap;gap:6px}
+}
+</style></head>
 <body>
 <div class="preview-banner"><span class="preview-dot"></span> VISTA PREVIA PRIVADA · Precios sujetos a confirmación</div>
 <header class="header">
@@ -206,10 +215,10 @@
 <script src="./actualizacion-catalogo-20261123.js?v=3072"></script>
 <script src="./existencias-completas-20261123.js?v=3072"></script><script src="./destacados-navarro-v71.js?v=3075-materiales"></script><script src="./plomeria-base-v71.js?v=3037-valvulas-hidraulico"></script><script src="./genericos-verificados-v71.js?v=3072"></script><script src="./atlas-fotos-v71.js"></script><script src="./electricidad-nav.js?v=7"></script>
 <script src="./buscador-completo.js?v=3094-ficha-unica"></script>
-<script src="./tienda-app-v25.js?v=3101-cotizador"></script><script defer src="./altas-publicas-v25.js?v=3096-altas"></script>
+<script src="./tienda-app-v25.js?v=3102-menu"></script><script defer src="./altas-publicas-v25.js?v=3096-altas"></script>
 <script defer src="./cobro-rapido-v3079.js?v=3089-cursor"></script>
 <script defer src="./mostrador-v3080.js?v=3092-ficha"></script>
-<script defer src="./carrito-seguro.js?v=3080-deshacer"></script>
+<script defer src="./carrito-seguro.js?v=3102-menu"></script>
 <script defer src="./ticket-directo-v1.js?v=3067-folios"></script>
 <script defer src="./cobranza-entrega-v1.js?v=historial-6"></script>
 <script defer src="./historial-tickets-v1.js?v=3086-invitados"></script>
