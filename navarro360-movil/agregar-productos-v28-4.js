@@ -532,5 +532,47 @@
  setTimeout(()=>{visible();void refreshIfNeeded()},1500);
  setInterval(()=>{if(!document.hidden){visible();void refreshIfNeeded()}},5000);
  window.NAVARRO_ALTAS_SYNC_V3083=Object.freeze({authorized,refreshIfNeeded,estado:()=>({lastSuccess,loading,failures})});
+ // V3101: preparar una ficha nueva, nunca editar ni guardar la original.
+ window.NAVARRO_DUPLICAR_V3101=Object.freeze({
+ async abrir(code){
+  if(!authorized()||busy||!mask.hidden)throw Error('Abre esta función desde una caja reconocida, sin otra alta abierta.');
+  const p=window.NAVARRO_COTIZAR_DATOS_V3101?.get(code);
+  if(!p)throw Error('Producto de origen no disponible.');
+  const key=smart.key();
+  if(localStorage.getItem(key+':draft'))throw Error('Hay un borrador de alta pendiente. Guárdalo o descártalo desde Agregar producto antes de duplicar.');
+  button.click();
+  if(mask.hidden||!smart.valid())throw Error('No se pudo abrir el registro autorizado.');
+  form.elements.name.value=p.name.slice(0,110);
+  form.elements.price.value=(p.officialCents/100).toFixed(2);
+  form.elements.stock.value='0';
+  form.elements.unit.value=p.unit;
+  form.elements.cat.value=CATS.includes(p.cat)?p.cat:(window.NAVARRO_ALTAS_V3082.category(p.name)?.cat||'Todos');
+  smart.refresh();smart.persist();
+  status('Copia de '+p.id+'. Cambia el nombre/medida, asigna un código nuevo y revisa precio y existencia. La ficha original no cambia.');
+  const note=document.createElement('button');note.type='button';note.className='nv23-wide';note.textContent='Usar foto del producto original';
+  note.style.cssText='padding:10px;background:#e8f6ed;color:#155c39;border:1px solid #96c2a6;border-radius:8px';
+  const previous=form.querySelector('[data-nv3101-copy]');previous?.remove();note.dataset.nv3101Copy='1';
+  mask.querySelector('#nv28-image').prepend(note);
+  const originalName=form.elements.name.value;
+  note.onclick=async()=>{
+   if(!smart.valid()||smart.key()!==key||busy||mask.hidden||photoPending)return;
+   if(!confirm('¿La foto original representa correctamente la nueva medida o variante?'))return;
+   const seq=++nv28Seq;photoPending=true;note.disabled=true;
+   try{
+    let jpeg='';
+    if(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.photo)&&p.photo.length<=70000)jpeg=p.photo;
+    else if(/^\.\/altas-publicas-v25\/img\/[a-f0-9-]+\.jpg$/.test(p.photo))jpeg=await nv28FromWeb(new URL(p.photo,location.href).href);
+    else if(/^[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(p.img))jpeg=await nv28FromWeb(new URL('./assets/'+p.img,location.href).href);
+    else throw Error('La ficha no tiene un archivo individual de fotografía reutilizable.');
+    if(seq!==nv28Seq||mask.hidden||!smart.valid()||smart.key()!==key)return;
+    nv28Preview(jpeg,'Foto de NAVARRO · '+p.id);smart.persist();nv28Notice('Foto copiada. Comprueba que corresponda a la variante.');
+   }catch(e){if(seq===nv28Seq)nv28Notice(e.message+' Puedes usar cámara, galería o recomendaciones.');}
+   finally{if(seq===nv28Seq)photoPending=false;note.disabled=false;}
+  };
+  form.addEventListener('reset',()=>note.remove(),{once:true});
+  form.elements.name.focus();form.elements.name.select();
+  return true;
+ }
+ });
  window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,recargar:load});
 })();

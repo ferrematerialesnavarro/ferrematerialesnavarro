@@ -658,6 +658,11 @@ function counterSearch(raw){
  const prices=salePrices();
  return engine.searchByName(term,dictionary,()=>null).slice(0,12).map(x=>({id:x.id,name:x.name,cents:unitCents(x.id,prices)}));
 }
+// V3101: lectura de ficha y precio efectivo; no modifica catálogo.
+window.NAVARRO_COTIZAR_DATOS_V3101=Object.freeze({
+ get(code){const id=canonicalCode(code),p=exactProduct(id);if(!p||id==='00000')return null;
+ return {id,name:p.display||p.name,cents:unitCents(id,salePrices()),officialCents:Math.round(p.price*100),cat:p.cat,unit:({kg:'kilo',m:'metro',L:'litro'})[unidadVenta(id)]||'pieza',img:p.img||window.NAVARRO_ATLAS?.byCode?.[id]||'',photo:p.photo||'',bulk:canBulk(id),fractional:esImporte(id)}}
+});
 window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister,search:counterSearch});
 /* Escáner: no multiplica clavos, solicita importe. */
 window.NAVARRO_ESCANER_AGREGAR=function(rawCode){
