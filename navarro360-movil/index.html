@@ -155,6 +155,12 @@
 #products .nv3102-qty button:disabled{opacity:.4;cursor:default}
 #products article:has(.nv3102-qty) .product-bottom{flex-wrap:wrap;gap:6px}
 }
+</style><style id="nv3103-static">
+#nv3097-bar{display:none}#nv3097-bar[hidden]{display:none!important}
+@media (max-width:900px), (max-width:1200px) and (pointer:coarse){
+#nv3097-bar:not([hidden]){display:block;background:#205e40;color:white;margin:6px 10px 10px;padding:8px;border-radius:12px;font:700 13px system-ui}
+#nv3103-loading{margin:5px}#nv3103-loading a{color:inherit;text-decoration:underline}
+}
 </style></head>
 <body>
 <div class="preview-banner"><span class="preview-dot"></span> VISTA PREVIA PRIVADA · Precios sujetos a confirmación</div>
@@ -164,7 +170,7 @@
   <div class="header-actions"><button type="button" id="cart-top" class="cart-head" aria-label="Abrir carrito"><span class="cart-icon" aria-hidden="true"><svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><path d="M4 7h7l5 25h22l5-18H14M19 40h2m13 0h2" stroke="currentColor" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="cart-top-n">0</span></button><button type="button" id="mobile-nav-toggle" class="nav-menu" aria-label="Abrir menú" aria-expanded="false">☰</button></div>
 </header>
 <nav class="mobile-menu-panel" id="mobile-menu-panel" aria-label="Menú para móvil" hidden><a href="#inicio">Inicio</a><a href="#catalogo">Productos y categorías</a><a href="#como-comprar">Cómo comprar</a><a href="https://wa.me/525639129040" target="_blank" rel="noopener">WhatsApp de pedidos</a></nav>
-<div class="mobile-search-wrap"><label for="search-mobile" aria-label="Buscar productos">⌕</label><input type="search" id="search-mobile" placeholder="Nombre o código" autocomplete="off" aria-label="Buscar productos por nombre o código"><button type="button" id="clear-search-mobile" aria-label="Borrar búsqueda" title="Limpiar búsqueda" hidden>✕</button></div><main>
+<div class="mobile-search-wrap"><label for="search-mobile" aria-label="Buscar productos">⌕</label><input type="search" id="search-mobile" placeholder="Nombre o código" autocomplete="off" aria-label="Buscar productos por nombre o código"><button type="button" id="clear-search-mobile" aria-label="Borrar búsqueda" title="Limpiar búsqueda" hidden>✕</button></div><nav id="nv3097-bar" aria-label="Atajos rápidos de NAVARRO 360"><p id="nv3103-loading" role="status">Atajos rápidos · cargando funciones… <a href="#catalogo">Ver catálogo</a></p></nav><main>
 <section class="hero" id="inicio" aria-label="La ferretería de tu barrio">
  <div class="hero-content"><p class="eyebrow"><span class="spark"></span> TU FERRETERÍA, A UN MENSAJE</p>
   <h1>Todo para tu <em>obra,</em><br>reparación y hogar.</h1>
@@ -248,7 +254,7 @@
 <script defer src="./complementos-v3065.js?v=stock-persistente-1"></script>
 <script defer src="./vincular-caja-v3070.js?v=3072"></script>
 <script defer src="./notificaciones-v3059.js?v=3059"></script>
-<script>if(new URL(location.href).searchParams.get('atajos')==='1'){const s=document.createElement('script');s.src='./atajos-movil-prueba-v3100.js?v=3100';s.onerror=()=>{const n=document.createElement('p');n.textContent='No se cargaron los atajos de prueba. Recarga la página o vuelve al diseño habitual.';n.style.cssText='position:fixed;bottom:110px;left:8px;right:8px;background:white;color:#205e40;padding:12px;z-index:20';document.body.append(n)};document.body.appendChild(s)}</script>
+<script defer src="./atajos-movil-v3103.js?v=3103"></script>
 <script defer src="./cotizador-inteligente-v3101.js?v=3101"></script>
 </body>
 </html>
