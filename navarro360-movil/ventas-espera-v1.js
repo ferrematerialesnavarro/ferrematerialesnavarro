@@ -32,7 +32,7 @@ function context(){
 }
 async function call(ctx,p){
  if(!ctx||context()?.key!==ctx.key)throw Error('Caja no reconocida. Comprueba la vinculación.');
- const r=await fetch(ctx.url+'/recuperador-v3044',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...p,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken}),signal:AbortSignal.timeout(15000)});
+ const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(ctx.url+'/recuperador-v3044',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...p,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken}),signal:AbortSignal.timeout(15000)});
  let x;try{x=await r.json()}catch{}
  if(context()?.key!==ctx.key)throw Error('Cambió la caja durante la operación.');
  if(!r.ok||x?.ok!==true||x.box!==ctx.box)throw Object.assign(Error(x?.error||'No se confirmó la operación en Windows.'),{status:r.status});

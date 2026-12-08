@@ -55,7 +55,7 @@ async function checkIdentity(){
  if(!urlOK(p?.url)||!token(p?.token)||!uuid(d?.deviceId)||!token(d?.deviceToken))return {ok:false,detail:'Solo está vinculada la impresora o falta la identidad de caja.'};
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
  try{
-  const res=await fetch(p.url+'/inventario',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({action:'check',...d}),signal:controller.signal});
+  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(p.url+'/inventario',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({action:'check',...d}),signal:controller.signal});
   let x;try{x=await res.json()}catch{}
   if(!res.ok||x?.ok!==true||!BOXES.includes(x.box))return {ok:false,detail:'Windows no reconoce la caja (HTTP '+res.status+').'};
   if(v?.caja!==x.box||v?.url!==p.url||!token(v?.token)||localStorage.getItem(LOCAL)!==x.box)return {ok:false,detail:'La caja de inventario es '+x.box+', pero la identidad de ventas no coincide.'};
@@ -113,7 +113,7 @@ function launch(link,skipSafariGuide=false){
    if(!uuid(d?.deviceId)||!token(d?.deviceToken))d=newDevice();
    old={box:name,url:invite.url,code:invite.code,device:d};put(PENDING,old);
    const controller=new AbortController();timer=setTimeout(()=>controller.abort(),15000);
-   const r=await fetch(invite.url+'/vincular-v3070',{method:'POST',headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},cache:'no-store',credentials:'omit',redirect:'error',body:JSON.stringify({code:invite.code,box:name,...d}),signal:controller.signal});
+   const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(invite.url+'/vincular-v3070',{method:'POST',headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},cache:'no-store',credentials:'omit',redirect:'error',body:JSON.stringify({code:invite.code,box:name,...d}),signal:controller.signal});
    let x;try{x=await r.json()}catch{}
    if(!r.ok||x?.ok!==true||x.box!==name||x.url!==invite.url||!token(x.printerToken)||!token(x.salesToken))throw Error(x?.error||'Windows aún no confirmó la vinculación. Comprueba que el puente V3070 esté instalado y reiniciado.');
    put(DEVICE,d);put(PAIR,{url:x.url,token:x.printerToken});put(SALES,{url:x.url,token:x.salesToken,caja:name});localStorage.setItem(LOCAL,name);

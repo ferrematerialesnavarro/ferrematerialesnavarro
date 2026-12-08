@@ -13,7 +13,7 @@
   const p=pair(),d=device();
   if(!p)throw Error('Esta aplicación no tiene vinculada la impresora de NAVARRO.');
   if(!d)throw Error('Falta reconocer esta caja en Inventario V22. Abre Ajustar stock para registrar tu caja.');
-  const res=await fetch(p.url.replace(/\/$/,'')+'/productos',{
+  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(p.url.replace(/\/$/,'')+'/productos',{
    method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
    headers:{'Content-Type':'application/json','Authorization':'Bearer '+p.token,'ngrok-skip-browser-warning':'true'},
    body:JSON.stringify({...d,...payload}),signal:AbortSignal.timeout(20000)
@@ -349,7 +349,7 @@
   query.searchParams.set('q',term);
   query.searchParams.set('license','cc0,pdm');
   query.searchParams.set('page_size','20');
-  const r=await fetch(query.href,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(7200)});
+  const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(query.href,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(7200)});
   if(!r.ok)throw Error('Openverse: '+r.status);
   const json=await r.json();if(!Array.isArray(json.results))throw Error('Respuesta inválida de Openverse');
   return json.results;
@@ -364,7 +364,7 @@
    gsrsearch:String(name).slice(0,90),gsrnamespace:'6',gsrlimit:'20',
    prop:'imageinfo',iiprop:'url|extmetadata',iiurlwidth:'400',origin:'*'
   }))u.searchParams.set(k,v);
-  const res=await fetch(u.href,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(9500)});
+  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(u.href,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(9500)});
   if(!res.ok)throw Error('Wikimedia Commons no respondió');
   const json=await res.json(),pages=Array.isArray(json?.query?.pages)?json.query.pages:[];
   return pages.map(page=>{

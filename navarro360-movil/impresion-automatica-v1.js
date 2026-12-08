@@ -209,7 +209,7 @@ function folioContext(){
  return {box,url:pair.url.replace(/\/$/,''),token:pair.token,deviceId:d.deviceId,deviceToken:d.deviceToken};
 }
 async function folioRequest(ctx,body){
- const r=await fetch(ctx.url+'/folios-v303',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...body,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken}),signal:AbortSignal.timeout(12000)});
+ const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(ctx.url+'/folios-v303',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...body,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken}),signal:AbortSignal.timeout(12000)});
  let x;try{x=await r.json()}catch{}
  if(r.status===404&&body.action==='check'&&!localStorage.getItem(FOLIO_ACTIVE))return null;
  if(!r.ok||!x?.ok||x.box!==ctx.box)throw Error(x?.error||'No se confirmó el folio en Windows.');
@@ -360,7 +360,7 @@ async function enrollAutomatic(){
  try{
   const {url,code}=JSON.parse(atob(fragment.replace(/-/g,'+').replace(/_/g,'/')));
   if(!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)$/.test(url)||!/^[a-f0-9]{64}$/.test(code))throw Error();
-  const r=await fetch(url+'/ventas/alta',{method:'POST',headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({code}),signal:AbortSignal.timeout(15000)});
+  const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(url+'/ventas/alta',{method:'POST',headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({code}),signal:AbortSignal.timeout(15000)});
   if(!r.ok)throw Error();
   const {token,caja}=await r.json();
   if(!/^[a-f0-9]{64}$/.test(token)||!/^[A-Z0-9_-]{2,30}$/.test(caja))throw Error();
@@ -368,7 +368,7 @@ async function enrollAutomatic(){
  }catch{alert('No se pudo vincular la caja. Genera otro QR en Windows.');}
 }
 async function bridgePost(input){
- const r=await fetch(automatic.url+'/ventas/recibir',{method:'POST',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+automatic.token,'content-type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify(input),signal:AbortSignal.timeout(12000)});
+ const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(automatic.url+'/ventas/recibir',{method:'POST',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+automatic.token,'content-type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify(input),signal:AbortSignal.timeout(12000)});
  if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}return r.json();
 }
 async function automaticFlush(){
@@ -481,13 +481,13 @@ const REVIEW_PREFIX='navarro-revision-pendiente:';
 let reviewing=false,reviewUrl=null;
 async function postReview(raw,id){
   if(!reviewUrl){
-   const config=await fetch(new URL('ventas-publicas.json',document.baseURI),{cache:'no-store',signal:AbortSignal.timeout(8000)});
+   const config=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(new URL('ventas-publicas.json',document.baseURI),{cache:'no-store',signal:AbortSignal.timeout(8000)});
    if(!config.ok)throw Error();
    const {url}=await config.json();
    if(!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)$/.test(url))throw Error();
    reviewUrl=url;
   }
-   const r=await fetch(reviewUrl+'/ventas/por-confirmar',{method:'POST',headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:raw,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
+   const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(reviewUrl+'/ventas/por-confirmar',{method:'POST',headers:{'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:raw,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
    if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}const ack=await r.json();if(!ack?.ok||ack.id!==id)throw Error();
 
 }
@@ -517,7 +517,7 @@ async function confirmGuestOrder(method){
   const raw=JSON.stringify(pending.record);
   let response;
   try{
-   response=await fetch('https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/pedidos',{
+   response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch('https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/pedidos',{
     method:'POST',headers:{'Content-Type':'application/json'},body:raw,
     credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)
    });
@@ -776,7 +776,7 @@ async function autoPrint(event){
   await allocateFolio(job,confirmedMethod||'unknown','imprimir');
   if(version!==saleVersion())throw Error('El carrito cambió. Revisa los productos antes de imprimir.');
   timeout=setTimeout(()=>ctrl.abort(),20000);
-  const response=await fetch(pair.url.replace(/\/$/,'')+'/print',{
+  const response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(pair.url.replace(/\/$/,'')+'/print',{
    method:'POST',mode:'cors',cache:'no-store',credentials:'omit',
    headers:{'Content-Type':'application/json','Authorization':'Bearer '+pair.token,'ngrok-skip-browser-warning':'true'},
    body:JSON.stringify({...job,creditClientId:undefined,creditBox:undefined,saleMeta}),signal:ctrl.signal
@@ -805,7 +805,7 @@ async function reimprimir(id){
  const timeout=setTimeout(()=>ctrl.abort(),20000);
  try{
   const job={...old,creditClientId:undefined,creditBox:undefined,jobId:crypto.randomUUID(),reprintOf:old.jobId};
-  const response=await fetch(pair.url.replace(/\/$/,'')+'/print',{
+  const response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(pair.url.replace(/\/$/,'')+'/print',{
    method:'POST',mode:'cors',cache:'no-store',credentials:'omit',
    headers:{'Content-Type':'application/json','Authorization':'Bearer '+pair.token,'ngrok-skip-browser-warning':'true'},
    body:JSON.stringify(job),signal:ctrl.signal
@@ -833,7 +833,7 @@ async function imprimirPresupuesto(d){
  busy=true;const btn=$('nv-print-ticket-button');if(btn)btn.disabled=true;
  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),45000);
  try{
-  const res=await fetch(pair.url.replace(/\/$/,'')+'/presupuesto',{method:'POST',mode:'cors',cache:'no-store',credentials:'omit',headers:{'Content-Type':'application/json','Authorization':'Bearer '+pair.token,'ngrok-skip-browser-warning':'true'},body:JSON.stringify({action:'print',kind:'presupuesto',folio:d.id,job}),signal:ctrl.signal});
+  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(pair.url.replace(/\/$/,'')+'/presupuesto',{method:'POST',mode:'cors',cache:'no-store',credentials:'omit',headers:{'Content-Type':'application/json','Authorization':'Bearer '+pair.token,'ngrok-skip-browser-warning':'true'},body:JSON.stringify({action:'print',kind:'presupuesto',folio:d.id,job}),signal:ctrl.signal});
   let r={};try{r=await res.json()}catch{}
   if(res.status===404)return {ok:false,error:'Instala el complemento de presupuestos V29.7.2 en Windows y reinicia el puente.'};
   if(!res.ok||r.ok!==true||r.kind!=='presupuesto'||r.recorded!==false)return {ok:false,error:r.error||'Windows no confirmó el presupuesto. No se enviará como venta.'};

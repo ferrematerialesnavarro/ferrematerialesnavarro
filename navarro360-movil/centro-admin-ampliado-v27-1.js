@@ -104,7 +104,7 @@ async function authorize(){
  allowed=false;box='';
  if(!c){reason='Este navegador no tiene una identidad de impresora e Inventario V22 vinculadas.';renderPermissions();return false;}
  try{
-  const res=await fetch(c.p.url.replace(/\/$/,'')+'/inventario',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,action:'check'}),signal:AbortSignal.timeout(12000)});
+  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.p.url.replace(/\/$/,'')+'/inventario',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,action:'check'}),signal:AbortSignal.timeout(12000)});
   const data=await res.json();
   const name=String(data.box||'').toUpperCase();
   if(!res.ok||data.ok!==true||!NAMES.has(name))throw Error(res.status===403?'El servidor no reconoce este teléfono entre las cuatro cajas.':data.error||'No se pudo validar la caja.');
@@ -254,7 +254,7 @@ function renderPermissions(){
 }
 async function refreshPublic(){
  try{
-  const r=await fetch('./altas-publicas-v25/catalogo.json?adminV27='+Date.now(),{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
+  const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch('./altas-publicas-v25/catalogo.json?adminV27='+Date.now(),{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw Error('Publicación pública no disponible');
   const data=await r.json();
   if(data.version!==25||!Array.isArray(data.products))throw Error('Formato público inválido');

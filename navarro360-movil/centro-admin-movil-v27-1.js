@@ -29,7 +29,7 @@
  async function bridge(action,endpoint,creds){
   const session=creds||credentials();
   if(!session)throw Error('Este dispositivo no tiene la impresora y la identidad V22 registradas.');
-  const r=await fetch(session.p.url.replace(/\/$/,'')+endpoint,{
+  const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(session.p.url.replace(/\/$/,'')+endpoint,{
    method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
    headers:{'Authorization':'Bearer '+session.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},
    body:JSON.stringify(Object.assign({},session.d,action)),signal:AbortSignal.timeout(16000)
@@ -165,7 +165,7 @@
   }finally{checking=false;}
  }
  async function fetchPublic(){
-  const response=await fetch(PUBLIC_URL+'?adminCheck='+Date.now(),{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(12000)});
+  const response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(PUBLIC_URL+'?adminCheck='+Date.now(),{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw Error('GitHub Pages no respondió al consultar el catálogo público.');
   const json=await response.json();
   if(!json||json.version!==25||!Array.isArray(json.products))throw Error('El catálogo público tiene un formato inesperado.');

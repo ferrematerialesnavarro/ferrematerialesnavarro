@@ -32,7 +32,7 @@ function accept(x){
  return true;
 }
 async function post(c,data){
- const r=await fetch(c.p.url.replace(/\/$/,'')+'/productos',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,...data}),signal:AbortSignal.timeout(15000)});
+ const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.p.url.replace(/\/$/,'')+'/productos',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,...data}),signal:AbortSignal.timeout(15000)});
  let x;try{x=await r.json()}catch{}
  if(!r.ok||!x?.ok||!valid(x))throw Error(x?.version===undefined&&x?.error==='Operación no permitida'?'Instala el módulo de fichas V3095 en Windows y reinicia el puente.':x?.error||'No se confirmó la corrección en Windows.');
  const now=creds();if(!now||now.d.deviceId!==c.d.deviceId||now.p.token!==c.p.token)throw Error('Cambió la caja. Vuelve a consultar.');
@@ -42,7 +42,7 @@ async function refresh(){
  if(reading||busy)return;reading=true;
  try{
   const c=creds();
-  const requests=[fetch('./fichas-oficiales-v3095.json?v='+Date.now(),{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(7000)}).then(r=>r.ok?r.json():null)];
+  const requests=[window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch('./fichas-oficiales-v3095.json?v='+Date.now(),{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(7000)}).then(r=>r.ok?r.json():null)];
   if(c)requests.push(post(c,{action:'ficha-list'}));
   const results=await Promise.allSettled(requests);
   const mirror=results[0];if(mirror.status==='fulfilled'&&valid(mirror.value)){mirrorRevision=mirror.value.revision;accept(mirror.value)}

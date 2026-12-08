@@ -43,7 +43,7 @@
   if(publicLoading)return publicLoading;
   publicLoading=(async()=>{
    try{
-    const response=await fetch(PUBLIC_URL,{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
+    const response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(PUBLIC_URL,{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error('Existencias no disponibles');
     const data=await response.json(),next=snapshot(data);
     if(!next||publicStock&&Date.parse(next.at)<Date.parse(publicStock.at))throw Error('Publicación de existencias incompleta o anterior');
@@ -103,7 +103,7 @@
   const p=printer();
   if(!p)throw Error('Vincula la impresora en esta misma aplicación para ajustar inventario.');
   const d=device();
-  const res=await fetch(p.url.replace(/\/$/,'')+'/inventario',{
+  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(p.url.replace(/\/$/,'')+'/inventario',{
    method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
    headers:{'Authorization':'Bearer '+p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},
    body:JSON.stringify({...d,...input}),signal:AbortSignal.timeout(15000)

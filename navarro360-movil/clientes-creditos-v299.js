@@ -53,7 +53,7 @@ function put(box,type,r){if(caja()!==box)throw Error('Caja sin autorización');c
  function current(ctx){if(!ctx||context()?.key!==ctx.key)throw Error('Cambió la caja o la vinculación.');}
  async function request(ctx,body){
   current(ctx);
-  const res=await fetch(ctx.url+'/creditos-v30',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...body,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken}),signal:AbortSignal.timeout(15000)});
+  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(ctx.url+'/creditos-v30',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...body,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken}),signal:AbortSignal.timeout(15000)});
   let x;try{x=await res.json()}catch{}
   current(ctx);
   if(!res.ok||x?.ok!==true||x.box!==ctx.box)throw Object.assign(Error(res.status===404?'El puente aún no tiene el módulo de créditos V30.':x?.error||'No se confirmó la comunicación con Windows.'),{status:res.status});

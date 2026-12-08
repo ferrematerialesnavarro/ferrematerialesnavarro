@@ -13,7 +13,7 @@
  async function post(input){
   const creds=credentials();
   if(!creds)throw Error('Este dispositivo no tiene registrada la impresora y su caja de Inventario V22.');
-  const r=await fetch(creds.p.url.replace(/\/$/,'')+'/productos',{
+  const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(creds.p.url.replace(/\/$/,'')+'/productos',{
    method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
    headers:{Authorization:'Bearer '+creds.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},
    body:JSON.stringify({...creds.d,...input}),signal:AbortSignal.timeout(20000)
