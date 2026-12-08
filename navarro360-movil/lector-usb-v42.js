@@ -20,7 +20,10 @@ function lookup(raw){
  }
  return null;
 }
-let feedbackEpoch=0;
+let feedbackEpoch=0,pendingLookup=null;
+function cancelLookup(){if(pendingLookup){pendingLookup=null;announce('Consulta anterior cancelada; no se agregó ningún producto.',true)}}
+function cartSignature(){try{return JSON.stringify(['navarro_cart_v1','navarro_clavos_importe_v1','navarro_importes_cents_v1','navarro360_precio_caja_activa_v1'].map(k=>localStorage.getItem(k)))}catch{return null}}
+function pendingSafe(job){return pendingLookup===job&&job.signature!==null&&cartSignature()===job.signature&&!document.hidden&&document.activeElement===job.el&&!job.el.value.trim()&&job.el.isConnected&&window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()&&window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()!==true&&!document.querySelector('dialog[open],.nv3079-modal,#nav-cart-quantity-overlay:not([hidden]),#nv23-mask:not([hidden]),#nv-draft-overlay:not([hidden])')}
 function announce(message,error){
  feedbackEpoch++;
  let node=document.getElementById('nav-usb-feedback');
@@ -70,11 +73,25 @@ function finish(el,byEnter){
  if(!product){
   const sync=window.NAVARRO_ALTAS_SYNC_V3083;
   if(sync?.authorized?.()){
-   announce('Consultando altas recientes. Si aparece el producto, vuelve a escanearlo.',true);
-   const epoch=feedbackEpoch;reset(el);void sync.refreshIfNeeded().then(()=>{if(epoch!==feedbackEpoch||el.value.trim())return;const found=lookup(raw);if(found)announce('✓ '+found.name+' disponible. Escanea nuevamente para cobrar.',false);else announce('Código no encontrado en el catálogo: '+raw+'. No se agregó.',true)}).catch(()=>{});return;
+   announce('Consultando altas recientes…',false);
+   reset(el);const job={el,signature:cartSignature()};pendingLookup=job;
+   let deadline;
+   const wait=new Promise(resolve=>{deadline=setTimeout(()=>resolve(false),6500)});
+   void Promise.race([Promise.resolve().then(()=>sync.refreshIfNeeded(true)),wait]).then(ok=>{
+    if(pendingLookup!==job)return;
+    if(!pendingSafe(job)){cancelLookup();return}
+    pendingLookup=null;
+    const found=ok&&lookup(raw);
+    if(found){addConfirmed(found,el);return}
+    announce(ok?'Código no encontrado: '+raw+'. No se agregó.':'No se pudo verificar el alta de '+raw+'. No se agregó.',true);
+   }).catch(()=>{if(pendingLookup===job){pendingLookup=null;announce('No se pudo consultar el alta. No se agregó.',true)}}).finally(()=>clearTimeout(deadline));
+   return;
   }
   announce('Código no registrado: '+raw+'. No se agregó.',true);reset(el);return
  }
+ addConfirmed(product,el);
+}
+function addConfirmed(product,el){
  if(typeof window.NAVARRO_ESCANER_AGREGAR!=='function'){announce('El carrito aún no está listo para recibir el escaneo.',true);reset(el);return}
  if(lastAdd.code===product.code&&Date.now()-lastAdd.at<380){reset(el,product.code);window.NAVARRO_FICHA_ESCANEO_V3092?.mostrar?.(el);return}
  busy=true;
@@ -89,7 +106,11 @@ function finish(el,byEnter){
  busy=false;reset(el,result?.ok?product.code:undefined);
  if(result?.ok)window.NAVARRO_FICHA_ESCANEO_V3092?.mostrar?.(el);
 }
+document.addEventListener('pointerdown',cancelLookup,true);
+document.addEventListener('focusin',e=>{if(pendingLookup&&e.target!==pendingLookup.el)cancelLookup()},true);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelLookup()});
 document.addEventListener('keydown',e=>{
+ if(pendingLookup)cancelLookup();
  const el=e.target.closest?.(SELECTOR);if(!el||e.isComposing)return;
  if(e.key==='Enter'||e.key==='Tab'){
   const code=el.value.trim();
@@ -98,6 +119,7 @@ document.addEventListener('keydown',e=>{
  }
 },true);
 document.addEventListener('input',e=>{
+ if(pendingLookup)cancelLookup();
  const el=e.target.closest?.(SELECTOR);if(!el||busy||e.isComposing)return;
  const v=el.value;
  if(!/^\d{1,20}$/.test(v)){trace={el:null,last:0,count:0};clearTimeout(timer);return}

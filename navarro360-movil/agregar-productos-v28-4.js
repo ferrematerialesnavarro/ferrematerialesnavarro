@@ -5,7 +5,7 @@
  const CATS=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
  const RE_CODE=/^\d{5,30}$/, RE_TOKEN=/^[a-f0-9]{64}$/, RE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
  let busy=false,loading=false,photoPending=false;
- let loadPromise=null,lastAttempt=0,lastSuccess=0,failures=0,mutation=0;
+ let loadPromise=null,lastAttempt=0,lastSuccess=0,failures=0,mutation=0,lastSnapshot='',lastSnapshotKey='',lastForced=0;
  const authorized=()=>!!smart.key();
  function pair(){try{const p=JSON.parse(localStorage.getItem(PAIR_KEY)||'null');return p&&/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)&&RE_TOKEN.test(p.token)?p:null;}catch{return null;}}
  function device(){try{const d=JSON.parse(localStorage.getItem(DEVICE_KEY)||'null');return d&&RE_UUID.test(d.deviceId)&&RE_TOKEN.test(d.deviceToken)?d:null;}catch{return null;}}
@@ -471,15 +471,26 @@
      if(++pages>35)throw Error('Demasiados productos.');
     }while(cursor!==null&&cursor!==undefined);
     if(generation!==mutation)return false; // No aplicar una lectura que comenzó antes de registrar un producto.
-    window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply(rows);
+    const store=window.NAVARRO_NUEVOS_PRODUCTOS_V23;
+    if(!store)throw Error('Catálogo todavía no disponible.');
+    const signature=JSON.stringify(rows);
+    if(signature!==lastSnapshot||key!==lastSnapshotKey||rows.some(r=>!store.get(String(r.code)))) {
+     store.apply(rows);lastSnapshot=signature;lastSnapshotKey=key;
+    }
     lastSuccess=Date.now();failures=0;return true;
    }catch(e){failures=Math.min(failures+1,4);return false}
   })().finally(()=>{loading=false;loadPromise=null});
   return loadPromise;
  }
- function refreshIfNeeded(){
+ function refreshIfNeeded(force=false){
   if(loadPromise)return loadPromise;
-  if(!authorized()||Date.now()-lastAttempt<Math.min(60000,6000*Math.pow(2,failures)))return Promise.resolve(false);
+  if(!authorized())return Promise.resolve(false);
+  const now=Date.now();
+  if(force===true){
+   if(lastForced&&now-lastForced<1200)return Promise.resolve(false);
+   lastForced=now;return load();
+  }
+  if(now-lastAttempt<Math.min(60000,4000*Math.pow(2,failures)))return Promise.resolve(false);
   return load();
  }
  function resetForm(){form.reset();photoPending=false;generated='';labelSvg='';preview.hidden=true;}
@@ -500,6 +511,7 @@
   if(!RE_CODE.test(code)||name.length<3||!Number.isFinite(price)||price<=0||!Number.isFinite(stock)||stock<0){status('Revisa los datos del producto.');return;}
   if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains(code)){status('Ya existe ese código. Usa Ajustar stock.');return;}
   let privateData;try{privateData=smart.before(name,e.submitter)}catch(e){status(e.message);return}if(!privateData)return;
+  let showAfter=null;
   busy=true;form.inert=true;save.disabled=true;status('Guardando en Windows…');
   try{
    const photo=nv28Data||'';
@@ -509,15 +521,16 @@
    window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply([result.product]);
    const available=window.NAVARRO_CATALOGO_V3083?.get?.(code);
    if(!available||available.name!==String(result.product.name||'').trim()||available.cents!==Math.round(Number(result.product.price)*100))throw Error('Windows guardó la ficha, pero no se confirmó su disponibilidad local. Consulta antes de repetir.');
-   smart.saved({code,name,price,stock,cat,unit,published:result.published,internal:generated===code},privateData);
+   const saved=smart.saved({code,name,price,stock,cat,unit,published:result.published,internal:generated===code},privateData);
+   if(saved?.show)showAfter=code;
    if(result.published)window.NAVARRO_PUBLICOS_V25?.recargar();load().catch(()=>{});
   }catch(error){status((error.message||'No se pudo guardar el producto.')+' Consulta el código antes de reintentar. Se conserva el borrador.');load().catch(()=>{});}
-  finally{busy=false;form.inert=false;smart.refresh();}
+  finally{busy=false;form.inert=false;smart.refresh();if(showAfter&&smart.valid())smart.showSaved(showAfter);}
  });
  visible();window.addEventListener('pageshow',()=>{visible();void refreshIfNeeded()});window.addEventListener('navarro:stock-refresh',()=>{visible();if(!document.hidden)void refreshIfNeeded()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshIfNeeded()});window.addEventListener('online',()=>{lastAttempt=0;failures=0;void refreshIfNeeded()});
  setTimeout(()=>{visible();void refreshIfNeeded()},1500);
- setInterval(()=>{if(!document.hidden){visible();void refreshIfNeeded()}},8000);
+ setInterval(()=>{if(!document.hidden){visible();void refreshIfNeeded()}},5000);
  window.NAVARRO_ALTAS_SYNC_V3083=Object.freeze({authorized,refreshIfNeeded,estado:()=>({lastSuccess,loading,failures})});
  window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,recargar:load});
 })();

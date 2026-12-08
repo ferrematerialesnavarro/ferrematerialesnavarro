@@ -843,7 +843,7 @@ q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat
 // El menú de tipos permanece abierto en las categorías correspondientes.
 q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(!btn)return;stopScanReading();scanCardCode='';subcat=btn.dataset.sub;nameLimit=LIMIT;renderFilters();renderProducts()});
 // V3074: ambas barras comparten texto y botón de borrado, independiente del carrito.
-function syncSearchField(value){
+function syncSearchField(value,immediate=false){
  const wasReading=scanReading;
  stopScanReading();
  if(String(value).trim())scanCardCode='';
@@ -852,7 +852,7 @@ function syncSearchField(value){
  for(const id of ['clear-search','clear-search-mobile']){const button=document.getElementById(id);if(button){button.hidden=!value;button.style.display=value?'inline-flex':'none';}}
  // Un lector HID teclea de forma progresiva: nunca presentar coincidencias de prefijos
  // (incluido 00 de PRODUCTOS VARIOS). Solo mostrar la búsqueda numérica completa.
- if(desktopRegister()&&/^\d{1,20}$/.test(String(value).trim())){
+ if(!immediate&&desktopRegister()&&/^\d{1,20}$/.test(String(value).trim())){
   scanReading=true;
   if(!wasReading)renderProducts();
   const expected=value;
@@ -947,6 +947,16 @@ function openLastScanCard(){
 }
 window.NAVARRO_FICHA_ESCANEO_V3092=Object.freeze({registrar:registerScanCard,completar:completeScanCard,mostrar:revealScanCard,verUltimo:openLastScanCard,ultimo:()=>desktopRegister()?lastScanCode:''});
 q('#nv3092-dismiss')?.addEventListener('click',()=>{scanCardCode='';renderProducts();focusProductSearch(q('#search'))});
+// Consultar una ficha confirmada sin registrarla como venta ni simular una lectura USB.
+window.NAVARRO_MOSTRAR_ALTA_V3096=code=>{
+ const id=canonicalCode(code);if(!dictionary.has(id)||id==='00000')return false;
+ if(q('#drawer')?.classList.contains('open')&&!cartDocked)closeCart();
+ scanCardCode='';syncSearchField(id,true);
+ const card=q('#products article[data-card="'+id+'"]');
+ if(!card)return false;
+ card.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+ return true;
+};
 function clearSearchField(input){
  input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));focusWithoutScroll(input);
 }

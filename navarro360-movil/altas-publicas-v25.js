@@ -2,7 +2,7 @@
    NO ofrece operaciones de escritura ni lee la identidad de la impresora. */
 (()=>{'use strict';
  const URL_PUBLIC='./altas-publicas-v25/catalogo.json';
- let loading=null,lastTime='',ready=false,lastSuccess=null,lastError=null,publicRows=new Map();
+ let loading=null,lastTime='',ready=false,lastSuccess=null,lastError=null,publicRows=new Map(),lastSignature='';
  async function update(){
   if(loading)return loading;
   loading=(async()=>{
@@ -24,10 +24,14 @@
    const nextRows=new Map(rows.map(p=>[p.code,p]));
    if(nextRows.size!==rows.length)throw Error('Hay códigos públicos duplicados; se conserva el catálogo anterior.');
    if(typeof window.NAVARRO_NUEVOS_PRODUCTOS_V23?.replacePublished!=='function')throw Error('Catálogo principal aún no disponible.');
-   window.NAVARRO_NUEVOS_PRODUCTOS_V23.replacePublished(rows,data.aliases);
+   const incoming=Date.parse(data.updatedAt||''),previous=Date.parse(lastTime);
+   if(Number.isFinite(previous)&&(!Number.isFinite(incoming)||incoming<previous))throw Error('Catálogo público anterior; se conserva la última versión válida.');
+   const signature=JSON.stringify([rows,data.aliases]);
+   if(!ready||signature!==lastSignature){window.NAVARRO_NUEVOS_PRODUCTOS_V23.replacePublished(rows,data.aliases);lastSignature=signature;}
    publicRows=nextRows;lastTime=String(data.updatedAt||'');ready=true;lastSuccess=new Date().toISOString();lastError=null;
+   window.dispatchEvent(new Event('navarro:altas-publicas-v3096'));
    return true;
-  }catch(err){lastError=err?.message||'Sin conexión';return false;}
+  }catch(err){lastError=err?.message||'Sin conexión';window.dispatchEvent(new Event('navarro:altas-publicas-v3096'));return false;}
   })().finally(()=>{loading=null;});
   return loading;
  }
@@ -35,6 +39,6 @@
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)update();});
  window.addEventListener('online',update);
  window.addEventListener('pageshow',update);
- setInterval(()=>{if(!document.hidden)update();},60000);
+ setInterval(()=>{if(!document.hidden)update();},15000);
  window.NAVARRO_PUBLICOS_V25=Object.freeze({version:25,recargar:update,estado:()=>({listo:ready,actualizado:lastTime,ultimaConsulta:lastSuccess,error:lastError,consultando:!!loading,total:publicRows.size}),listar:()=>Array.from(publicRows.values(),p=>({...p})),verificar:(code)=>{const p=publicRows.get(String(code));return p?{code:p.code,name:p.name,price:p.price,stock:p.stock}:null;}});
 })();
