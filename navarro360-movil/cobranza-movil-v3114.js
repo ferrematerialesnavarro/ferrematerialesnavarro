@@ -67,14 +67,14 @@ style.textContent+='#nv3115-express[hidden]{display:none!important}#nv3115-expre
 let frame=0;
 function refresh(){
  frame=0;
- const show=enabled&&mobile.matches&&linked()&&opened()&&!!api()?.count?.();
+ const permitted=enabled&&mobile.matches&&linked()&&opened(),show=permitted&&!!api()?.count?.();
  drawer.classList.toggle('nv3114-mobile',show);
- nav.hidden=!show||keyboardOpen();express.hidden=!show;
- if(!show)return;
+ nav.hidden=!show||keyboardOpen();express.hidden=!permitted||(!show&&!visible($('nv3080-undo'))&&!visible($('nv-draft-entry')));
+ if(!permitted)return;
  const value=currentTotal();if(total.textContent!==value)total.textContent=value;
  const blocked=busy();
  for(const b of grid.querySelectorAll('button'))if(b.disabled!==blocked)b.disabled=blocked;
- for(const [key,b] of shortcuts){const real=key==='cash'?$('nv-ce-v2')?.querySelector('[data-nv-payment-method="cash"]'):$(key==='undo'?'nv3080-undo':'nv-draft-entry');b.hidden=key==='undo'&&!visible(real);b.disabled=blocked||!visible(real)||real.disabled;}
+ for(const [key,b] of shortcuts){const real=key==='cash'?$('nv-ce-v2')?.querySelector('[data-nv-payment-method="cash"]'):$(key==='undo'?'nv3080-undo':'nv-draft-entry');b.hidden=key==='cash'&&!show||key==='undo'&&!visible(real);b.disabled=blocked||!visible(real)||real.disabled;}
 }
 function schedule(){if(!frame)frame=requestAnimationFrame(refresh)}
 new MutationObserver(schedule).observe(drawer,{attributes:true,attributeFilter:['class','aria-hidden']});

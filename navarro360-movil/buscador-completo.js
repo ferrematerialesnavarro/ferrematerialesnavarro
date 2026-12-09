@@ -231,7 +231,7 @@
       if(matches.length){
         const best=Math.min(...matches.map(x=>x.d)),plausible=matches.filter(x=>x.d===best);
         if(plausible.length===1){
-          const hit=plausible[0];lastCorrection=tk[hit.i]+' → '+hit.word;tk[hit.i]=hit.word;selected=hit.hits;
+          const hit=plausible[0];lastCorrection=tk[hit.i]+' → '+hit.word;tk[hit.i]=hit.word;selected=[...matching(tk.map(findToken),dictionary),...fresh.filter(row=>tk.every(t=>tokenMatches(row,t)))];
         }else{
           // Si hay varias palabras posibles, sugerir búsquedas, nunca elegir producto automáticamente.
           lastAlternatives=[...new Set(plausible.slice(0,6).map(x=>tk.map((t,i)=>i===x.i?x.word:t).join(' ').replace(/(\d)\+(\d)/g,'$1 $2')))];

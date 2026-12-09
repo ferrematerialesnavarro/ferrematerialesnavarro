@@ -296,7 +296,7 @@ function render(){
  if(!esInvitado()&&method==='cash'&&cashAuto)cash.value=q.count?(q.total/100).toFixed(2):'';
  const amount=parseMoney(cash.value);
  const tips=$('nv3115-cash-suggestions');if(tips){
-  const suggested=esInvitado()||method!=='cash'||!q.count?[]:[20,50,100,200,500,1000].filter(n=>n*100>q.total).slice(0,2);
+  const suggested=esInvitado()||method!=='cash'||!q.count||!matchMedia('(pointer:coarse)').matches?[]:[20,50,100,200,500,1000].filter(n=>n*100>q.total).slice(0,2);
   const key=String(q.total)+':'+suggested.join(',');if(tips.dataset.key!==key){tips.dataset.key=key;tips.replaceChildren();for(const n of suggested){const b=document.createElement('button');b.type='button';b.dataset.cash=String(n);b.textContent='Recibe '+money(n*100)+' · Cambio '+money(n*100-q.total);tips.append(b)}}tips.hidden=!suggested.length||esInvitado();
  }
  const result=$('nv-ce-v2-result'),apply=$('nv-ce-v2-apply');
