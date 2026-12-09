@@ -31,11 +31,12 @@ function notaPedido(){
  return {card:'IMPORTANTE: llevar terminal para el cobro.',transfer:'Transferencia pendiente de verificar.',cash:'Cobrar en efectivo al entregar.'}[paymentConfirmation.requested]||'';
 }
 function clearPayment(){paymentConfirmation=null;cashAuto=true;window.NAVARRO_CLIENTES_V299?.clear?.();if(view?.method)view.method.value='cash';const cash=$('nv-ce-v2-cash');if(cash)cash.value='';}
+function pendiente(method){return method==='credit'||method==='receivable'}
 function confirmedMethodForTicket(job){
  if(!paymentConfirmation||!job)return null;
  try{
   const method=paymentConfirmation.method;
-  const validStatus=method==='credit'?job.state==='cobrar':job.state==='pagado';
+  const validStatus=pendiente(method)?job.state==='cobrar':job.state==='pagado';
   if(!validStatus||paymentConfirmation.tag!==fingerprint()||
      Number(job.subtotal)+Number(job.flete)!==quote().total)return null;
   return method;
@@ -104,7 +105,7 @@ function quote(){
  if(!Number.isSafeInteger(total)||total<=0)throw Error('Total de venta no válido.');
  return {subtotal,flete:fee,total,count:entries.length,rows,delivery};
 }
-function enviarDomicilio(method){return ['cash','card','transfer','credit'].includes(method) && $('nv-cobro-domicilio')?.checked}
+function enviarDomicilio(method){return ['cash','card','transfer','credit','receivable'].includes(method) && $('nv-cobro-domicilio')?.checked}
 function guestPaymentLabel(delivery){return delivery?'Pagar al recibir':'Pagar en sucursal'}
 function guestPaymentNote(method,delivery){return method==='transfer'?'Transferencia pendiente de verificar.':method==='card'?(delivery?'Paga con tarjeta al recibir tu pedido.':'Paga con tarjeta en sucursal.'):method==='cash'?(delivery?'Pago en efectivo al recibir.':'Pago en efectivo al recoger.'):(delivery?'Paga cuando recibas tu pedido.':'Paga al recoger tu pedido.');}
 function textoPedido(q,method='transfer',guest=esInvitado()){
@@ -131,9 +132,9 @@ function textoPedido(q,method='transfer',guest=esInvitado()){
   if(q.delivery.phone)lines.push('📱 Teléfono: '+q.delivery.phone);
  }
  const cash=method==='cash',card=method==='card';
- const paid=!guest&&method!=='credit';
- if(guest){const delivery=q.delivery.delivery;lines.push('', 'Método de pago: '+({cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',credit:guestPaymentLabel(delivery).toUpperCase()})[method], '⏳ *ESTADO: PENDIENTE DE PAGO*',guestPaymentNote(method,delivery));if(delivery&&card)lines.push('IMPORTANTE: LLEVAR TERMINAL PARA COBRAR AL ENTREGAR');return lines.join('\n')}
- lines.push('',cash?'💵 *Método de pago: EFECTIVO*':card?'💳 *Método de pago: TARJETA*':method==='credit'?'Método de pago: POR DEFINIR':'💳 *Método de pago: TRANSFERENCIA*',paid?'✅ *ESTADO: PAGADO*':'⏳ *ESTADO: POR COBRAR*',paid?'🚚 *ENTREGAR SIN COBRAR*':cash?'🚚 *COBRAR AL ENTREGAR*':card?'🚚 *IMPORTANTE: LLEVAR TERMINAL PARA COBRAR AL ENTREGAR*':method==='credit'?'Cobro pendiente.':'Depósito por verificar.');
+ const paid=!guest&&!pendiente(method);
+ if(guest){const delivery=q.delivery.delivery;lines.push('', 'Método de pago: '+({cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',receivable:guestPaymentLabel(delivery).toUpperCase()})[method], '⏳ *ESTADO: PENDIENTE DE PAGO*',guestPaymentNote(method,delivery));if(delivery&&card)lines.push('IMPORTANTE: LLEVAR TERMINAL PARA COBRAR AL ENTREGAR');return lines.join('\n')}
+ lines.push('',cash?'💵 *Método de pago: EFECTIVO*':card?'💳 *Método de pago: TARJETA*':method==='credit'?'Método de pago: CRÉDITO':method==='receivable'?'Método de pago: POR COBRAR':'💳 *Método de pago: TRANSFERENCIA*',paid?'✅ *ESTADO: PAGADO*':'⏳ *ESTADO: POR COBRAR*',paid?'🚚 *ENTREGAR SIN COBRAR*':cash?'🚚 *COBRAR AL ENTREGAR*':card?'🚚 *IMPORTANTE: LLEVAR TERMINAL PARA COBRAR AL ENTREGAR*':method==='credit'?'Venta a crédito.':method==='receivable'?'Cobro pendiente.':'Depósito por verificar.');
  return lines.join('\n');
 }
 
@@ -174,7 +175,7 @@ function ventaShare(job,method,guest){
  lines.push('','Subtotal: '+money(job.subtotal),'Flete: '+money(job.flete),'*TOTAL: '+money(job.subtotal+job.flete)+'*');
  if(job.address)lines.push('Dirección: '+job.address);
  if(job.phone)lines.push('Teléfono: '+job.phone);
- const label={cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',credit:'POR COBRAR',unknown:'SIN CLASIFICAR'}[method]||'SIN CLASIFICAR';
+ const label={cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',credit:job.creditClientId?'CRÉDITO':'POR COBRAR',receivable:'POR COBRAR',unknown:'SIN CLASIFICAR'}[method]||'SIN CLASIFICAR';
  lines.push('Método registrado: '+label,'ESTADO REGISTRADO: '+({pagado:'PAGADO',cobrar:'POR COBRAR',none:'SIN ESPECIFICAR'}[job.state]||'SIN ESPECIFICAR'),'Gracias por su preferencia.');
  return {text:lines.join('\n'),guest:!!guest,folio:ref,kind:'venta',at:new Date().toISOString()};
 }
@@ -228,7 +229,7 @@ function parseMoney(v){
 }
 
 function resolvePayment(method,guest,total,raw){
- if(!['cash','card','transfer','credit'].includes(method))method='cash';
+ if(!['cash','card','transfer','credit','receivable'].includes(method))method='cash';
  if(!Number.isSafeInteger(total)||total<=0)throw Error('Agrega productos antes de finalizar.');
  let received=null,change=null;
  if(!guest&&method==='cash'){
@@ -237,7 +238,7 @@ function resolvePayment(method,guest,total,raw){
   if(received<total)throw Error('El efectivo recibido es menor al total de la venta.');
   change=received-total;
  }
- return {method:guest?'credit':method,requested:method,state:guest||method==='credit'?'cobrar':'pagado',received,change};
+ return {method:guest||method==='receivable'?'credit':method,requested:method,state:guest||pendiente(method)?'cobrar':'pagado',received,change};
 }
 
 function announce(s,bad){
@@ -298,9 +299,11 @@ function render(){
  const guest=esInvitado();
  const delivery=!!$('nv-cobro-domicilio')?.checked;
  const payLabel=guest?guestPaymentLabel(delivery):'Por cobrar';
- const creditButton=root.querySelector('[data-nv-payment-method="credit"]');
+ root.querySelector('[data-nv-payment-method="credit"]').hidden=guest;
+ view.method.querySelector('option[value="credit"]').disabled=guest;
+ const creditButton=root.querySelector('[data-nv-payment-method="receivable"]');
  if(creditButton&&creditButton.textContent!=='🧾 '+payLabel)creditButton.textContent='🧾 '+payLabel;
- const option=view.method.querySelector('option[value="credit"]');if(option)option.textContent='🧾 '+payLabel;
+ const option=view.method.querySelector('option[value="receivable"]');if(option)option.textContent='🧾 '+payLabel;
  const pick=$('nv3087-pickup'),ship=$('nv3087-delivery'),choice=$('nv3087-receive');
  if(choice){choice.hidden=!guest;pick.setAttribute('aria-pressed',String(!delivery));ship.setAttribute('aria-pressed',String(delivery));}
  const creditStatus=$('nv-credit-client-status');
@@ -316,7 +319,7 @@ function render(){
  $('nv-aviso-enviar').textContent=guest?'Confirma tu pedido para enviarlo a la ferretería. Después podrás compartir el ticket por WhatsApp.':'Envía el ticket por WhatsApp para avisar al negocio y que prepare tu pedido. Si eres de caja, elige el grupo Pedidos.';
  apply.hidden=!enviarPorWhatsApp&&!guest;
  apply.textContent=guest?'Confirmar pedido':enviarPorWhatsApp?'Confirmar pedido y abrir WhatsApp':'Continuar';
- const current=guest||method==='credit'?'cobrar':'pagado';
+ const current=guest||pendiente(method)?'cobrar':'pagado';
  $('nv-ce-v2-ticket-state').textContent=guest?'El pago se confirmará con la ferretería.':current==='pagado'?'Al finalizar: PAGADO':current==='cobrar'?'Al finalizar: POR COBRAR':'Estado actual del ticket: sin especificar';
  $('nv-ce-v2-cash-section').hidden=guest||method!=='cash';
  $('nv-guest-transfer').hidden=method!=='transfer';
@@ -402,8 +405,8 @@ function mount(){
    '<div class="nv-ce-v2-total"><span>Total actual</span><strong id="nv-ce-v2-total">$0.00</strong></div>'+
    '<p id="nv-ce-v2-split" class="nv-ce-v2-subtotal"></p>'+
    '<label for="nv-ce-v2-method">Método</label>'+
-   '<select id="nv-ce-v2-method"><option value="cash">💵 Efectivo</option><option value="transfer">🏦 Transferencia</option><option value="card">💳 Tarjeta de débito o crédito</option><option value="credit">🧾 Por cobrar</option></select>'+
-   '<div class="nv-payment-tiles" role="group" aria-label="Seleccionar forma de pago"><button type="button" data-nv-payment-method="cash" aria-pressed="true">💵 Efectivo</button><button type="button" data-nv-payment-method="transfer" aria-pressed="false">🏦 Transferencia</button><button type="button" data-nv-payment-method="card" aria-pressed="false">💳 Tarjeta</button><button type="button" data-nv-payment-method="credit" aria-pressed="false">🧾 Por cobrar</button></div>'+
+   '<select id="nv-ce-v2-method"><option value="cash">💵 Efectivo</option><option value="transfer">🏦 Transferencia</option><option value="card">💳 Tarjeta de débito o crédito</option><option value="receivable">🧾 Por cobrar</option><option value="credit">Crédito</option></select>'+
+   '<div class="nv-payment-tiles" role="group" aria-label="Seleccionar forma de pago"><button type="button" data-nv-payment-method="cash" aria-pressed="true">💵 Efectivo</button><button type="button" data-nv-payment-method="transfer" aria-pressed="false">🏦 Transferencia</button><button type="button" data-nv-payment-method="card" aria-pressed="false">💳 Tarjeta</button><button type="button" data-nv-payment-method="receivable" aria-pressed="false">🧾 Por cobrar</button><button type="button" data-nv-payment-method="credit" aria-pressed="false">Crédito</button></div>'+
    '<div id="nv-credit-client-slot"></div><p id="nv-credit-client-status" role="status" hidden></p>'+
    '<div id="nv-guest-transfer" hidden><dl><dt>Banco</dt><dd>Banamex</dd><dt>CLABE interbancaria</dt><dd><input readonly aria-label="CLABE interbancaria" value="002320701431657931"></dd><dt>Nombre del beneficiario</dt><dd>Diana Navarro</dd></dl><div id="nv-transfer-instructions" hidden><p>Cuando termines la transferencia, toca el botón y adjunta tu comprobante en el chat de Ferremateriales Navarro.</p><p><a id="nv-proof-link" target="_blank" rel="noopener noreferrer">Enviar pedido y comprobante por WhatsApp</a></p><p><a id="nv-share-order" target="_blank" rel="noopener noreferrer">Compartir pedido en otro chat</a></p><p>Tu pedido queda por cobrar hasta que confirmemos el depósito.</p></div></div>'+
    '<div id="nv-ce-v2-cash-section">'+
