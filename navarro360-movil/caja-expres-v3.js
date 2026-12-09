@@ -406,7 +406,7 @@ function mount(){
    '<p id="nv-ce-v2-split" class="nv-ce-v2-subtotal"></p>'+
    '<label for="nv-ce-v2-method">Método</label>'+
    '<select id="nv-ce-v2-method"><option value="cash">💵 Efectivo</option><option value="transfer">🏦 Transferencia</option><option value="card">💳 Tarjeta de débito o crédito</option><option value="receivable">🧾 Por cobrar</option><option value="credit">Crédito</option></select>'+
-   '<div class="nv-payment-tiles" role="group" aria-label="Seleccionar forma de pago"><button type="button" data-nv-payment-method="cash" aria-pressed="true">💵 Efectivo</button><button type="button" data-nv-payment-method="transfer" aria-pressed="false">🏦 Transferencia</button><button type="button" data-nv-payment-method="card" aria-pressed="false">💳 Tarjeta</button><button type="button" data-nv-payment-method="receivable" aria-pressed="false">🧾 Por cobrar</button><button type="button" data-nv-payment-method="credit" aria-pressed="false">Crédito</button></div>'+
+   '<div class="nv-payment-tiles" role="group" aria-label="Seleccionar forma de pago"><button type="button" data-nv-payment-method="cash" aria-pressed="true">💵 Efectivo</button><button type="button" data-nv-payment-method="card" aria-pressed="false">💳 Tarjeta</button><button type="button" data-nv-payment-method="transfer" aria-pressed="false">🏦 Transferencia</button><button type="button" data-nv-payment-method="receivable" aria-pressed="false">🧾 Por cobrar</button><button type="button" data-nv-payment-method="credit" aria-pressed="false">Crédito</button></div>'+
    '<div id="nv-credit-client-slot"></div><p id="nv-credit-client-status" role="status" hidden></p>'+
    '<div id="nv-guest-transfer" hidden><dl><dt>Banco</dt><dd>Banamex</dd><dt>CLABE interbancaria</dt><dd><input readonly aria-label="CLABE interbancaria" value="002320701431657931"></dd><dt>Nombre del beneficiario</dt><dd>Diana Navarro</dd></dl><div id="nv-transfer-instructions" hidden><p>Cuando termines la transferencia, toca el botón y adjunta tu comprobante en el chat de Ferremateriales Navarro.</p><p><a id="nv-proof-link" target="_blank" rel="noopener noreferrer">Enviar pedido y comprobante por WhatsApp</a></p><p><a id="nv-share-order" target="_blank" rel="noopener noreferrer">Compartir pedido en otro chat</a></p><p>Tu pedido queda por cobrar hasta que confirmemos el depósito.</p></div></div>'+
    '<div id="nv-ce-v2-cash-section">'+
@@ -475,10 +475,29 @@ function mount(){
  const cashInput=$('nv-ce-v2-cash');
  window.NAVARRO_TECLADO_V3079?.attach?.(cashInput,{decimal:2,expanded:false});
  const continueButton=$('nv-ce-v2-apply');
+ const shortcutHint=document.createElement('small');shortcutHint.textContent='F8 Efectivo · ← → elegir pago · Tab / Mayús+Tab navegar · Enter confirmar selección';shortcutHint.style.cssText='display:block;color:#526857;font:12px/1.4 system-ui;margin:6px 0';
+ details.querySelector('.nv-payment-tiles').after(shortcutHint);
+ shortcutHint.hidden=esInvitado()||!matchMedia('(min-width:768px) and (hover:hover) and (pointer:fine)').matches;
+ style.textContent+=' #nv-ce-v2 .nv-payment-tiles button:focus-visible,#nv-cobro-domicilio:focus-visible{outline:3px solid #2463b5;outline-offset:3px}';
  details.addEventListener('keydown',event=>{
-  if(event.key!=='Enter'||event.isComposing)return;
+  if(event.isComposing||event.ctrlKey||event.altKey||event.metaKey||details.inert||submitting||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.())return;
+  const tile=event.target.closest?.('button[data-nv-payment-method]');
+  if(tile&&!esInvitado()&&!event.shiftKey&&['ArrowRight','ArrowLeft','ArrowDown','ArrowUp'].includes(event.key)){
+   const tiles=[...details.querySelectorAll('[data-nv-payment-method]')].filter(x=>!x.hidden&&!x.disabled&&x.getClientRects().length);
+   const index=tiles.indexOf(tile),step=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:event.key==='ArrowDown'?2:-2;
+   if(index<0)return;event.preventDefault();event.stopPropagation();
+   const next=tiles[Math.max(0,Math.min(tiles.length-1,index+step))];
+   if(next!==tile){
+    // Crédito requiere activación deliberada para abrir el expediente del cliente.
+    if(next.dataset.nvPaymentMethod!=='credit')next.click();
+    next.focus({preventScroll:true});
+   }return;
+  }
+  if(event.key!=='Enter')return;
   if(event.repeat){event.preventDefault();return}
-  if(event.target===view.method && !esInvitado() && view.method.value==='cash'){
+  if(tile?.dataset.nvPaymentMethod==='cash'&&!esInvitado()){
+   event.preventDefault();tile.click();cashInput.focus();cashInput.select();
+  }else if(event.target===view.method && !esInvitado() && view.method.value==='cash'){
    event.preventDefault();cashInput.focus();cashInput.select();
   }else if(event.target===cashInput){
    event.preventDefault();render();

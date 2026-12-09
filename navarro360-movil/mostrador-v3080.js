@@ -79,7 +79,7 @@ function init(){
  const bar=el('div',null);bar.id='nv3084-toolbar';bar.hidden=true;
  const searchHost=$('search')?.closest('.search-wrap');if(searchHost)searchHost.before(bar);else products.before(bar);
  const toggle=button('☰ Activar modo mostrador',bar,()=>setCounter(!counter,true));toggle.id='nv3080-counter-toggle';
- el('small','F2 Buscar · F4 Carrito · F8 Cobrar · F9 Terminar sin imprimir',bar);
+ el('small','F2 Buscar · F4 Domicilio · F8 Efectivo · ← → Forma de pago · F9 Terminar sin imprimir',bar);
  const header=$('cart-title')?.parentElement;
  const shortcuts=el('div',null);shortcuts.id='nv3084-jumps';shortcuts.hidden=true;header?.append(shortcuts);
  button('Productos ↑',shortcuts,()=>drawer.scrollTo({top:0,behavior:'auto'}));
@@ -140,11 +140,24 @@ function init(){
  document.addEventListener('keydown',e=>{
   if(!allowed()||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||document.querySelector('.nv3079-modal,#nav-cart-quantity-overlay:not([hidden]),#nav-scan-overlay:not([hidden])'))return;
   if(!wide.matches||!['F2','F4','F8','F9'].includes(e.key)||document.querySelector('#nv23-mask:not([hidden]),#nv-draft-overlay:not([hidden]),dialog[open]'))return;
-  // Solo enfoque y navegación; nunca disparar el cobro o la impresión.
+  if(e.defaultPrevented||busy()||$('nv-ce-v2')?.inert)return;
+  // Los diálogos ajenos al carrito conservan sus teclas. No cerrar ni finalizar desde un atajo.
+  const activeDialog=[...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')].some(x=>x!==drawer&&!x.hidden&&x.getAttribute('aria-hidden')!=='true'&&x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden'&&getComputedStyle(x).display!=='none');
+  if(activeDialog)return;
   e.preventDefault();
   if(e.key==='F2'){const target=counter?$('search'):drawer.classList.contains('open')?input:$('search');window.NAVARRO_CURSOR_CAJA_V3089?.enfocar?.(target)}
-  if(e.key==='F4')$('cart-top')?.click();
-  if(e.key==='F8'||e.key==='F9'){$('cart-top')?.click();const target=e.key==='F8'?$('nv-ce-v2'):$('nv-no-print');if(target&&!target.hidden&&!target.disabled&&target.getClientRects().length){target.scrollIntoView({block:'center'});if(e.key==='F9')target.focus()}}
+  if(e.key==='F4'||e.key==='F8'||e.key==='F9'){
+   if(!drawer.classList.contains('open')&&!dock()?.activo?.())$('cart-top')?.click();
+   const target=e.key==='F4'?$('nv-cobro-domicilio'):e.key==='F8'?$('nv-ce-v2')?.querySelector('[data-nv-payment-method="cash"]'):$('nv-no-print');
+   if(!target||target.disabled||target.closest('[hidden],[inert]')||!target.getClientRects().length)return;
+   if(e.key==='F8'){
+    if(!api()?.count?.())return;
+    // Reutiliza el selector real de pago, no confirma ni finaliza la venta.
+    target.click();
+   }
+   target.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'});
+   target.focus({preventScroll:true});
+  }
  });
  wide.addEventListener?.('change',refresh);window.addEventListener('pageshow',refresh);window.addEventListener('navarro:stock-refresh',refresh);
  window.addEventListener('navarro:cart-updated-v3079',()=>queueMicrotask(refresh));
