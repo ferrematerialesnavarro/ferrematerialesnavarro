@@ -295,6 +295,10 @@ function render(){
  }
  if(!esInvitado()&&method==='cash'&&cashAuto)cash.value=q.count?(q.total/100).toFixed(2):'';
  const amount=parseMoney(cash.value);
+ const tips=$('nv3115-cash-suggestions');if(tips){
+  const suggested=esInvitado()||method!=='cash'||!q.count?[]:[20,50,100,200,500,1000].filter(n=>n*100>q.total).slice(0,2);
+  const key=String(q.total)+':'+suggested.join(',');if(tips.dataset.key!==key){tips.dataset.key=key;tips.replaceChildren();for(const n of suggested){const b=document.createElement('button');b.type='button';b.dataset.cash=String(n);b.textContent='Recibe '+money(n*100)+' · Cambio '+money(n*100-q.total);tips.append(b)}}tips.hidden=!suggested.length||esInvitado();
+ }
  const result=$('nv-ce-v2-result'),apply=$('nv-ce-v2-apply');
  const guest=esInvitado();
  const delivery=!!$('nv-cobro-domicilio')?.checked;
@@ -413,7 +417,7 @@ function mount(){
     '<label for="nv-ce-v2-cash">Efectivo recibido (exacto por defecto)</label>'+
     '<input id="nv-ce-v2-cash" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 500.00" maxlength="12">'+
     '<div class="nv-ce-v2-quick"><button type="button" data-cash="exact">Exacto</button><button type="button" data-cash="50">$50</button><button type="button" data-cash="100">$100</button><button type="button" data-cash="200">$200</button><button type="button" data-cash="500">$500</button><button type="button" data-cash="1000">$1,000</button></div>'+
-   '</div>'+
+   '<div id="nv3115-cash-suggestions" hidden style="display:flex;flex-wrap:wrap;gap:6px;margin:7px 0"></div></div>'+
    '<strong id="nv-ce-v2-result" role="status">Escribe el efectivo recibido.</strong>'+
    '<p id="nv-ce-v2-ticket-state" class="nv-ce-v2-state"></p>'+
    '<p id="nv-aviso-enviar" hidden>Envía el ticket por WhatsApp para avisar al negocio y que prepare tu pedido. Si eres de caja, elige el grupo Pedidos.</p>'+

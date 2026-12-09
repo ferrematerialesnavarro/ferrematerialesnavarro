@@ -110,41 +110,48 @@
     prefixCache.set(token,found);
     return found;
   }
-  // Aproximar solo palabras largas sin coincidencia exacta/prefijo.
-  // Nunca cambiar números, medidas, códigos ni siglas de materiales.
-  const protectedTerms=new Set(['PVC','CPVC','PPR','PEX','ABS','HDPE','PEAD','POLIMEX','TRUPER','PRETUL','FOSET','FOSSET','HERMEX','VOLTECK','FIERO','KLINTEK','EXPERT','ULTRACRAFT']);
-  const fuzzyCache=new Map();
-  const fuzzyBuckets=new Map();
+  // Corrección ortográfica contextual V3115: no aproximar códigos, medidas, siglas ni marcas.
+  const protectedTerms=new Set(['PVC','CPVC','PPR','PEX','ABS','HDPE','PEAD','POLIMEX','TRUPER','PRETUL','FOSET','FOSSET','HERMEX','VOLTECK','FIERO','KLINTEK','EXPERT','ULTRACRAFT','CEMEX','TOLTECA','CALIDRA','NPT','PSI','AWG','MDF','MCA','ACERO','COBRE','LATON','GALVANIZADO']);
+  const fuzzyCache=new Map(),fuzzyBuckets=new Map();
+  const eligible=w=>/^[A-Z]{4,24}$/.test(w)&&!protectedTerms.has(w);
   for(const word of vocabulary){
-    if(!/^[A-Z]{5,24}$/.test(word)||protectedTerms.has(word))continue;
-    const k=word[0]+':'+word.length;
-    if(!fuzzyBuckets.has(k))fuzzyBuckets.set(k,[]);
-    fuzzyBuckets.get(k).push(word);
+    if(!eligible(word))continue;
+    if(!fuzzyBuckets.has(word.length))fuzzyBuckets.set(word.length,[]);
+    fuzzyBuckets.get(word.length).push(word);
   }
   function oneEdit(a,b){
     if(a===b)return true;
     if(Math.abs(a.length-b.length)>1)return false;
     if(a.length===b.length){
-      const dif=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])dif.push(i);
-      return dif.length===1||(dif.length===2&&dif[1]===dif[0]+1&&a[dif[0]]===b[dif[1]]&&a[dif[1]]===b[dif[0]]);
+      let first=-1,second=-1;for(let i=0;i<a.length;i++)if(a[i]!==b[i]){if(first<0)first=i;else if(second<0)second=i;else return false;}
+      return second<0||second===first+1&&a[first]===b[second]&&a[second]===b[first];
     }
     const short=a.length<b.length?a:b,long=a.length<b.length?b:a;
     let i=0;while(i<short.length&&short[i]===long[i])i++;
     return short.slice(i)===long.slice(i+1);
   }
+  function editDistance(a,b){
+    if(a===b)return 0;if(oneEdit(a,b))return 1;
+    if(a.length<8||Math.abs(a.length-b.length)>2)return 3;
+    let prev2=null,prev=Array.from({length:b.length+1},(_,i)=>i);
+    for(let i=1;i<=a.length;i++){
+      const next=[i];for(let j=1;j<=b.length;j++){
+        next[j]=Math.min(prev[j]+1,next[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));
+        if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])next[j]=Math.min(next[j],prev2[j-2]+1);
+      }prev2=prev;prev=next;
+    }return prev[b.length];
+  }
   function fuzzyWords(token){
     if(fuzzyCache.has(token))return fuzzyCache.get(token);
-    if(!/^[A-Z]{5,24}$/.test(token)||protectedTerms.has(token))return [];
+    if(!eligible(token))return [];
     const words=[];
-    for(let n=token.length-1;n<=token.length+1;n++){
-      for(const word of fuzzyBuckets.get(token[0]+':'+n)||[]){
-        if(oneEdit(token,word))words.push(word);
-        if(words.length>3)return []; // Ambigüedad: pedir una búsqueda más específica.
-      }
+    for(let n=token.length-1;n<=token.length+1;n++)for(const word of fuzzyBuckets.get(n)||[]){
+      if(word!==token&&oneEdit(token,word))words.push({word,d:1});
     }
     if(fuzzyCache.size>=100)fuzzyCache.clear();
     fuzzyCache.set(token,words);return words;
   }
+  function tokenMatches(row,t){return row.wordSet.has(t)||(/^[A-Z]{3,}$/.test(t)&&!protectedTerms.has(t)&&row.tk.some(w=>w.startsWith(t)))}
   function matching(groups,dictionary){
     if(!groups.length||groups.some(g=>!g.size))return [];
     const sorted=[...groups].sort((a,b)=>a.size-b.size);
@@ -156,7 +163,7 @@
     }
     return selected;
   }
-  let lastCorrection='';
+  let lastCorrection='',lastAlternatives=[];
   const nameOrder=new Intl.Collator('es',{numeric:true});
   function score(row,q) {
     let value=0;
@@ -171,7 +178,7 @@
     return value;
   }
   function searchByName(raw,dictionary,imgFor) {
-    lastCorrection='';
+    lastCorrection='';lastAlternatives=[];
     const normalized=normalize(raw);
     if(normalized.length<2 || /^\d+$/.test(normalized))return [];
     // Alias de consulta precisos: no alterar el nombre ni el precio de la ficha.
@@ -182,34 +189,51 @@
     if(!tk.length)return [];
     const groups=tk.map(findToken);
     let selected=matching(groups,dictionary);
-    if(!selected.length){
-      // Solo un término sin coincidencias puede corregirse automáticamente.
-      const missing=groups.map((g,i)=>g.size?null:i).filter(i=>i!==null);
-      if(missing.length===1){
-        const i=missing[0],alternatives=fuzzyWords(tk[i]),matches=[];
-        for(const word of alternatives){
-          const adjusted=groups.slice();adjusted[i]=new Set(tokenIndex.get(word)||[]);
-          const candidates=matching(adjusted,dictionary);
-          if(candidates.length)matches.push({word,candidates});
-        }
-        // Si hay varias correcciones plausibles, no adivinar.
-        if(matches.length===1){
-          selected=matches[0].candidates;lastCorrection=tk[i]+' → '+matches[0].word;
-          tk[i]=matches[0].word;
-        }
-      }
-    }
-    // Altas y nombres modificados: buscarlos con la misma normalización y medidas.
-    // No usar una coincidencia parcial de números ni inventar productos.
+    // También indexar temporalmente altas y nombres editados; nunca perderlos por una errata.
     const fresh=[];
     for(const [id,p] of dictionary){
       if(!p||id==='00000'||!/^\d{5,30}$/.test(id)||indexedNames.get(id)===p.name)continue;
       const words=tokens(p.name,true),wordSet=new Set(words);
-      if(tk.every(t=>wordSet.has(t)||(/^[A-Z]{3,}$/.test(t)&&!protectedTerms.has(t)&&words.some(w=>w.startsWith(t))))){
-        fresh.push({id,name:p.name,tk:words,wordSet,flat:words.join(' '),normalized:normalize(p.name,true),generic:!!(verified&&approved.isApproved(id,p.name))});
+      fresh.push({id,name:p.name,tk:words,wordSet,flat:words.join(' '),normalized:normalize(p.name,true),generic:!!(verified&&approved.isApproved(id,p.name))});
+    }
+    selected=[...selected,...fresh.filter(row=>tk.every(t=>tokenMatches(row,t)))];
+    if(!selected.length){
+      // Solo corregir un término que NO exista como palabra exacta. Mantener todas las demás palabras y dimensiones.
+      const freshWords=new Set(fresh.flatMap(row=>row.tk));
+      const candidates=tk.map((t,i)=>eligible(t)&&!tokenIndex.has(t)&&!freshWords.has(t)?i:-1).filter(i=>i>=0);
+      const matches=[];
+      for(const i of candidates){
+        const token=tk[i],rest=groups.filter((_,j)=>i!==j),context=rest.length?matching(rest,dictionary):null;
+        const liveContext=fresh.filter(row=>tk.every((t,j)=>j===i||tokenMatches(row,t)));
+        const possible=new Map(fuzzyWords(token).map(x=>[x.word,x.d]));
+        for(const row of liveContext)for(const w of row.tk)if(eligible(w)&&w!==token&&oneEdit(token,w))possible.set(w,1);
+        const addMatches=distance=>{
+          for(const [word,d] of possible){
+            if(d!==distance)continue;
+            const corrected=groups.slice();corrected[i]=tokenIndex.get(word)||new Set();
+            const hits=[...(context?context.filter(row=>row.wordSet.has(word)):matching(corrected,dictionary)),...liveContext.filter(row=>row.wordSet.has(word))];
+            if(hits.length)matches.push({i,word,d,hits});
+          }
+        };
+        addMatches(1);
+        // Dos errores en palabras largas: solo dentro de un contexto reducido y si no hubo acierto de un error.
+        if(!matches.length&&token.length>=8&&rest.length&&((context?.length||0)+liveContext.length)<=600){
+          for(const row of [...(context||[]),...liveContext])for(const w of row.tk){
+            if(eligible(w)&&w!==token&&!possible.has(w)&&editDistance(token,w)===2)possible.set(w,2);
+          }
+          addMatches(2);
+        }
+      }
+      if(matches.length){
+        const best=Math.min(...matches.map(x=>x.d)),plausible=matches.filter(x=>x.d===best);
+        if(plausible.length===1){
+          const hit=plausible[0];lastCorrection=tk[hit.i]+' → '+hit.word;tk[hit.i]=hit.word;selected=hit.hits;
+        }else{
+          // Si hay varias palabras posibles, sugerir búsquedas, nunca elegir producto automáticamente.
+          lastAlternatives=[...new Set(plausible.slice(0,6).map(x=>tk.map((t,i)=>i===x.i?x.word:t).join(' ').replace(/(\d)\+(\d)/g,'$1 $2')))];
+        }
       }
     }
-    selected=[...selected,...fresh];
     const q={tk,normalized,phrase:tk.join(' ')};
     // No ocultar productos del Grupo Truper: mostrar todos los nombres relacionados.
     // La procedencia prevalece sobre la relevancia para que los genéricos siempre
@@ -230,8 +254,9 @@
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3073-genericos-y-nombres',
+    version:'3115-ortografia-contextual',
     correction:()=>lastCorrection,
+    alternatives:()=>lastAlternatives.slice(),
     total:rows.length,
     genericos:rows.filter(x=>x.generic).length,
     protegidos:rows.filter(x=>!x.generic).length,
@@ -322,6 +347,7 @@ function suggest(raw){
  const tk=tokens(raw);if(!tk.length)return [];
  const consistent=window.NAVARRO_CATALOGO_V3083?.search?.(raw)??buscador.searchByName(raw,suggestDictionary,()=>null);
  const correction=buscador.correction?.()||'';
+ if(!consistent.length){const alternatives=buscador.alternatives?.()||[];if(alternatives.length)return alternatives.map(text=>({type:'word',text,corrected:true}));}
  // Medidas y correcciones siguen el motor principal, sin sugerir otra dimensión.
  if(correction||/\d|[½¼¾]|\b(?:MEDIA|MEDIO|OCTAVO|OCTAVOS|CUARTO|CUARTOS)\b/i.test(raw)){
    return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
