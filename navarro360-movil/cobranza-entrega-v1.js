@@ -166,9 +166,7 @@ function reset(){
 function montarHistorialDomicilios(campo){
  const clave='navarro-domicilios-recientes-v1';
  const telefono=$('nv-cobro-phone');
- const endpoint='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/domicilios';
- const vinculo='navarro-domicilios-caja-v1';
- let ocupado=false,temporizador,revision=0,revalidar=false,repetir=false,fallos=0;
+ let ocupado=false,temporizador,revision=0,repetir=false,fallos=0,cacheRemoto=null;
  const cajas=['COMPUTADORA','PABLO','DIANA','GOLI'];
  const tokenOK=t=>typeof t==='string'&&/^[a-f0-9]{64}$/i.test(t);
  const idOK=t=>typeof t==='string'&&/^[a-f0-9-]{36}$/i.test(t);
@@ -186,71 +184,62 @@ function montarHistorialDomicilios(campo){
    return {par,equipo,box};
   }catch{return null}
  }
- function vinculada(c){
-  try{
-   const a=JSON.parse(localStorage.getItem(vinculo));
-   return c&&a?.id===c.equipo.deviceId&&cajas.includes(a.box)&&(!c.box||a.box===c.box)?a:null;
-  }catch{return null}
+ function almacen(c=credenciales()){return c?clave+'-'+c.equipo.deviceId:null}
+ async function enviar(c,body){
+  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.par.url.replace(/\/$/,'')+'/domicilios-v3109',{
+   method:'POST',cache:'no-store',credentials:'omit',redirect:'error',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+c.par.token,'ngrok-skip-browser-warning':'true'},
+   body:JSON.stringify({deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,...body}),signal:AbortSignal.timeout(14000)});
+  if(!res.ok)throw Object.assign(Error('HTTP '+res.status),{status:res.status});
+  const x=await res.json();
+  if(x?.ok!==true||x.version!==3109||!cajas.includes(x.box)||(c.box&&x.box!==c.box)||typeof x.revision!=='string'||!Number.isSafeInteger(x.total)||x.total<0||x.total>20000)throw Error('Respuesta no confirmada');
+  return x;
  }
- function almacen(){const a=vinculada(credenciales());return a?clave+'-'+a.id:clave}
- async function enviar(body){
-  return window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(endpoint,{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(14000)});
+ async function descargar(c,info,vigente){
+  const rows=[],ids=new Set();let cursor=0;
+  while(cursor!==null){
+   if(!vigente())throw Error('Cambió la caja');
+   const x=await enviar(c,{action:'list',revision:info.revision,cursor});
+   if(x.revision!==info.revision||x.total!==info.total||x.box!==info.box||!Array.isArray(x.rows)||x.rows.length>200||x.rows.some(r=>!registroValido(r)))throw Error('Página inválida');
+   for(const row of x.rows){const k=normalizar(row.direccion);if(ids.has(k))throw Error('Registro duplicado');ids.add(k);rows.push(row);}
+   if(x.cursor!==null&&(!Number.isSafeInteger(x.cursor)||x.cursor<=cursor||x.cursor!==rows.length||x.cursor>=info.total))throw Error('Página incompleta');
+   cursor=x.cursor;
+  }
+  if(rows.length!==info.total)throw Error('Directorio incompleto');
+  return {revision:info.revision,rows,box:info.box,device:c.equipo.deviceId};
  }
  async function sincronizar(){
   const c=credenciales();
-  if(ocupado){repetir=true;return;}
-  if(!c){informar('Domicilios locales · Este navegador aún no reconoce la caja');return}
-  if(!navigator.onLine){informar('Sin internet · Domicilios guardados en este equipo');return}
+  if(ocupado){repetir=true;return}
+  if(!c){cacheRemoto=null;informar('Domicilios compartidos disponibles en cajas vinculadas');return}
+  if(!navigator.onLine){informar('Sin internet · Se conserva el historial local');return}
   ocupado=true;
-  let etapa='identidad local';
-  informar('Comprobando sincronización de domicilios…');
   try{
-   let a=vinculada(c);
-   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('navarro-address:'+c.equipo.deviceToken));
-   const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
-   const vigente=()=>{const n=credenciales();return !!n&&n.equipo.deviceId===c.equipo.deviceId&&n.equipo.deviceToken===c.equipo.deviceToken&&n.par.token===c.par.token&&n.box===c.box;};
-   if(!a||revalidar){
-    etapa='conexión Cloudflare';
-    const destinoPuente=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.resolve(c.par.url.replace(/\/$/,''));
-    // URL.pathname de una raíz HTTPS siempre es '/', incluso sin diagonal explícita.
-    // Solo aceptar el origen autorizado, con o sin la diagonal final.
-    const bridge=String(destinoPuente).replace(/\/$/,'');
-    if(bridge!=='https://api.ferrematerialesnavarro.bid'||!vigente())throw Error('No se confirmó el puente permanente');
-    etapa='reconocimiento de caja en servicio de domicilios';
-    const alta=await enviar({action:'link',bridge,key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
-    if(!alta.ok){fallos++;informar('Reconocimiento de caja pendiente · '+(alta.status===503?'El servicio no pudo consultar el puente':alta.status===403?'La vinculación no fue reconocida':'Respuesta del servicio')+' ('+alta.status+')');return}
-    const {box}=await alta.json();
-    if(!vigente()||!cajas.includes(box)||(c.box&&c.box!==box))throw Error('No se confirmó la identidad de caja');
-    revalidar=false;
-    a={id:c.equipo.deviceId,box};
-    etapa='guardado de vinculación local';
-    const destino=clave+'-'+a.id;
-    if(localStorage.getItem(destino)===null)localStorage.setItem(destino,JSON.stringify(leer(clave)));
-    localStorage.setItem(vinculo,JSON.stringify(a));
+   const vigente=()=>{const n=credenciales();return !!n&&n.equipo.deviceId===c.equipo.deviceId&&n.equipo.deviceToken===c.equipo.deviceToken&&n.par.token===c.par.token&&n.box===c.box};
+   const inicio=revision,origen=almacen(c),base=localStorage.getItem(origen),migracion=origen+'-migrado-v3109';
+   const legacy=localStorage.getItem(migracion)!=='1'?leer(clave):[];
+   const locales=combinar(leer(origen),legacy);
+   let info=await enviar(c,{action:'check'});
+   if(!vigente())return;
+   let remoto=cacheRemoto?.device===c.equipo.deviceId&&cacheRemoto.box===info.box&&cacheRemoto.revision===info.revision?cacheRemoto:await descargar(c,info,vigente);
+   const porCalle=new Map(remoto.rows.map(v=>[normalizar(v.direccion),v]));
+   const cambios=locales.filter(v=>{const a=porCalle.get(normalizar(v.direccion));return !a||(v.at||0)>(a.at||0)||(!a.telefono&&!!v.telefono)});
+   for(let i=0;i<cambios.length;i+=80){
+    if(!vigente())return;
+    info=await enviar(c,{action:'sync',rows:cambios.slice(i,i+80).map(v=>({...v,at:v.at||0}))});
+    if(info.box!==remoto.box)throw Error('Cambió la identidad de caja');
    }
-   etapa='lectura de domicilios locales';
-   const inicio=revision,origen=almacen(),base=localStorage.getItem(origen);
-   const migracion=origen+'-historial-importado';
-   const pendientes=localStorage.getItem(migracion)!=='1'?leer(clave):[];
-   const propios=leer(origen);
-   const reunidos=combinar(propios,pendientes);
-   const lote=reunidos.slice(0,60);
-   etapa='servicio compartido de domicilios';
-   const res=await enviar({action:'sync',box:a.box,key,rows:lote.map(r=>({...r,at:r.at||0}))});
-   if(!res.ok){fallos++;if(res.status===403)revalidar=true;informar('Sincronización pendiente · Error '+res.status);return}
-   etapa='validación de respuesta de domicilios';
-   const {rows}=await res.json();
-   if(!vigente()||origen!==almacen())return;
-   if(!Array.isArray(rows)||rows.length>1000||rows.some(r=>!registroValido(r)))throw Error('Respuesta de domicilios inválida');
+   if(cambios.length)remoto=await descargar(c,info,vigente);
+   if(!vigente())return;
+   cacheRemoto=remoto;
    if(inicio!==revision||base!==localStorage.getItem(origen)){repetir=true;return}
-   etapa='guardado de historial local';
-   const unidos=combinar(reunidos,rows);
-   localStorage.setItem(origen,JSON.stringify(unidos));
+   localStorage.setItem(origen,JSON.stringify(combinar(locales,remoto.rows)));
    localStorage.setItem(migracion,'1');
    fallos=0;
-   informar('Domicilios sincronizados · '+a.box+' · '+unidos.length+' en este equipo'+(unidos.length>60?' · Servicio: últimos 60 por consulta':''));
+   informar('Domicilios sincronizados · '+info.box+' · '+remoto.rows.length+' en Windows');
    if(document.activeElement===campo)mostrar();
-  }catch(e){fallos++;const motivo=e?.name==='TimeoutError'||e?.name==='AbortError'?' · Tiempo agotado':e?.name==='QuotaExceededError'?' · Almacenamiento lleno':'';informar('Sincronización pendiente · '+etapa+motivo+' · Se conserva el historial local')}finally{ocupado=false;if(repetir){repetir=false;programar()}}
+  }catch(e){fallos++;cacheRemoto=null;informar(e?.status===404?'Módulo de domicilios pendiente de instalar en Windows · Historial local conservado':e?.status===403?'Caja no reconocida por el módulo local · Historial conservado':e?.status===409?'Directorio actualizado por otra caja · Se volverá a consultar':'Sincronización pendiente con Windows'+(e?.status?' · HTTP '+e.status:'')+' · Historial local conservado');}
+  finally{ocupado=false;if(repetir){repetir=false;programar()}}
  }
  function programar(){clearTimeout(temporizador);temporizador=setTimeout(sincronizar,1200)}
  campo.addEventListener('focus',programar);
@@ -269,7 +258,7 @@ function montarHistorialDomicilios(campo){
  function normalizar(valor){
   return valor.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
  }
- function registroValido(r){return !!r&&typeof r.direccion==='string'&&r.direccion.trim().length>0&&r.direccion.length<=260&&typeof r.telefono==='string'&&r.telefono.length<=30&&(r.at===undefined||Number.isFinite(r.at)&&r.at>=0);}
+ function registroValido(r){return !!r&&typeof r.direccion==='string'&&r.direccion.trim().length>0&&r.direccion.length<=260&&typeof r.telefono==='string'&&r.telefono.length<=30&&(r.at===undefined||Number.isSafeInteger(r.at)&&r.at>=0&&r.at<=Date.now()+86400000);}
  function combinar(...listas){
   const mapa=new Map();
   for(const r of listas.flat()){
@@ -281,6 +270,7 @@ function montarHistorialDomicilios(campo){
   return [...mapa.values()].sort((a,b)=>b.at-a.at);
  }
  function leer(origen=almacen()){
+  if(!origen||!credenciales())return [];
   try{
    const datos=JSON.parse(localStorage.getItem(origen)||'[]');
    if(!Array.isArray(datos))return [];
@@ -289,8 +279,8 @@ function montarHistorialDomicilios(campo){
   }catch(_){return []}
  }
  function guardar(conTelefono){
-  const valor=campo.value.trim();
-  if(!valor||!$('nv-cobro-domicilio').checked)return;
+  const valor=campo.value.trim(),destino=almacen();
+  if(!destino||!valor||!$('nv-cobro-domicilio').checked)return;
   const registros=leer();
   const coincide=v=>normalizar(v.direccion)===normalizar(valor);
   const anterior=registros.find(coincide);
@@ -300,9 +290,10 @@ function montarHistorialDomicilios(campo){
   if(anterior?.direccion===registro.direccion&&anterior.telefono===registro.telefono)return;
   registro.at=Date.now();
   const anteriores=registros.filter(v=>!coincide(v));
-  try{localStorage.setItem(almacen(),JSON.stringify([registro,...anteriores]));revision++;programar()}catch(_){}
+  try{localStorage.setItem(destino,JSON.stringify([registro,...anteriores]));revision++;programar()}catch(_){informar('No se pudo guardar el domicilio en este equipo; revisa el almacenamiento')}
  }
  function mostrar(){
+  if(!credenciales()){lista.replaceChildren();return}
   const palabras=normalizar(campo.value).split(' ');
   lista.replaceChildren();
   for(const registro of leer().filter(v=>palabras.every(p=>normalizar(v.direccion).includes(p))).slice(0,5)){
