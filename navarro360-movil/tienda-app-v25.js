@@ -271,6 +271,7 @@ function renderFilters(){
 }
 // V3102: captura continua con ratón desde categorías.
 function menuCapture(){return matchMedia('(min-width:768px) and (hover:hover) and (pointer:fine)').matches&&!search.trim()&&!scanCardCode}
+function mobileQuantity(){return assignedRegister()&&matchMedia('(max-width:700px), (max-width:900px) and (pointer:coarse)').matches&&new URLSearchParams(location.search).get('atajos')!=='0'}
 function menuQtyHTML(id,n){
  return '<div class="card-qty nv3102-qty"><button type="button" data-dec="'+esc(id)+'" aria-label="Quitar una unidad" '+(n<=0?'disabled':'')+'>−</button><button type="button" class="nv3102-qty-value" data-qty-edit="'+esc(id)+'" aria-label="Escribir cantidad exacta" title="Escribir cantidad exacta">'+formatearCantidad(n)+'</button><button type="button" data-inc="'+esc(id)+'" aria-label="Agregar una unidad">+</button></div>';
 }
@@ -286,6 +287,7 @@ function paintMenuQuantity(id){
  }
 }
 window.NAVARRO_MENU_CAPTURA_V3102=Object.freeze({activo:menuCapture});
+window.NAVARRO_TARJETAS_MOVIL_V3118=Object.freeze({activo:mobileQuantity,refresh:renderProducts,html:code=>mobileQuantity()&&dictionary.has(code)&&code!=='00000'?menuQtyHTML(code,cart[code]||0):''});
 function renderProducts(){
  cancelNumericPreview();
  const preview=scanPreview();
@@ -314,7 +316,7 @@ function renderProducts(){
  const pic=approvedPhoto?`<img src="${approvedPhoto}" alt="${esc(p.name)}" loading="lazy" style="max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;border-radius:12px">`:
    hasPic?`<span class="product-sprite" role="img" aria-label="Imagen del catálogo" style="background-position:-${posX}px -${posY}px;background-size:${atlas.columns*atlas.size}px ${atlas.rows*atlas.size}px"></span>`:
    `<span class="product-symbol" aria-hidden="true">${p.cat==='Herramientas'?(toolIcons[p.sub]||'🛠️'):(icons[p.cat]||'📦')}</span>`;
- const qty=p.id==='00000'?'<span class="card-prompt">Ingresar importe</span>':menuCapture()?menuQtyHTML(p.id,n):n?`<div class="card-qty"><button type="button" data-dec="${esc(p.id)}" aria-label="Quitar una unidad">−</button><strong aria-live="polite">${formatearCantidad(n)}</strong><button type="button" data-inc="${esc(p.id)}" aria-label="Agregar una unidad">+</button></div>`:'<span class="card-prompt">+ Toca para agregar</span>';
+ const qty=p.id==='00000'?'<span class="card-prompt">Ingresar importe</span>':(menuCapture()||mobileQuantity())?menuQtyHTML(p.id,n):n?`<div class="card-qty"><button type="button" data-dec="${esc(p.id)}" aria-label="Quitar una unidad">−</button><strong aria-live="polite">${formatearCantidad(n)}</strong><button type="button" data-inc="${esc(p.id)}" aria-label="Agregar una unidad">+</button></div>`:'<span class="card-prompt">+ Toca para agregar</span>';
  const pencil=esImporte(p.id)?`<button type="button" class="card-importe" data-importe-edit="${esc(p.id)}" aria-label="Ingresar importe en pesos para ${esc(p.display||p.name)}" title="Ingresar importe en pesos">✏️</button>`:'';
  const stock=window.NAVARRO_EXISTENCIAS?.[p.id]?.[0];
  const stockLabel=Number.isFinite(stock)?'Disponible: '+Math.max(0,stock).toLocaleString('es-MX',{maximumFractionDigits:6})+' · 23 nov 2026':'Existencia por confirmar';
