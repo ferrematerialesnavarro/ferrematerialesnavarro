@@ -70,16 +70,16 @@
  mask.id='nv23-mask';mask.hidden=true;mask.setAttribute('role','dialog');mask.setAttribute('aria-modal','true');mask.setAttribute('aria-labelledby','nv23-title');
  mask.innerHTML=[
   '<div id="nv23-panel"><h2 id="nv23-title">＋ Registro inteligente de productos</h2>',
-  '<p>Solo cuatro cajas registradas. Se publican para clientes cuando GitHub está autorizado en Windows. SIFO requiere dar de alta el código por separado.</p>',
+  '<p>Solo cuatro cajas registradas. El producto queda disponible al confirmarse en Windows; el catálogo público se verifica por separado.</p>',
   '<form id="nv23-form">',
   '<label class="nv23-wide">Código de barras<input name="code" autocomplete="off" inputmode="numeric" pattern="[0-9]{5,30}" required maxlength="30" placeholder="Escanea o escribe el código"></label>',
   '<label class="nv23-wide">Nombre<input name="name" maxlength="110" minlength="3" required autocomplete="off" placeholder="Descripción y medida exacta"></label>',
   '<label>Precio de venta ($)<input name="price" type="number" min="0.01" max="100000000" step="0.01" required></label>',
   '<label>Existencia inicial<input name="stock" type="number" min="0" max="100000000" step="0.001" required value="0"></label>',
-  '<label>Categoría<select name="cat">',
+  '<label>Categoría<select name="cat" required>',
   CATS.map(c=>'<option value="'+c+'">'+c+'</option>').join(''),
   '</select></label>',
-  '<label>Unidad de venta<select name="unit"><option value="pieza">Pieza</option><option value="metro">Metro</option><option value="kilo">Kilo</option><option value="litro">Litro</option></select></label>',
+  '<label>Unidad de venta<select name="unit" required><option value="pieza">Pieza</option><option value="metro">Metro</option><option value="kilo">Kilo</option><option value="litro">Litro</option></select></label>',
   '<section id="nv28-image" class="nv23-wide" aria-label="Fotografía del producto"><h3>📷 Fotografía del producto</h3>',
   '<p class="nv28-note">Primero buscamos imágenes de uso libre que puedan coincidir con tu producto. Confirma la presentación y medida antes de elegir.</p>',
   '<div class="nv28-actions">',
@@ -89,7 +89,7 @@
   '</div>',
   '<input type="file" id="nv28-camera" accept="image/*" capture="environment" hidden aria-label="Tomar foto con la cámara">',
   '<input type="file" id="nv28-gallery" name="image" accept="image/*" hidden aria-label="Elegir foto de la galería">',
-  '<p id="nv28-photo-message" class="nv28-note" role="status" aria-live="polite">Escribe el nombre del producto para recibir recomendaciones.</p>',
+  '<p id="nv28-photo-message" class="nv28-note" role="status" aria-live="polite">Foto opcional. Busca recomendaciones cuando las necesites.</p>',
   '<div id="nv28-results" class="nv28-grid" hidden></div>',
   '<div id="nv28-selected" hidden><img alt="Vista previa de la foto seleccionada"><div><strong>Foto seleccionada</strong><p id="nv28-selected-source"></p><button type="button" id="nv28-clear" style="padding:7px;border:1px solid #adc7ba;border-radius:8px;background:white;color:#234">Cambiar foto</button></div></div>',
   '<p class="nv28-note">La recomendación puede no corresponder al producto exacto. Se muestran solo resultados CC0 o de dominio público; la imagen no se guarda hasta que confirmes el alta.</p>',
@@ -194,7 +194,7 @@
  function nv28Reset(){
   ++nv28Seq;nv28Preview('','');nv28Results.replaceChildren();nv28Results.hidden=true;nv28LocalGrid.replaceChildren();nv28Local.hidden=true;
   nv28SearchKey='';nv28Searching=false;nv28Search.disabled=false;nv28Gallery.value='';nv28Camera.value='';
-  nv28Notice('Escribe el nombre del producto para recibir recomendaciones.');
+  nv28Notice('Foto opcional. Busca recomendaciones cuando las necesites.');
  }
  function nv28PhotoScore(photo,rawName){
   const wordlist=nv28Tokens(rawName).filter(w=>!/^\d+$/.test(w));
@@ -426,9 +426,8 @@
   nv28Search.disabled=false;
  }
  nv28Search.addEventListener('click',()=>nv28FindImages(true));
- form.elements.name.addEventListener('blur',()=>{
-  if(!mask.hidden&&!nv28Data)nv28FindImages(false);
- });
+ // V3110: buscar en internet únicamente cuando el usuario solicita fotos; no compite con la captura ni el guardado.
+ form.elements.name.addEventListener('blur',()=>{if(!mask.hidden&&!nv28Data&&!photoPending)nv28Notice('Foto opcional: usa Recomendar fotos, cámara o galería.');});
  form.addEventListener('reset',()=>{
   nv28Reset();
  });
@@ -490,7 +489,9 @@
    if(lastForced&&now-lastForced<1200)return Promise.resolve(false);
    lastForced=now;return load();
   }
-  if(now-lastAttempt<Math.min(60000,4000*Math.pow(2,failures)))return Promise.resolve(false);
+  if(busy||(!mask.hidden&&smart.typing()))return Promise.resolve(false);
+  const interval=mask.hidden?5000:15000;
+  if(now-lastAttempt<Math.min(60000,interval*Math.pow(2,failures)))return Promise.resolve(false);
   return load();
  }
  function resetForm(){form.reset();photoPending=false;generated='';labelSvg='';preview.hidden=true;}
@@ -508,7 +509,7 @@
   const name=String(form.elements.name.value||'').trim().replace(/\s+/g,' ');
   const price=Number(form.elements.price.value),stock=Number(form.elements.stock.value);
   const cat=form.elements.cat.value,unit=form.elements.unit.value;
-  if(!RE_CODE.test(code)||name.length<3||!Number.isFinite(price)||price<=0||!Number.isFinite(stock)||stock<0){status('Revisa los datos del producto.');return;}
+  if(!RE_CODE.test(code)||name.length<3||!form.elements.price.value.trim()||!form.elements.stock.value.trim()||!CATS.includes(cat)||!['pieza','metro','kilo','litro'].includes(unit)||!Number.isFinite(price)||price<=0||!Number.isFinite(stock)||stock<0){status('Revisa los datos del producto.');return;}
   if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains(code)){status('Ya existe ese código. Usa Ajustar stock.');return;}
   let privateData;try{privateData=smart.before(name,e.submitter)}catch(e){status(e.message);return}if(!privateData)return;
   let showAfter=null;
@@ -523,9 +524,10 @@
    if(!available||available.name!==String(result.product.name||'').trim()||available.cents!==Math.round(Number(result.product.price)*100))throw Error('Windows guardó la ficha, pero no se confirmó su disponibilidad local. Consulta antes de repetir.');
    const saved=smart.saved({code,name,price,stock,cat,unit,published:result.published,internal:generated===code},privateData);
    if(saved?.show)showAfter=code;
-   if(result.published)window.NAVARRO_PUBLICOS_V25?.recargar();load().catch(()=>{});
+   if(result.published)void window.NAVARRO_PUBLICOS_V25?.recargar();
+   // La ficha exacta ya está aplicada; la próxima lectura normal verificará las altas restantes.
   }catch(error){status((error.message||'No se pudo guardar el producto.')+' Consulta el código antes de reintentar. Se conserva el borrador.');load().catch(()=>{});}
-  finally{busy=false;form.inert=false;smart.refresh();if(showAfter&&smart.valid())smart.showSaved(showAfter);}
+  finally{busy=false;form.inert=false;smart.refresh();if(smart.valid()&&!mask.hidden)smart.persist();if(showAfter&&smart.valid())smart.showSaved(showAfter);}
  });
  visible();window.addEventListener('pageshow',()=>{visible();void refreshIfNeeded()});window.addEventListener('navarro:stock-refresh',()=>{visible();if(!document.hidden)void refreshIfNeeded()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshIfNeeded()});window.addEventListener('online',()=>{lastAttempt=0;failures=0;void refreshIfNeeded()});
