@@ -168,7 +168,10 @@ function montarHistorialDomicilios(campo){
  const telefono=$('nv-cobro-phone');
  const endpoint='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/domicilios';
  const vinculo='navarro-domicilios-caja-v1';
- let ocupado=false,temporizador,revision=0,revalidar=false;
+ let ocupado=false,temporizador,revision=0,revalidar=false,repetir=false,fallos=0;
+ const cajas=['COMPUTADORA','PABLO','DIANA','GOLI'];
+ const tokenOK=t=>typeof t==='string'&&/^[a-f0-9]{64}$/i.test(t);
+ const idOK=t=>typeof t==='string'&&/^[a-f0-9-]{36}$/i.test(t);
  const aviso=document.createElement('small');
  aviso.setAttribute('role','status');campo.after(aviso);
  function informar(m){if(aviso.textContent!==m)aviso.textContent=m}
@@ -176,14 +179,17 @@ function montarHistorialDomicilios(campo){
   try{
    const par=JSON.parse(localStorage.getItem('navarro360_print_bridge_pair_v1'));
    const equipo=JSON.parse(localStorage.getItem('navarro-inventario-device-v22'));
-   if(!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)\/?$/.test(par?.url||'')||!par.token||!equipo?.deviceToken)return null;
-   return {par,equipo};
+   if(String(par?.url||'').replace(/\/$/,'')!=='https://attentive-mystified-trustee.ngrok-free.dev'||!tokenOK(par?.token)||!tokenOK(equipo?.deviceToken)||!idOK(equipo?.deviceId))return null;
+   const venta=JSON.parse(localStorage.getItem('navarro-ventas-equipo')||'null');
+   const caja=JSON.parse(localStorage.getItem('navarro-v3070-caja-confirmada')||'null');
+   const box=caja?.deviceId===equipo.deviceId&&cajas.includes(caja.box)?caja.box:cajas.includes(venta?.caja)?venta.caja:null;
+   return {par,equipo,box};
   }catch{return null}
  }
  function vinculada(c){
   try{
    const a=JSON.parse(localStorage.getItem(vinculo));
-   return c&&a?.id===c.equipo.deviceId?a:null;
+   return c&&a?.id===c.equipo.deviceId&&cajas.includes(a.box)&&(!c.box||a.box===c.box)?a:null;
   }catch{return null}
  }
  function almacen(){const a=vinculada(credenciales());return a?clave+'-'+a.id:clave}
@@ -192,7 +198,7 @@ function montarHistorialDomicilios(campo){
  }
  async function sincronizar(){
   const c=credenciales();
-  if(ocupado)return;
+  if(ocupado){repetir=true;return;}
   if(!c){informar('Domicilios locales · Este navegador aún no reconoce la caja');return}
   if(!navigator.onLine){informar('Sin internet · Domicilios guardados en este equipo');return}
   ocupado=true;
@@ -200,41 +206,50 @@ function montarHistorialDomicilios(campo){
    let a=vinculada(c);
    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('navarro-address:'+c.equipo.deviceToken));
    const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
-   const vigente=()=>credenciales()?.equipo.deviceToken===c.equipo.deviceToken;
+   const vigente=()=>{const n=credenciales();return !!n&&n.equipo.deviceId===c.equipo.deviceId&&n.equipo.deviceToken===c.equipo.deviceToken&&n.par.token===c.par.token&&n.box===c.box;};
    if(!a||revalidar){
-    const alta=await enviar({action:'link',bridge:await window.NAVARRO_PUENTE_TRANSPORTE_V3104.resolve(c.par.url.replace(/\/$/,'')),key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
-    if(!alta.ok){informar('Reconocimiento de caja pendiente · '+(alta.status===503?'El servicio no pudo consultar el puente':alta.status===403?'La vinculación no fue reconocida':'Respuesta del servicio')+' ('+alta.status+')');return}
+    const bridge=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.resolve(c.par.url.replace(/\/$/,''));
+    if(bridge!=='https://api.ferrematerialesnavarro.bid'||!vigente())throw Error('No se confirmó el puente permanente');
+    const alta=await enviar({action:'link',bridge,key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
+    if(!alta.ok){fallos++;informar('Reconocimiento de caja pendiente · '+(alta.status===503?'El servicio no pudo consultar el puente':alta.status===403?'La vinculación no fue reconocida':'Respuesta del servicio')+' ('+alta.status+')');return}
     const {box}=await alta.json();
-    if(!vigente()||!['COMPUTADORA','PABLO','DIANA','GOLI'].includes(box))return;
+    if(!vigente()||!cajas.includes(box)||(c.box&&c.box!==box))throw Error('No se confirmó la identidad de caja');
     revalidar=false;
     a={id:c.equipo.deviceId,box};
     const destino=clave+'-'+a.id;
-    if(localStorage.getItem(destino)===null)localStorage.setItem(destino,JSON.stringify(leer()));
+    if(localStorage.getItem(destino)===null)localStorage.setItem(destino,JSON.stringify(leer(clave)));
     localStorage.setItem(vinculo,JSON.stringify(a));
    }
    const inicio=revision,origen=almacen(),base=localStorage.getItem(origen);
    const migracion=origen+'-historial-importado';
    const pendientes=localStorage.getItem(migracion)!=='1'?leer(clave):[];
-   const propios=leer();
-   const existentes=new Set(propios.map(r=>normalizar(r.direccion)));
-   const lote=[...propios,...pendientes.filter(r=>!existentes.has(normalizar(r.direccion)))].slice(0,60);
+   const propios=leer(origen);
+   const reunidos=combinar(propios,pendientes);
+   const lote=reunidos.slice(0,60);
    const res=await enviar({action:'sync',box:a.box,key,rows:lote.map(r=>({...r,at:r.at||0}))});
-   if(!res.ok){revalidar=res.status===403;informar('Sincronización pendiente · Error '+res.status);if(res.status===409)programar();return}
+   if(!res.ok){fallos++;if(res.status===403)revalidar=true;informar('Sincronización pendiente · Error '+res.status);return}
    const {rows}=await res.json();
-   if(!vigente()||origen!==almacen()||!Array.isArray(rows))return;
-   if(inicio!==revision||base!==localStorage.getItem(origen)){programar();return}
-   localStorage.setItem(origen,JSON.stringify(rows));
+   if(!vigente()||origen!==almacen())return;
+   if(!Array.isArray(rows)||rows.length>1000||rows.some(r=>!registroValido(r)))throw Error('Respuesta de domicilios inválida');
+   if(inicio!==revision||base!==localStorage.getItem(origen)){repetir=true;return}
+   const unidos=combinar(reunidos,rows);
+   localStorage.setItem(origen,JSON.stringify(unidos));
    localStorage.setItem(migracion,'1');
-   informar('Domicilios sincronizados · '+a.box+' · '+rows.length+' guardados');
+   fallos=0;
+   informar('Domicilios sincronizados · '+a.box+' · '+unidos.length+' en este equipo'+(unidos.length>60?' · Servicio: últimos 60 por consulta':''));
    if(document.activeElement===campo)mostrar();
-  }catch{informar('Sin conexión al servicio · Se conserva el historial local')}finally{ocupado=false}
+  }catch{fallos++;informar('Sincronización no confirmada · Se conserva el historial local')}finally{ocupado=false;if(repetir){repetir=false;programar()}}
  }
  function programar(){clearTimeout(temporizador);temporizador=setTimeout(sincronizar,1200)}
  campo.addEventListener('focus',programar);
  window.addEventListener('online',programar);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)programar()});
- setInterval(()=>{if(!document.hidden)sincronizar()},30000);
- programar();
+ window.addEventListener('pageshow',programar);
+ window.addEventListener('storage',e=>{if(!e.key||['navarro360_print_bridge_pair_v1','navarro-inventario-device-v22','navarro-v3070-caja-confirmada','navarro-ventas-equipo'].includes(e.key)){lista.replaceChildren();programar()}});
+ const verificar=document.createElement('button');verificar.type='button';verificar.textContent='Sincronizar domicilios';verificar.style.cssText='display:block;min-height:38px;margin:5px 0;color:#205e40;background:white;border:1px solid #b5d2bd;border-radius:8px;padding:6px 10px';aviso.after(verificar);verificar.addEventListener('click',()=>{fallos=0;void sincronizar()});
+ let tick=0;
+ setInterval(()=>{if(document.hidden)return;verificar.hidden=!credenciales();if(++tick%Math.min(8,2**Math.min(fallos,3))===0)sincronizar()},30000);
+ verificar.hidden=!credenciales();programar();
  const lista=document.createElement('div');
  lista.setAttribute('aria-label','Domicilios anteriores');
  lista.setAttribute('role','group');
@@ -242,12 +257,23 @@ function montarHistorialDomicilios(campo){
  function normalizar(valor){
   return valor.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
  }
+ function registroValido(r){return !!r&&typeof r.direccion==='string'&&r.direccion.trim().length>0&&r.direccion.length<=260&&typeof r.telefono==='string'&&r.telefono.length<=30&&(r.at===undefined||Number.isFinite(r.at)&&r.at>=0);}
+ function combinar(...listas){
+  const mapa=new Map();
+  for(const r of listas.flat()){
+   if(!registroValido(r))continue;
+   const k=normalizar(r.direccion),old=mapa.get(k),at=r.at||0;
+   if(!old||at>=(old.at||0))mapa.set(k,{direccion:r.direccion.trim(),telefono:r.telefono.trim()||old?.telefono||'',at});
+   else if(!old.telefono&&r.telefono)mapa.set(k,{...old,telefono:r.telefono.trim()});
+  }
+  return [...mapa.values()].sort((a,b)=>b.at-a.at);
+ }
  function leer(origen=almacen()){
   try{
    const datos=JSON.parse(localStorage.getItem(origen)||'[]');
    if(!Array.isArray(datos))return [];
    return datos.map(v=>typeof v==='string'?{direccion:v,telefono:''}:v)
-    .filter(v=>typeof v?.direccion==='string'&&v.direccion.trim()&&typeof v.telefono==='string').slice(0,60);
+    .filter(registroValido);
   }catch(_){return []}
  }
  function guardar(conTelefono){
@@ -256,11 +282,13 @@ function montarHistorialDomicilios(campo){
   const registros=leer();
   const coincide=v=>normalizar(v.direccion)===normalizar(valor);
   const anterior=registros.find(coincide);
-  const registro={direccion:valor,telefono:conTelefono?telefono.value.trim():anterior?.telefono||''};
+  const nuevoTelefono=telefono.value.trim();
+  if(conTelefono&&nuevoTelefono&&!/^[+()\d\s.\-]{5,30}$/.test(nuevoTelefono))return;
+  const registro={direccion:valor,telefono:conTelefono?(nuevoTelefono||anterior?.telefono||''):anterior?.telefono||''};
   if(anterior?.direccion===registro.direccion&&anterior.telefono===registro.telefono)return;
   registro.at=Date.now();
   const anteriores=registros.filter(v=>!coincide(v));
-  try{localStorage.setItem(almacen(),JSON.stringify([registro,...anteriores].slice(0,60)));revision++;programar()}catch(_){}
+  try{localStorage.setItem(almacen(),JSON.stringify([registro,...anteriores]));revision++;programar()}catch(_){}
  }
  function mostrar(){
   const palabras=normalizar(campo.value).split(' ');
@@ -269,6 +297,7 @@ function montarHistorialDomicilios(campo){
    const boton=document.createElement('button');
    boton.type='button';
    boton.textContent=registro.direccion;
+   if(registro.telefono){const tel=document.createElement('small');tel.style.cssText='display:block;color:#526857;margin-top:4px';tel.textContent='Tel. '+registro.telefono;boton.append(tel);}
    boton.style.cssText='display:block;width:100%;text-align:left;padding:10px;margin:3px 0;border:1px solid #b5d2bd;border-radius:8px;background:white;color:#193b2a;white-space:normal';
    boton.addEventListener('click',()=>{
     campo.value=registro.direccion;
@@ -336,7 +365,7 @@ function mount(){
  montarHistorialDomicilios($('nv-cobro-address'));
  $('nv-cobro-phone').addEventListener('input',update);
  $('nv-cobro-domicilio').addEventListener('change',()=>{
-  if(!$('nv-cobro-domicilio').checked){$('nv-cobro-address').value='';saveAddress('')}
+  if(!$('nv-cobro-domicilio').checked){$('nv-cobro-address').value='';$('nv-cobro-phone').value='';saveAddress('')}
   manualOverride=null;update();
  });
  $('nv-cobro-flete').addEventListener('change',()=>{
