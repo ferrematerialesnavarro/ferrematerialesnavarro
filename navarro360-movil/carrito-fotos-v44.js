@@ -48,11 +48,12 @@ function sourceFor(id){
  if(known)return known;
  return null;
 }
-function thumbFor(id){
- const entry=sourceFor(id);if(!entry)return null;
+function photoKey(entry){return entry.kind==='url'?entry.src:entry.kind==='strip'?'strip:'+entry.x+':'+entry.src.length:'atlas:'+entry.index;}
+function thumbFor(id,entry){
+ if(!entry)return null;
  const wrap=document.createElement('span');
  wrap.className='nav-cart-thumb';
- wrap.dataset.navPhotoKey=entry.kind==='url'?entry.src:entry.kind==='strip'?'strip:'+entry.x+':'+entry.src.length:'atlas:'+entry.index;
+ wrap.dataset.navPhotoKey=photoKey(entry);
  if(entry.kind==='strip'){
   const tile=document.createElement('span');
   tile.className='nav-cart-strip';
@@ -110,13 +111,11 @@ function sync(){
  for(const row of host.querySelectorAll('.cart-line')){
   const dec=row.querySelector('button[data-dec]');const id=dec?.dataset.dec;
   if(!/^\d{5,}$/.test(String(id||'')))continue;
-  const photo=thumbFor(id);
-  const current=row.querySelector('.nav-cart-thumb');
-  if(!photo){if(current)current.remove();continue}
-  if(current){
-   if(current.dataset.navPhotoKey===photo.dataset.navPhotoKey)continue;
-   current.replaceWith(photo);
-  }else row.prepend(photo);
+  const entry=sourceFor(id),current=row.querySelector('.nav-cart-thumb');
+  if(!entry){if(current)current.remove();continue;}
+  if(current?.dataset.navPhotoKey===photoKey(entry))continue;
+  const photo=thumbFor(id,entry);
+  if(current)current.replaceWith(photo);else row.prepend(photo);
  }
 }
 async function loadPhotos(){
@@ -136,9 +135,11 @@ function init(){
  const css=document.createElement('style');css.textContent='.cart-line{display:flow-root}.nav-cart-thumb{float:left;width:58px;height:58px;overflow:hidden;border:1px solid #dce3ed;border-radius:9px;background:#fff;margin:1px 11px 8px 0;display:block;position:relative}.nav-cart-thumb img{display:block;width:100%;height:100%;object-fit:contain}.nav-cart-sprite{position:absolute;top:0;left:0;width:128px!important;height:128px!important;max-width:none!important;transform:scale(.445);transform-origin:top left}.nav-cart-strip{display:block;width:58px;height:58px;background-size:300% 100%;background-repeat:no-repeat;background-color:white}.cart-line .cart-controls{clear:both}';document.head.append(css);
  const host=document.getElementById('cart-items');
  if(!host)return;
- const observer=new MutationObserver(sync);observer.observe(host,{childList:true});
+ let pending=false;
+ const queue=()=>{if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;sync()})};
+ const observer=new MutationObserver(queue);observer.observe(host,{childList:true});
  const productGrid=document.getElementById('products');
- if(productGrid)new MutationObserver(()=>{rememberCardPhotos();sync()}).observe(productGrid,{childList:true});
+ if(productGrid)new MutationObserver(queue).observe(productGrid,{childList:true});
  sync();loadPhotos();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

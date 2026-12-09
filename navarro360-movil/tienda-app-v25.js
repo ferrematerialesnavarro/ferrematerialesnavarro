@@ -200,7 +200,8 @@ function save(prices=salePrices()){
  return ok;
 } 
 function toast(msg){let t=document.querySelector('.toast');if(t)t.remove();t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.append(t);setTimeout(()=>t.remove(),2400)}
-let searchCorrection='',scanCardCode='',lastScanCode='';
+let searchCorrection='',scanCardCode='',lastScanCode='',numericPreviewTimer=0;
+function cancelNumericPreview(){clearTimeout(numericPreviewTimer);numericPreviewTimer=0;q('#catalogo')?.classList.remove('nv3107c-entrada-numerica');}
 function exactProduct(code){
  code=canonicalCode(code);const item=dictionary.get(code);if(!item)return null;
  const feat=publicList.find(p=>p.id===code),manual=nv23Products.get(code);
@@ -286,6 +287,7 @@ function paintMenuQuantity(id){
 }
 window.NAVARRO_MENU_CAPTURA_V3102=Object.freeze({activo:menuCapture});
 function renderProducts(){
+ cancelNumericPreview();
  const preview=scanPreview();
  const plActive=category==='Plomería'&&!search.trim()&&!preview;
  const elActive=category==='Electricidad'&&!search.trim()&&!preview;
@@ -532,13 +534,13 @@ function editarCantidad(id,stay=false){
  cart[id]=n;delete clavoCents[id];delete importesCents[id];const ok=save();renderCart();if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();if(ok)toast('✓ Cantidad actualizada: '+formatearCantidad(n));
  return ok;
 }
-function change(id,amount,stay=false){
+function change(id,amount,stay=false,skipProducts=false){
  if(id==='00000'&&amount>0)return agregarVarios();
  if(!dictionary.has(id))return;
  delete clavoCents[id];delete importesCents[id];
  const n=Math.max(0,Math.min(9999,Math.round(((cart[id]||0)+amount)*1000)/1000));
  if(n)cart[id]=n;else delete cart[id];
- const ok=save();renderCart();if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();return ok;
+ const ok=save();renderCart();if(!skipProducts){if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();}return ok;
 }
 
 
@@ -679,14 +681,16 @@ window.NAVARRO_COTIZAR_DATOS_V3101=Object.freeze({
 });
 window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister,search:counterSearch});
 /* Escáner: no multiplica clavos, solicita importe. */
-window.NAVARRO_ESCANER_AGREGAR=function(rawCode){
+window.NAVARRO_ESCANER_AGREGAR=function(rawCode,options){
  const code=canonicalCode(rawCode);
  if(code==='00'||code==='00000')return {ok:agregarVarios(),especial:'PRODUCTOS VARIOS'};
  if(!/^\d{5,}$/.test(code)||!dictionary.has(code))return {ok:false,reason:'Código no disponible en el catálogo'};
  if(esClavo(code))return editarClavo(code)?{ok:true,quantity:1,importe:clavoImporte(code)}:{ok:false,reason:'Falta confirmar el importe de clavos'};
  const before=cart[code]||0;
  if(before>=9999)return {ok:false,reason:'Este producto alcanzó el máximo de 9,999 unidades'};
- change(code,1);
+ const field=options?.field;
+ const singlePaint=options?.source==='usb'&&desktopRegister()&&field===document.activeElement&&field.isConnected&&['search','search-mobile'].includes(field.id);
+ change(code,1,false,singlePaint);
  try{const saved=JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}');if(cart[code]===before+1&&saved?.[code]===before+1)return {ok:true,quantity:cart[code]}}catch(_){}
  return {ok:false,reason:'No se confirmó el guardado del carrito. Comprueba las cantidades antes de reintentar'};
 };
@@ -862,11 +866,18 @@ q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat
 // El menú de tipos permanece abierto en las categorías correspondientes.
 q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(!btn)return;scanCardCode='';subcat=btn.dataset.sub;nameLimit=LIMIT;renderFilters();renderProducts()});
 // V3074: ambas barras comparten texto y botón de borrado, independiente del carrito.
-function syncSearchField(value){
+function syncSearchField(value,fromInput=false){
+ cancelNumericPreview();
  if(String(value).trim())scanCardCode='';
  nameLimit=LIMIT;search=value;
  for(const id of ['search','search-mobile']){const field=document.getElementById(id);if(field&&field.value!==value)field.value=value;}
  for(const id of ['clear-search','clear-search-mobile']){const button=document.getElementById(id);if(button){button.hidden=!value;button.style.display=value?'inline-flex':'none';}}
+ // Solo la vista previa de escritura manual espera a que termine el número. ENTER del lector no espera.
+ if(fromInput&&desktopRegister()&&/^\d{1,20}$/.test(String(value).trim())){
+  q('#catalogo')?.classList.add('nv3107c-entrada-numerica');
+  numericPreviewTimer=setTimeout(()=>{if(search===value)renderProducts();else cancelNumericPreview()},220);
+  return;
+ }
  renderProducts();
 }
 function desktopRegister(){return assignedRegister()&&matchMedia('(min-width:768px) and (hover:hover) and (pointer:fine)').matches}
@@ -959,7 +970,7 @@ q('#nv3092-dismiss')?.addEventListener('click',()=>{scanCardCode='';renderProduc
 window.NAVARRO_MOSTRAR_ALTA_V3096=code=>{
  const id=canonicalCode(code);if(!dictionary.has(id)||id==='00000')return false;
  if(q('#drawer')?.classList.contains('open')&&!cartDocked)closeCart();
- scanCardCode='';syncSearchField(id,true);
+ scanCardCode='';syncSearchField(id);
  const card=q('#products article[data-card="'+id+'"]');
  if(!card)return false;
  card.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
@@ -968,8 +979,8 @@ window.NAVARRO_MOSTRAR_ALTA_V3096=code=>{
 function clearSearchField(input){
  input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));focusWithoutScroll(input);
 }
-q('#search').addEventListener('input',e=>syncSearchField(e.target.value));
-q('#search-mobile').addEventListener('input',e=>syncSearchField(e.target.value));
+q('#search').addEventListener('input',e=>syncSearchField(e.target.value,true));
+q('#search-mobile').addEventListener('input',e=>syncSearchField(e.target.value,true));
 q('#clear-search').addEventListener('click',()=>clearSearchField(q('#search')));
 q('#clear-search-mobile')?.addEventListener('click',()=>clearSearchField(q('#search-mobile')));
 q('#search-more').addEventListener('click',()=>{nameLimit+=LIMIT;renderProducts()});

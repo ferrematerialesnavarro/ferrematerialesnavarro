@@ -161,6 +161,7 @@ function init(){
   const noResults=document.getElementById('no-results');if(noResults)noResults.hidden=true;
  }
  function active(){
+  if(document.getElementById('catalogo')?.matches('.nv3092-ficha-escaneada,.nv3107c-entrada-numerica'))return false;
   const t=title.textContent.trim();
   return (t==='Jardinería'||t==='Jardinería y riego')&&!document.getElementById('search')?.value.trim()&&!document.getElementById('search-mobile')?.value.trim();
  }

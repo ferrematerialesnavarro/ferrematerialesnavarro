@@ -67,6 +67,7 @@ function init(){
   if(none)none.hidden=true;
  }
  function active(){
+  if(document.getElementById('catalogo')?.matches('.nv3092-ficha-escaneada,.nv3107c-entrada-numerica'))return false;
   return !!filters.querySelector('[data-cat="Pintura"].active')&&!document.getElementById('search')?.value.trim()&&!document.getElementById('search-mobile')?.value.trim();
  }
  function sync(){

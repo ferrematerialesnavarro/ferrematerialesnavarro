@@ -96,7 +96,7 @@ function start(){
  const orderOf=group=>GROUPS.indexOf(group)===-1?99:GROUPS.indexOf(group);
  const currentGroup=()=>tabs.querySelector('button[data-sub].active')?.dataset.sub||'Todos';
  const noSearch=()=>!document.getElementById('search')?.value.trim()&&!document.getElementById('search-mobile')?.value.trim();
- const active=()=>!!filters.querySelector('button[data-cat="Construcción"].active')&&noSearch();
+ const active=()=>!document.getElementById('catalogo')?.matches('.nv3092-ficha-escaneada,.nv3107c-entrada-numerica')&&!!filters.querySelector('button[data-cat="Construcción"].active')&&noSearch();
  const cart=()=>{try{const c=JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}');return c&&typeof c==='object'&&!Array.isArray(c)?c:{}}catch{return {}}};
  function ensurePhoto(card){
   const id=card.getAttribute('data-card');

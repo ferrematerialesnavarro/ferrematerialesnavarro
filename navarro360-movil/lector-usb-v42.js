@@ -34,7 +34,6 @@ function reset(el){
  clearTimeout(timer);timer=0;
  trace={el:null,last:0,count:0};
  if(!el)return;
- const prior=el.value.trim();
  // Hay dos barras vinculadas por la tienda: vaciar ambas, no solo la que recibió el escaneo.
  const fields=el.id==='nv3080-cart-search'?[el]:[...document.querySelectorAll('#search,#search-mobile')];
  for(const field of fields)field.value='';
@@ -45,8 +44,7 @@ function reset(el){
   if(!el.isConnected)return;
   // Si ya comenzó el escaneo siguiente, jamás borrar su lectura.
   const typed=el.value.trim();
-  if(typed&&typed!==prior)return;
-  if(typed===prior&&prior)el.value='';
+  if(typed)return;
   try{el.focus({preventScroll:true})}catch(_){el.focus()}
   // Cursor listo: las lectoras USB se comportan como teclado.
   try{el.setSelectionRange(el.value.length,el.value.length)}catch(_){}
@@ -77,7 +75,7 @@ function finish(el,byEnter){
  if(lastAdd.code===product.code&&Date.now()-lastAdd.at<380){reset(el);return}
  busy=true;
  let result;
- try{result=window.NAVARRO_ESCANER_AGREGAR(product.code)}catch(e){result={ok:false,reason:'Error al agregar al carrito'}}
+ try{result=window.NAVARRO_ESCANER_AGREGAR(product.code,{source:'usb',field:el})}catch(e){result={ok:false,reason:'Error al agregar al carrito'}}
  if(result&&result.ok){
   lastAdd={code:product.code,at:Date.now()};
   window.NAVARRO_FICHA_ESCANEO_V3092?.registrar?.(product.code,el);

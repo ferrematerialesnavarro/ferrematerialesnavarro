@@ -42,30 +42,23 @@ function bind(){const grid=document.getElementById('products');if(!grid)return;c
 (function(){
  if(document.querySelector('script[data-navarro-pinturas]'))return;
  const s=document.createElement('script');
- s.src='./pinturas-nav.js?v=1';
+ s.src='./pinturas-nav.js?v=3107c';
  s.dataset.navarroPinturas='1';
  s.async=true;
- document.head.appendChild(s);
-})();
-/* NAVARRO 360 - botón de cámara y lector de códigos, módulo aislado. */
-(function(){
- if(document.querySelector('script[data-navarro-escaner]'))return;
- const s=document.createElement('script');
- s.src='./escaner-barras.js?v=2';s.dataset.navarroEscaner='1';s.async=true;
  document.head.appendChild(s);
 })();
 /* NAVARRO 360: categoría complementaria Tornillería y fijaciones (módulo aislado). */
 (function(){
  if(document.querySelector('script[data-navarro-fijaciones]'))return;
  const s=document.createElement('script');
- s.src='./tornilleria-nav.js?v=1';s.dataset.navarroFijaciones='1';s.async=true;
+ s.src='./tornilleria-nav.js?v=3107c';s.dataset.navarroFijaciones='1';s.async=true;
  document.head.appendChild(s);
 })();
 /* NAVARRO 360: Jardinería y riego V1, módulo aislado con catálogo validado. */
 (function(){
  if(document.querySelector('script[data-navarro-jardineria]'))return;
  const s=document.createElement('script');
- s.src='./jardineria-nav.js?v=1';
+ s.src='./jardineria-nav.js?v=3107c';
  s.dataset.navarroJardineria='1';
  s.async=true;
  document.head.appendChild(s);
@@ -74,7 +67,7 @@ function bind(){const grid=document.getElementById('products');if(!grid)return;c
 (function(){
  if(document.querySelector('script[data-navarro-herrajes]'))return;
  const s=document.createElement('script');
- s.src='./herrajes-nav.js?v=1';
+ s.src='./herrajes-nav.js?v=3107c';
  s.dataset.navarroHerrajes='1';s.async=true;
  document.head.appendChild(s);
 })();
@@ -82,7 +75,7 @@ function bind(){const grid=document.getElementById('products');if(!grid)return;c
 (function(){
  if(document.querySelector('script[data-navarro-banos]'))return;
  const s=document.createElement('script');
- s.src='./banos-nav.js?v=1';
+ s.src='./banos-nav.js?v=3107c';
  s.dataset.navarroBanos='1';
  s.async=true;
  document.head.appendChild(s);
@@ -91,7 +84,7 @@ function bind(){const grid=document.getElementById('products');if(!grid)return;c
 (function(){
  if(document.querySelector('script[data-navarro-materiales-v3]'))return;
  const loader=document.createElement('script');
- loader.src='./materiales-destacados-v2.js?v=3';
+ loader.src='./materiales-destacados-v2.js?v=3107c';
  loader.dataset.navarroMaterialesV3='1';
  loader.async=true;
  const photos=[1,2,3].map(n=>new Promise(resolve=>{
@@ -104,13 +97,5 @@ function bind(){const grid=document.getElementById('products');if(!grid)return;c
  }));
  Promise.all(photos).then(()=>document.head.appendChild(loader));
 })();
-/* NAVARRO 360: X de eliminación total y limpieza del carrito tras confirmar WhatsApp. */
-(function(){
- if(document.querySelector('script[data-navarro-carrito-seguro]'))return;
- const s=document.createElement('script');
- s.src='./carrito-seguro.js?v=2';
- s.dataset.navarroCarritoSeguro='1';
- s.async=true;
- document.head.appendChild(s);
-})();
+
 })();

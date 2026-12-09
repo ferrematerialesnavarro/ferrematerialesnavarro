@@ -251,6 +251,7 @@ function init(){
   const empty=document.getElementById('no-results');if(empty)empty.hidden=true;
  }
  function active(){
+  if(document.getElementById('catalogo')?.matches('.nv3092-ficha-escaneada,.nv3107c-entrada-numerica'))return false;
   const t=title.textContent.trim();
   return (t==='Herrajes'||t==='Cerraduras y herrajes')&&!document.getElementById('search')?.value.trim()&&!document.getElementById('search-mobile')?.value.trim();
  }

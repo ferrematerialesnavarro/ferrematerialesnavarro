@@ -182,6 +182,7 @@ function init(){
   const none=document.getElementById('no-results');if(none)none.hidden=true;
  }
  function active(){
+  if(document.getElementById('catalogo')?.matches('.nv3092-ficha-escaneada,.nv3107c-entrada-numerica'))return false;
   const t=title.textContent.trim();
   return (t==='Baños'||t==='Baños y accesorios')&&!document.getElementById('search')?.value.trim()&&!document.getElementById('search-mobile')?.value.trim();
  }
