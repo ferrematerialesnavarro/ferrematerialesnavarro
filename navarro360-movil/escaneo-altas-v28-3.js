@@ -404,10 +404,11 @@
   field.dispatchEvent(new Event('change',{bubbles:true}));
   const exists=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains?.(code);
   notify(exists?'⚠️ El código '+code+' ya existe en el catálogo. Revisa el artículo antes de crear otro.':
-   '✓ Código capturado: '+code+'. Completa el nombre, precio y demás datos para guardarlo.');
+   '✓ Código capturado: '+code+(mask.dataset.altaStep==='code'?'. Pulsa Continuar.':'. Completa el nombre, precio y demás datos para guardarlo.'));
   void close().then(()=>{
    if(!mask.hidden){
-    try{form.elements.name.focus({preventScroll:true});}catch(_){form.elements.name.focus();}
+    const next=mask.dataset.altaStep==='code'?mask.querySelector('#nv3119-alta-continue'):form.elements.name;
+    if(next){try{next.focus({preventScroll:true});}catch(_){next.focus();}}
    }
   });
   return true;
@@ -510,7 +511,8 @@
   notify(valid.test(code)?'✓ Código capturado: '+code+'. Continúa con el nombre del producto.':
    'El código debe tener entre 5 y 30 dígitos.');
   if(valid.test(code)){
-   try{form.elements.name.focus({preventScroll:true});}catch(_){form.elements.name.focus();}
+   const next=mask.dataset.altaStep==='code'?mask.querySelector('#nv3119-alta-continue'):form.elements.name;
+    if(next){try{next.focus({preventScroll:true});}catch(_){next.focus();}}
   }
  });
  // No bloquear la navegación ni conservar la cámara si se cambia de pantalla.
