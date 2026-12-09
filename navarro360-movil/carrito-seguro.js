@@ -449,15 +449,18 @@ function captureQuantityClicks(e){
   lastTap={code:'',at:0};openEdit(edit.dataset.navEdit);
   return;
  }
- // No interpretar clics programáticos como doble toque; el botón explícito de cantidad conserva accesibilidad.
- if(e.detail===0||e.isTrusted===false)return;
  const container=target.closest?.('#products');
  if(!container)return;
  if(window.NAVARRO_TARJETAS_MOVIL_V3118?.activo?.()===true){
   const explicit=target.closest?.('button[data-qty-edit]');
-  if(explicit&&validId(explicit.dataset.qtyEdit)&&explicit.dataset.qtyEdit!=='00000'){e.preventDefault();e.stopImmediatePropagation();lastTap={code:'',at:0};openEdit(explicit.dataset.qtyEdit);return;}
+  if(explicit&&validId(explicit.dataset.qtyEdit)&&explicit.dataset.qtyEdit!=='00000'){
+   e.preventDefault();e.stopImmediatePropagation();lastTap={code:'',at:0};
+   if(window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()!==true)openEdit(explicit.dataset.qtyEdit);return;
+  }
   if(target.closest?.('.nv3102-qty')){lastTap={code:'',at:0};return;}
  }
+ // Los clics del lector nunca se interpretan como doble toque.
+ if(e.detail===0||e.isTrusted===false)return;
  // Cada clic de ratón desde categorías suma una unidad, sin interceptar el doble clic.
  if(window.NAVARRO_MENU_CAPTURA_V3102?.activo?.()===true){lastTap={code:'',at:0};return;}
  const card=target.closest?.('[data-card]');
