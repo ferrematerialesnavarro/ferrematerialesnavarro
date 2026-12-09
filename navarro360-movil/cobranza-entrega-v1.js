@@ -202,43 +202,55 @@ function montarHistorialDomicilios(campo){
   if(!c){informar('Domicilios locales · Este navegador aún no reconoce la caja');return}
   if(!navigator.onLine){informar('Sin internet · Domicilios guardados en este equipo');return}
   ocupado=true;
+  let etapa='identidad local';
+  informar('Comprobando sincronización de domicilios…');
   try{
    let a=vinculada(c);
    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('navarro-address:'+c.equipo.deviceToken));
    const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
    const vigente=()=>{const n=credenciales();return !!n&&n.equipo.deviceId===c.equipo.deviceId&&n.equipo.deviceToken===c.equipo.deviceToken&&n.par.token===c.par.token&&n.box===c.box;};
    if(!a||revalidar){
-    const bridge=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.resolve(c.par.url.replace(/\/$/,''));
+    etapa='conexión Cloudflare';
+    const destinoPuente=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.resolve(c.par.url.replace(/\/$/,''));
+    // URL.pathname de una raíz HTTPS siempre es '/', incluso sin diagonal explícita.
+    // Solo aceptar el origen autorizado, con o sin la diagonal final.
+    const bridge=String(destinoPuente).replace(/\/$/,'');
     if(bridge!=='https://api.ferrematerialesnavarro.bid'||!vigente())throw Error('No se confirmó el puente permanente');
+    etapa='reconocimiento de caja en servicio de domicilios';
     const alta=await enviar({action:'link',bridge,key,deviceId:c.equipo.deviceId,deviceToken:c.equipo.deviceToken,pairToken:c.par.token});
     if(!alta.ok){fallos++;informar('Reconocimiento de caja pendiente · '+(alta.status===503?'El servicio no pudo consultar el puente':alta.status===403?'La vinculación no fue reconocida':'Respuesta del servicio')+' ('+alta.status+')');return}
     const {box}=await alta.json();
     if(!vigente()||!cajas.includes(box)||(c.box&&c.box!==box))throw Error('No se confirmó la identidad de caja');
     revalidar=false;
     a={id:c.equipo.deviceId,box};
+    etapa='guardado de vinculación local';
     const destino=clave+'-'+a.id;
     if(localStorage.getItem(destino)===null)localStorage.setItem(destino,JSON.stringify(leer(clave)));
     localStorage.setItem(vinculo,JSON.stringify(a));
    }
+   etapa='lectura de domicilios locales';
    const inicio=revision,origen=almacen(),base=localStorage.getItem(origen);
    const migracion=origen+'-historial-importado';
    const pendientes=localStorage.getItem(migracion)!=='1'?leer(clave):[];
    const propios=leer(origen);
    const reunidos=combinar(propios,pendientes);
    const lote=reunidos.slice(0,60);
+   etapa='servicio compartido de domicilios';
    const res=await enviar({action:'sync',box:a.box,key,rows:lote.map(r=>({...r,at:r.at||0}))});
    if(!res.ok){fallos++;if(res.status===403)revalidar=true;informar('Sincronización pendiente · Error '+res.status);return}
+   etapa='validación de respuesta de domicilios';
    const {rows}=await res.json();
    if(!vigente()||origen!==almacen())return;
    if(!Array.isArray(rows)||rows.length>1000||rows.some(r=>!registroValido(r)))throw Error('Respuesta de domicilios inválida');
    if(inicio!==revision||base!==localStorage.getItem(origen)){repetir=true;return}
+   etapa='guardado de historial local';
    const unidos=combinar(reunidos,rows);
    localStorage.setItem(origen,JSON.stringify(unidos));
    localStorage.setItem(migracion,'1');
    fallos=0;
    informar('Domicilios sincronizados · '+a.box+' · '+unidos.length+' en este equipo'+(unidos.length>60?' · Servicio: últimos 60 por consulta':''));
    if(document.activeElement===campo)mostrar();
-  }catch{fallos++;informar('Sincronización no confirmada · Se conserva el historial local')}finally{ocupado=false;if(repetir){repetir=false;programar()}}
+  }catch(e){fallos++;const motivo=e?.name==='TimeoutError'||e?.name==='AbortError'?' · Tiempo agotado':e?.name==='QuotaExceededError'?' · Almacenamiento lleno':'';informar('Sincronización pendiente · '+etapa+motivo+' · Se conserva el historial local')}finally{ocupado=false;if(repetir){repetir=false;programar()}}
  }
  function programar(){clearTimeout(temporizador);temporizador=setTimeout(sincronizar,1200)}
  campo.addEventListener('focus',programar);
