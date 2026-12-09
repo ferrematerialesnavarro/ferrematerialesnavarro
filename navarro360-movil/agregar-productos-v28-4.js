@@ -461,19 +461,23 @@
   const key=smart.key(),generation=mutation;lastAttempt=Date.now();loading=true;
   loadPromise=(async()=>{
    try{
-    let cursor=null,rows=[],pages=0;
+    let cursor=null,rows=[],pages=0;const seen=new Set();
     do{
+     if(cursor!==null&&cursor!==undefined){const k=String(cursor);if(seen.has(k))throw Error('Windows repitió una página.');seen.add(k);}
+     if(generation!==mutation||key!==smart.key())return false;
      const result=await request({action:'list',cursor});
      if(key!==smart.key())throw Error('Cambió la caja.');
      if(!Array.isArray(result.rows))throw Error('Lista de productos inválida.');
      rows.push(...result.rows);cursor=result.cursor;
      if(++pages>35)throw Error('Demasiados productos.');
     }while(cursor!==null&&cursor!==undefined);
-    if(generation!==mutation)return false; // No aplicar una lectura que comenzó antes de registrar un producto.
+    if(generation!==mutation||key!==smart.key())return false; // No aplicar una lectura que comenzó antes de registrar un producto.
     const store=window.NAVARRO_NUEVOS_PRODUCTOS_V23;
     if(!store)throw Error('Catálogo todavía no disponible.');
     const signature=JSON.stringify(rows);
     if(signature!==lastSnapshot||key!==lastSnapshotKey||rows.some(r=>!store.get(String(r.code)))) {
+     // No reconstruir catálogo/carrito mientras se escribe una ficha nueva.
+     if(!mask.hidden&&(busy||smart.typing()))return false;
      store.apply(rows);lastSnapshot=signature;lastSnapshotKey=key;
     }
     lastSuccess=Date.now();failures=0;return true;
@@ -489,7 +493,7 @@
    if(lastForced&&now-lastForced<1200)return Promise.resolve(false);
    lastForced=now;return load();
   }
-  if(busy||(!mask.hidden&&smart.typing()))return Promise.resolve(false);
+  if(busy||(!mask.hidden&&(smart.typing()||photoPending)))return Promise.resolve(false);
   const interval=mask.hidden?5000:15000;
   if(now-lastAttempt<Math.min(60000,interval*Math.pow(2,failures)))return Promise.resolve(false);
   return load();
@@ -514,9 +518,10 @@
   let privateData;try{privateData=smart.before(name,e.submitter)}catch(e){status(e.message);return}if(!privateData)return;
   let showAfter=null;
   busy=true;form.inert=true;save.disabled=true;status('Guardando en Windows…');
+  const saveKey=smart.key();const slowNotice=setTimeout(()=>{if(busy&&smart.key()===saveKey)status('Windows está procesando el alta. No vuelvas a registrar el código; conservamos el borrador.')},3500);
   try{
    const photo=nv28Data||'';
-   const result=await request({action:'create',code,name,price,stock,cat,unit,photo});if(!result.product||String(result.product.code)!==code)throw Error('Windows no confirmó la ficha exacta. Consulta antes de repetir.');
+   const result=await request({action:'create',code,name,price,stock,cat,unit,photo});if(saveKey!==smart.key())throw Error('Cambió la caja durante el guardado. Consulta el producto antes de repetir.');if(!result.product||String(result.product.code)!==code)throw Error('Windows no confirmó la ficha exacta. Consulta antes de repetir.');
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Alta aceptada por Windows',code,name,after:price}}));
    ++mutation;
    window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply([result.product]);
@@ -527,7 +532,7 @@
    if(result.published)void window.NAVARRO_PUBLICOS_V25?.recargar();
    // La ficha exacta ya está aplicada; la próxima lectura normal verificará las altas restantes.
   }catch(error){status((error.message||'No se pudo guardar el producto.')+' Consulta el código antes de reintentar. Se conserva el borrador.');load().catch(()=>{});}
-  finally{busy=false;form.inert=false;smart.refresh();if(smart.valid()&&!mask.hidden)smart.persist();if(showAfter&&smart.valid())smart.showSaved(showAfter);}
+  finally{clearTimeout(slowNotice);busy=false;form.inert=false;smart.refresh();if(smart.valid()&&!mask.hidden)smart.persist();if(showAfter&&smart.valid())smart.showSaved(showAfter);}
  });
  visible();window.addEventListener('pageshow',()=>{visible();void refreshIfNeeded()});window.addEventListener('navarro:stock-refresh',()=>{visible();if(!document.hidden)void refreshIfNeeded()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshIfNeeded()});window.addEventListener('online',()=>{lastAttempt=0;failures=0;void refreshIfNeeded()});
