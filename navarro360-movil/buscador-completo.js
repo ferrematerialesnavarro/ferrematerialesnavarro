@@ -61,6 +61,8 @@
     if (w === 'TEE' || w === 'TEES') return 'TEE';
     if (w==='ROSCA' || w==='ROSCADO' || w==='ROSCADA' || w==='ROSCADOS' || w==='ROSCADAS' || w==='ROSCABLE' || w==='ROSCABLES') return 'ROSCADO';
     if (w==='REDUCCIONES') return 'REDUCCION';
+    if (w==='CONEXIONES') return 'CONEXION';
+    if (['BLANCA','NEGRA','ROJA','AMARILLA','MORADA'].includes(w)) return w.slice(0,-1)+'O';
     if (w==='ADAPTADORES') return 'ADAPTADOR';
     if (w==='CONECTORES') return 'CONECTOR';
     if (w==='TAPONES') return 'TAPON';
@@ -174,6 +176,8 @@
     else if (flat.includes(phrase))value+=60;
     if (row.normalized===q.normalized)value+=90;
     if (row.generic)value+=3;
+    if(q.tk.includes('CEMENTO')&&q.tk.includes('GRIS')&&!q.tk.some(t=>['KILO','KG','SACO','BULTO','TONELADA'].includes(t)||/\d/.test(t))&&row.wordSet.has('SACO'))value+=160;
+    if(q.tk.includes('CODO')&&!q.tk.some(t=>['45','90','22','60'].includes(t))&&row.wordSet.has('90'))value+=120;
     value+=Math.max(0,18-Math.max(0,row.tk.length-q.tk.length));
     return value;
   }
@@ -374,7 +378,7 @@ function init(){
  const popup=document.createElement('div');popup.id='nv61-sugerencias';
  popup.className='nv61-panel';popup.setAttribute('role','listbox');
  popup.setAttribute('aria-label','Sugerencias del catálogo');popup.hidden=true;document.body.appendChild(popup);
- let active=null,options=[],selected=-1,timer,composing=false;
+ let active=null,options=[],selected=-1,timer,composing=false,shownFor=null,shownQuery='';
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  function position(){
   if(!active||popup.hidden)return;
@@ -384,7 +388,7 @@ function init(){
   popup.style.top=Math.max(0,r.bottom+2)+'px';
  }
  function hide(){
-  clearTimeout(timer);popup.hidden=true;popup.textContent='';options=[];selected=-1;
+  clearTimeout(timer);popup.hidden=true;popup.textContent='';options=[];selected=-1;shownFor=null;shownQuery='';
   inputs.forEach(el=>el.setAttribute('aria-expanded','false'));
  }
  const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
@@ -397,7 +401,7 @@ function init(){
  function choose(i){
   const choice=options[i];if(!choice)return;
   const field=active;
-  if(!field)return;
+  if(!field||field!==shownFor||field.value!==shownQuery){hide();if(field)schedule(field);return;}
   if(choice.type==='product'){
    // Agregar la sugerencia sin reemplazar la consulta por su código.
    const add=window.NAVARRO_ESCANER_AGREGAR;
@@ -429,10 +433,11 @@ function init(){
     '<span class="nv61-extra">'+secondary+'</span></span>'+
     (word?'':'<span class="nv61-action"><strong>'+esc(detail.price)+'</strong><span class="nv61-add">+ Agregar</span></span>')+'</button>'+(bulk?'<button type="button" class="nv3079-bulk" data-nv3079-bulk="'+i+'" aria-label="Agregar varias unidades">+ Cant.</button>':'')+'</div>';
   }).join('');
-  popup.hidden=false;active.setAttribute('aria-expanded','true');position();
+  shownFor=active;shownQuery=active.value;popup.hidden=false;active.setAttribute('aria-expanded','true');position();
  }
  function schedule(input){
   active=input;clearTimeout(timer);
+  if(shownFor!==input||shownQuery!==input.value)hide();
   if(!input.value.trim()){hide();return;}
   const numeric=window.NAVARRO_CURSOR_CAJA_V3089?.activo?.()&&/^\d{1,20}$/.test(input.value.trim());
   if(numeric){hide();timer=setTimeout(show,380);return;}
@@ -464,6 +469,7 @@ function init(){
   const bulk=e.target.closest('[data-nv3079-bulk]');
   if(bulk){
    const choice=options[Number(bulk.dataset.nv3079Bulk)],api=window.NAVARRO_COBRO_RAPIDO_V3079,keypad=window.NAVARRO_TECLADO_V3079;
+   if(!active||active!==shownFor||active.value!==shownQuery){hide();return;}
    if(!choice||!api?.linked?.()||!api.canBulk(choice.id)||!keypad)return;
    const field=active;hide();field?.blur();
    keypad.open({title:'Agregar unidades',name:choice.name,initial:'',decimal:0,max:9999,apply:raw=>{
