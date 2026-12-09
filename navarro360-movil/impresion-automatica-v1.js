@@ -178,7 +178,7 @@ function buildTicket(){
  if(flete!==0&&flete!==5000)throw Error('El flete no es válido');
  const chosen=window.NAVARRO_CLIENTES_V299?.selection?.(payment);
  return {v:1,jobId:crypto.randomUUID(),at:new Date().toISOString(),
-   ...(chosen?{creditClientId:chosen.id,creditBox:chosen.box}:{}),rows,subtotal,flete,state:payment,...(payment==='cobrar'?{reference:[nota,String($('nv-credit-ref')?.value||'').trim()].filter(Boolean).join(' · ').slice(0,100)}:{}),client:String($('nv-ticket-client')?.value||'').trim().slice(0,100),address,phone};
+   ...(chosen?{creditClientId:chosen.id,creditBox:chosen.box}:{}),rows,subtotal,flete,state:payment,...(payment==='cobrar'?{reference:chosen?('Crédito NAV360 · '+String($('nv-ticket-client')?.value||'').trim()).slice(0,100):[nota,String($('nv-credit-ref')?.value||'').trim()].filter(Boolean).join(' · ').slice(0,100)}:{}),client:String($('nv-ticket-client')?.value||'').trim().slice(0,100),address,phone};
 }
 
 // V30.3: folio humano compartido. UUID se conserva para tickets, stock y reportes.
