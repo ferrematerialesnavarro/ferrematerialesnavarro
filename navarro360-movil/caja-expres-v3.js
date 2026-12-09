@@ -105,7 +105,7 @@ function quote(){
  if(!Number.isSafeInteger(total)||total<=0)throw Error('Total de venta no válido.');
  return {subtotal,flete:fee,total,count:entries.length,rows,delivery};
 }
-function enviarDomicilio(method){return ['cash','card','transfer','credit','receivable'].includes(method) && $('nv-cobro-domicilio')?.checked}
+function enviarDomicilio(method){return ['cash','card','transfer','receivable'].includes(method) && $('nv-cobro-domicilio')?.checked}
 function guestPaymentLabel(delivery){return delivery?'Pagar al recibir':'Pagar en sucursal'}
 function guestPaymentNote(method,delivery){return method==='transfer'?'Transferencia pendiente de verificar.':method==='card'?(delivery?'Paga con tarjeta al recibir tu pedido.':'Paga con tarjeta en sucursal.'):method==='cash'?(delivery?'Pago en efectivo al recibir.':'Pago en efectivo al recoger.'):(delivery?'Paga cuando recibas tu pedido.':'Paga al recoger tu pedido.');}
 function textoPedido(q,method='transfer',guest=esInvitado()){
@@ -505,7 +505,7 @@ function mount(){
     prepareFinalPayment();
     if(typeof window.NAVARRO_CONFIRMAR_PEDIDO!=='function')throw Error('Recarga NAVARRO 360 para confirmar el pedido.');
     announce('Registrando pedido y preparando ticket…',false);
-    const resultado=await window.NAVARRO_CONFIRMAR_PEDIDO(method);
+    const resultado=await window.NAVARRO_CONFIRMAR_PEDIDO(method==='receivable'?'credit':method);
     const folio=resultado?.folio;
     if(!folio)throw Error('No se recibió el folio. Revisa Tickets recientes antes de repetir.');
     const saved=shareTicket?.folio===String(folio)&&shareTicket.guest===guest?shareTicket:null;
