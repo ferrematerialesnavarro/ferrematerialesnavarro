@@ -503,7 +503,65 @@
   photo:()=>({data:nv28Data,source:nv28Source,generated}),restorePhoto:x=>{if(x.data)nv28Preview(x.data,x.source);if(x.generated===codeField.value&&/^29\d{11}$/.test(x.generated)){try{generated=x.generated;labelSvg=ean13Svg(generated);preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false}catch{}}},
   invalidatePhoto:()=>{++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true;if(nv28Data){nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';nv28Notice('Cambió el nombre: vuelve a elegir la fotografía para verificar que corresponda.')}},
   barcode:ean13Svg});
- button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();});
+
+ // Alta móvil por pasos: reutiliza el formulario, el escáner y las reservas originales.
+ const mobileAlta=()=>matchMedia('(max-width:760px), (pointer:coarse)').matches;
+ const codeLabel=codeField.closest('label'),codeInfo=codeLabel.nextElementSibling;
+ codeLabel.dataset.nvAltaCode='1';codeInfo.dataset.nvAltaCode='1';
+ const stepNav=document.createElement('div');stepNav.id='nv3119-alta-next';stepNav.className='nv23-wide';
+ stepNav.innerHTML='<button type="button" id="nv3119-alta-continue">Continuar →</button><button type="button" id="nv3119-alta-cancel">Cancelar</button>';
+ preview.after(stepNav);
+ const stepBack=document.createElement('div');stepBack.id='nv3119-alta-back';stepBack.className='nv23-wide';
+ stepBack.innerHTML='<button type="button">← Cambiar código</button><strong></strong>';
+ form.prepend(stepBack);
+ const continueAlta=stepNav.querySelector('#nv3119-alta-continue'),title=mask.querySelector('#nv23-title');
+ const styleStep=document.createElement('style');
+ styleStep.textContent=[
+ '#nv3119-alta-next,#nv3119-alta-back{display:none}',
+ '#nv23-mask[data-alta-step="code"] #nv23-panel>p:not(#nv23-state){display:none}',
+ '#nv23-mask[data-alta-step="code"] #nv23-form>:not([data-nv-alta-code]):not(#nv24-barcode-controls):not(#nv24-barcode-preview):not(#nv28-2-remark):not(#nv3119-alta-next){display:none!important}',
+ '#nv23-mask[data-alta-step="details"] #nv23-form>[data-nv-alta-code],#nv23-mask[data-alta-step="details"] #nv24-barcode-controls,#nv23-mask[data-alta-step="details"] #nv24-barcode-preview,#nv23-mask[data-alta-step="details"] #nv28-2-remark{display:none!important}',
+ '#nv23-mask[data-alta-step="code"] #nv3119-alta-next,#nv23-mask[data-alta-step="details"] #nv3119-alta-back{display:flex;flex-direction:column;gap:9px;grid-column:1/-1}',
+ '#nv23-mask[data-alta-step="code"] #nv23-panel{width:min(100%,460px)}',
+ '#nv23-mask[data-alta-step="code"] input[name="code"]{font-size:22px!important;min-height:56px;text-align:center}',
+ '#nv23-mask[data-alta-step="code"] #nv24-barcode-controls{display:flex!important;flex-direction:column-reverse}',
+ '#nv23-mask[data-alta-step="code"] #nv24-barcode-controls button,#nv3119-alta-next button,#nv3119-alta-back button{min-height:50px;width:100%;border:1px solid #96c2a6;border-radius:10px;background:#e8f6ed;color:#155c39;font:800 16px system-ui;padding:10px}',
+ '#nv3119-alta-next #nv3119-alta-continue{background:#176a45;color:white;border:0}',
+ '#nv3119-alta-next button:disabled{opacity:.5}',
+ '#nv3119-alta-back strong{color:#155c39;font:700 14px system-ui;overflow-wrap:anywhere}',
+ '#nv23-mask[data-alta-step="code"] #nv28-2-remark{grid-column:1/-1;margin:0}'
+ ].join('');document.head.appendChild(styleStep);
+ function setAltaStep(step){
+  if(!mobileAlta()){delete mask.dataset.altaStep;title.textContent='＋ Registro inteligente de productos';return}
+  mask.dataset.altaStep=step;
+  title.textContent=step==='code'?'Introducir código · 1 de 2':'Datos del producto · 2 de 2';
+  stepBack.querySelector('strong').textContent='Código: '+codeField.value.trim();
+  mask.querySelector('#nv23-panel').scrollTop=0;
+ }
+ function nextAlta(){
+  if(busy||mask.hidden||!smart.valid()||generateButton.disabled)return;
+  const code=codeField.value.trim();
+  if(!RE_CODE.test(code)){status('Introduce un código de 5 a 30 dígitos.');codeField.focus();return}
+  const equivalents=window.NAVARRO_ALTAS_V3082.equivalentCodes(code);
+  if(equivalents.some(x=>window.NAVARRO_ALTAS_CONSULTA_V3082?.get?.(x)||window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains?.(x))){
+   smart.refresh();status('Ese código ya existe. Consulta el producto o introduce otro código.');return;
+  }
+  smart.persist();status('');setAltaStep('details');
+  if(!form.elements.name.value)form.elements.name.focus();
+ }
+ continueAlta.addEventListener('click',nextAlta);
+ stepNav.querySelector('#nv3119-alta-cancel').addEventListener('click',close);
+ stepBack.querySelector('button').addEventListener('click',()=>{if(!busy){smart.persist();setAltaStep('code')}});
+ form.addEventListener('reset',()=>setAltaStep('code'));
+ form.addEventListener('keydown',e=>{
+  if(mask.dataset.altaStep==='code'&&e.target===codeField&&e.key==='Enter'){
+   e.preventDefault();e.stopImmediatePropagation();continueAlta.focus();
+  }
+ },true);
+ form.addEventListener('submit',e=>{
+  if(mask.dataset.altaStep==='code'){e.preventDefault();e.stopImmediatePropagation();nextAlta()}
+ },true);
+ button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();setAltaStep('code');});
  mask.querySelector('#nv23-cancel').addEventListener('click',close);
  mask.addEventListener('click',e=>{if(e.target===mask)close();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!mask.hidden){e.stopPropagation();close();}});
