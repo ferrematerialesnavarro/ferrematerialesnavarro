@@ -165,7 +165,43 @@
     }
     return selected;
   }
-  let lastCorrection='',lastAlternatives=[];
+  // V3116: recuperar coincidencias parciales solo si falla la búsqueda completa.
+  // Nunca descartar especificaciones explícitas: códigos, números, materiales, colores, marcas,
+  // unidades, ángulos, tipo de conexión y familias inequívocas de producto.
+  const mandatoryWords=new Set([...protectedTerms,...'HIDRAULICO SANITARIO CEDULA ROSCADO LISO MACHO HEMBRA CENTRO LATERAL INTERIOR EXTERIOR BLANCO NEGRO ROJO AMARILLO MORADO NARANJA AZUL VERDE GRIS CAFE ROSA TRANSPARENTE KILO KG G GR GRAMO L LT LITRO ML M METRO MT CM MM PZ PIEZA SACO BULTO TRAMO X CODO TEE COPLE TAPON TUBO VALVULA REDUCCION NIPLE ADAPTADOR CEMENTO ESMALTE PINTURA PEGAMENTO BROCA TORNILLO CLAVO VARILLA CABLE CONTACTO INTERRUPTOR'.split(' ')]);
+  const filler=new Set('QUIERO NECESITO BUSCO BUSCAR TIENE TIENEN TIENES HAY PRECIO CUANTO CUESTA COSTO FAVOR PORFA PORFAVOR ALGUN ALGUNA ALGUNO ARTICULO PRODUCTO MATERIAL MOSTRAR DAME VENDEN DISPONIBLE EXTRA MAS'.split(' '));
+  const mustKeep=t=>mandatoryWords.has(t)||!/^[A-Z]+$/.test(t)||[...protectedTerms].some(w=>w!==t&&oneEdit(w,t));
+  function partialMatches(tk,groups,fresh,dictionary){
+    if(tk.length<2||tk.length>12)return [];
+    const required=tk.map((t,i)=>mustKeep(t)?i:-1).filter(i=>i>=0);
+    const optional=tk.map((t,i)=>!mustKeep(t)?i:-1).filter(i=>i>=0);
+    if(!optional.length)return [];
+    const best=[];
+    let coverage=0;
+    const consider=row=>{
+      if(required.some(i=>!tokenMatches(row,tk[i])))return;
+      const missed=optional.filter(i=>!tokenMatches(row,tk[i]));
+      if(!missed.length||missed.length>2)return;
+      const matched=tk.length-missed.length;
+      if(matched<Math.ceil(tk.length/2))return;
+      const words=tk.filter((t,i)=>!missed.includes(i)&&/^[A-Z]{3,}$/.test(t)&&!filler.has(t));
+      // Evitar resultados basados únicamente en una medida, color o palabra de relleno.
+      const anchors=words.filter(t=>!protectedTerms.has(t)&&!['BLANCO','NEGRO','ROJO','AMARILLO','MORADO','NARANJA','AZUL','VERDE','GRIS','CAFE','ROSA','TRANSPARENTE','HIDRAULICO','SANITARIO','ROSCADO','LISO','MACHO','HEMBRA','CENTRO','LATERAL','KILO','LITRO','METRO','PIEZA','SACO','BULTO','TRAMO'].includes(t));
+      if(!anchors.length)return;
+      // Con una sola palabra útil, aceptar ruido inequívoco o un término desconocido;
+      // no convertir una búsqueda de dos productos distintos en una coincidencia arbitraria.
+      if(matched===1&&missed.some(i=>!filler.has(tk[i])&&groups[i].size>0))return;
+      if(matched<coverage)return;
+      if(matched>coverage){coverage=matched;best.length=0;}
+      best.push({...row,partialMissing:missed.map(i=>tk[i]),partialTokens:tk.filter((_,i)=>!missed.includes(i))});
+    };
+    // Recorrer candidatos indexados; si hay condiciones obligatorias, empezar por la más selectiva.
+    const pool=required.length?[...groups[required.reduce((a,i)=>groups[i].size<groups[a].size?i:a,required[0])]]:new Set(groups.flatMap(g=>[...g]));
+    for(const i of pool){const row=rows[i],p=dictionary.get(row.id);if(p?.name===row.name)consider(row);}
+    for(const row of fresh)consider(row);
+    return best;
+  }
+  let lastCorrection='',lastAlternatives=[],lastPartial=false;
   const nameOrder=new Intl.Collator('es',{numeric:true});
   function score(row,q) {
     let value=0;
@@ -182,14 +218,14 @@
     return value;
   }
   function searchByName(raw,dictionary,imgFor) {
-    lastCorrection='';lastAlternatives=[];
+    lastCorrection='';lastAlternatives=[];lastPartial=false;
     const normalized=normalize(raw);
     if(normalized.length<2 || /^\d+$/.test(normalized))return [];
     // Alias de consulta precisos: no alterar el nombre ni el precio de la ficha.
     let query=String(raw??'');
     query=query.replace(/\bCINTA\s+(?:DE\s+)?TEFL[ÓO]N\b/gi,'TEFLON');
     query=query.replace(/\bTE\s+(?=(?:DE\s+)?(?:PVC|CPVC|PPR|HIDR[AÁ]ULIC[OA])\b)/gi,'TEE ');
-    const tk=tokens(query);
+    const tk=[...new Set(tokens(query))];
     if(!tk.length)return [];
     const groups=tk.map(findToken);
     let selected=matching(groups,dictionary);
@@ -238,12 +274,13 @@
         }
       }
     }
+    if(!selected.length){selected=partialMatches(tk,groups,fresh,dictionary);lastPartial=selected.length>0;}
     const q={tk,normalized,phrase:tk.join(' ')};
     // No ocultar productos del Grupo Truper: mostrar todos los nombres relacionados.
     // La procedencia prevalece sobre la relevancia para que los genéricos siempre
     // aparezcan primero; dentro de cada grupo se ordena por coincidencia.
     // Calcular la relevancia una vez por producto, no en cada comparación.
-    const ranked=selected.map(row=>({row,points:score(row,q)}));
+    const ranked=selected.map(row=>({row,points:score(row,row.partialTokens?{tk:row.partialTokens,normalized,phrase:row.partialTokens.join(' ')}:q)}));
     ranked.sort((a,b)=>
       // Un nombre completo exacto gana; después los genéricos aprobados.
       Number(b.row.normalized===normalized)-Number(a.row.normalized===normalized) ||
@@ -254,11 +291,12 @@
     );
     return ranked.map(({row:x})=>{
       const p=dictionary.get(x.id);
-      return {...p,display:p.name,cat:'Catálogo general',sub:'',img:imgFor(x.id)};
+      return {...p,display:p.name,cat:'Catálogo general',sub:'',img:imgFor(x.id),...(x.partialMissing?{searchPartial:x.partialMissing}: {})};
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3115-ortografia-contextual',
+    version:'3116-busqueda-flexible',
+    partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),
     total:rows.length,
@@ -351,6 +389,7 @@ function suggest(raw){
  const tk=tokens(raw);if(!tk.length)return [];
  const consistent=window.NAVARRO_CATALOGO_V3083?.search?.(raw)??buscador.searchByName(raw,suggestDictionary,()=>null);
  const correction=buscador.correction?.()||'';
+ if(buscador.partial?.())return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name),partial:p.searchPartial||[]}));
  if(!consistent.length){const alternatives=buscador.alternatives?.()||[];if(alternatives.length)return alternatives.map(text=>({type:'word',text,corrected:true}));}
  // Medidas y correcciones siguen el motor principal, sin sugerir otra dimensión.
  if(correction||/\d|[½¼¾]|\b(?:MEDIA|MEDIO|OCTAVO|OCTAVOS|CUARTO|CUARTOS)\b/i.test(raw)){
@@ -425,7 +464,7 @@ function init(){
    const word=x.type==='word';
    const detail=word?null:productDetail(x.id);
    const secondary=word?(x.corrected?'Posible corrección · Toca para buscar':'Buscar en el catálogo'):
-     ['Código '+x.id,x.generic?'Genérico':'',detail.qty>0?'En carrito: '+detail.qty:''].filter(Boolean).map(esc).join(' · ');
+     ['Código '+x.id,x.generic?'Genérico':'',x.partial?.length?'Coincidencia parcial · sin '+x.partial.join(', '):'',detail.qty>0?'En carrito: '+detail.qty:''].filter(Boolean).map(esc).join(' · ');
    const bulk=!word&&window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()&&window.NAVARRO_COBRO_RAPIDO_V3079?.canBulk?.(x.id);
    return '<div class="nv3079-suggestion-row"><button type="button" class="nv61-item" role="option" aria-selected="false" data-nv61="'+i+'">'+
     '<span class="nv61-symbol" aria-hidden="true">'+(word?'⌕':'+')+'</span>'+
