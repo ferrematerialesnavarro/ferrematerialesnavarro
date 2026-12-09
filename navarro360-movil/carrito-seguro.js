@@ -29,6 +29,7 @@ const validQty=n=>Number.isFinite(n)&&n>0&&n<=MAX;
 const roundQty=n=>Math.round((n+Number.EPSILON)*1000000)/1000000;
 let nav70NameRef=null,nav70NameIndex=null;
 const nameFor=id=>{
+ const actual=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);if(actual?.name)return actual.name;
  const data=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
  if(nav70NameRef!==data){
   nav70NameRef=data;
@@ -439,8 +440,6 @@ function captureSending(e){
 }
 function captureQuantityClicks(e){
  if(editDialog&&!editDialog.hidden)return;
- // Los clics .click() del escáner y teclado tienen detail=0 y no deben abrir este diálogo.
- if(e.detail===0||e.isTrusted===false)return;
  const target=e.target,remove=target.closest?.('[data-nav-remove]');
  if(target.closest?.('[data-nv3041-price]')){lastTap={code:'',at:0};return;}
  if(remove)return;
@@ -450,6 +449,8 @@ function captureQuantityClicks(e){
   lastTap={code:'',at:0};openEdit(edit.dataset.navEdit);
   return;
  }
+ // No interpretar clics programáticos como doble toque; el botón explícito de cantidad conserva accesibilidad.
+ if(e.detail===0||e.isTrusted===false)return;
  const container=target.closest?.('#products');
  if(!container)return;
  // Cada clic de ratón desde categorías suma una unidad, sin interceptar el doble clic.
@@ -555,7 +556,11 @@ function init(){
   e.preventDefault();e.stopImmediatePropagation();
   removeWholeSku(b.dataset.navRemove);
  },true);
- new MutationObserver(insertCartButtons).observe(items,{childList:true,subtree:true});
+ let pendingButtons=false;
+ new MutationObserver(records=>{
+  if(pendingButtons||!records.some(r=>r.target===items||[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('.cart-line,.cart-controls')||n.querySelector?.('.cart-line,.cart-controls')))))return;
+  pendingButtons=true;requestAnimationFrame(()=>{pendingButtons=false;insertCartButtons()});
+ }).observe(items,{childList:true,subtree:true});
  insertCartButtons();
  // Captura en document antes que los listeners del código original del carrito.
  document.addEventListener('click',captureQuantityClicks,true);

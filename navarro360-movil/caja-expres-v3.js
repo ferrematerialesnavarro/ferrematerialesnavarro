@@ -507,6 +507,7 @@ function mount(){
   }
  });
  $('nv-ce-v2-cash').addEventListener('input',()=>{cashAuto=!cashInput.value.trim();paymentConfirmation=null;if(!cashAuto)render();else $('nv-ce-v2-result').textContent='Se tomará el importe exacto.';});
+ cashInput.addEventListener('focus',()=>{if(!esInvitado()&&cashAuto&&matchMedia('(pointer:coarse)').matches){try{cashInput.select()}catch{}}});
  cashInput.addEventListener('blur',()=>{if(!cashInput.value.trim()){cashAuto=true;render()}});
  let submitting=false;
  continueButton.addEventListener('click',async()=>{
