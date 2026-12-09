@@ -132,6 +132,11 @@ function textoPedido(q,method='transfer',guest=esInvitado()){
   if(q.delivery.phone)lines.push('📱 Teléfono: '+q.delivery.phone);
  }
  const cash=method==='cash',card=method==='card';
+ // Por cobrar no es crédito de cliente: conservar la instrucción de entrega.
+ if(method==='receivable'){
+  lines.push('','*Método de pago: POR COBRAR*','⏳ *ESTADO: POR COBRAR*',q.delivery.delivery?'🚚 *COBRAR AL ENTREGAR*':guest?'*COBRAR AL RECOGER*':'*COBRO PENDIENTE*');
+  return lines.join('\n');
+ }
  const paid=!guest&&!pendiente(method);
  if(guest){const delivery=q.delivery.delivery;lines.push('', 'Método de pago: '+({cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',receivable:guestPaymentLabel(delivery).toUpperCase()})[method], '⏳ *ESTADO: PENDIENTE DE PAGO*',guestPaymentNote(method,delivery));if(delivery&&card)lines.push('IMPORTANTE: LLEVAR TERMINAL PARA COBRAR AL ENTREGAR');return lines.join('\n')}
  lines.push('',cash?'💵 *Método de pago: EFECTIVO*':card?'💳 *Método de pago: TARJETA*':method==='credit'?'Método de pago: CRÉDITO':method==='receivable'?'Método de pago: POR COBRAR':'💳 *Método de pago: TRANSFERENCIA*',paid?'✅ *ESTADO: PAGADO*':'⏳ *ESTADO: POR COBRAR*',paid?'🚚 *ENTREGAR SIN COBRAR*':cash?'🚚 *COBRAR AL ENTREGAR*':card?'🚚 *IMPORTANTE: LLEVAR TERMINAL PARA COBRAR AL ENTREGAR*':method==='credit'?'Venta a crédito.':method==='receivable'?'Cobro pendiente.':'Depósito por verificar.');
@@ -161,7 +166,9 @@ function buildShareTicket(q,method,guest,folio){
 }
 function guardarTicketPedido(job,method,guest){
  const q={rows:job.rows.map(r=>({...r,cost:r.total})),subtotal:job.subtotal,flete:job.flete,total:job.subtotal+job.flete,delivery:{delivery:!(guest&&job.address==='RECOGER EN SUCURSAL'),address:job.address,phone:job.phone}};
- const t=buildShareTicket(q,method,guest,job.folio||job.jobId);
+ // El puente usa credit como código legado de cobro pendiente. Solo es crédito real con expediente.
+ const shareMethod=method==='credit'&&!job.creditClientId?'receivable':method;
+ const t=buildShareTicket(q,shareMethod,guest,job.folio||job.jobId);
  rememberShare(t);return t;
 }
 function ventaShare(job,method,guest){
@@ -176,7 +183,9 @@ function ventaShare(job,method,guest){
  if(job.address)lines.push('Dirección: '+job.address);
  if(job.phone)lines.push('Teléfono: '+job.phone);
  const label={cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',credit:job.creditClientId?'CRÉDITO':'POR COBRAR',receivable:'POR COBRAR',unknown:'SIN CLASIFICAR'}[method]||'SIN CLASIFICAR';
- lines.push('Método registrado: '+label,'ESTADO REGISTRADO: '+({pagado:'PAGADO',cobrar:'POR COBRAR',none:'SIN ESPECIFICAR'}[job.state]||'SIN ESPECIFICAR'),'Gracias por su preferencia.');
+ lines.push('Método registrado: '+label,'ESTADO REGISTRADO: '+({pagado:'PAGADO',cobrar:'POR COBRAR',none:'SIN ESPECIFICAR'}[job.state]||'SIN ESPECIFICAR'));
+ if(job.state==='cobrar'&&label==='POR COBRAR')lines.push(job.address==='RECOGER EN SUCURSAL'?'*COBRAR AL RECOGER*':job.address?'🚚 *COBRAR AL ENTREGAR*':'*COBRO PENDIENTE*');
+ lines.push('Gracias por su preferencia.');
  return {text:lines.join('\n'),guest:!!guest,folio:ref,kind:'venta',at:new Date().toISOString()};
 }
 function guardarTicketVenta(job,method,guest){const t=ventaShare(job,method,guest);rememberShare(t);return t}
@@ -532,7 +541,7 @@ function mount(){
     const resultado=await window.NAVARRO_CONFIRMAR_PEDIDO(method==='receivable'?'credit':method);
     const folio=resultado?.folio;
     if(!folio)throw Error('No se recibió el folio. Revisa Tickets recientes antes de repetir.');
-    const saved=shareTicket?.folio===String(folio)&&shareTicket.guest===guest?shareTicket:null;
+    const saved=shareTicket?.folio===String(folio)&&shareTicket.guest===guest&&shareTicket.method===method?shareTicket:null;
     const t=saved||buildShareTicket(q,method,guest,folio);
     rememberShare(t);showShare(t);
    }catch(error){
