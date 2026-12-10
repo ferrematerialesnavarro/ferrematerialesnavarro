@@ -504,62 +504,114 @@
   invalidatePhoto:()=>{++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true;if(nv28Data){nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';nv28Notice('Cambió el nombre: vuelve a elegir la fotografía para verificar que corresponda.')}},
   barcode:ean13Svg});
 
- // Alta móvil por pasos: reutiliza el formulario, el escáner y las reservas originales.
+
+ // Alta móvil: seis pantallas sobre el mismo formulario y persistencia oficial.
  const mobileAlta=()=>matchMedia('(max-width:760px), (pointer:coarse)').matches;
- const codeLabel=codeField.closest('label'),codeInfo=codeLabel.nextElementSibling;
- codeLabel.dataset.nvAltaCode='1';codeInfo.dataset.nvAltaCode='1';
+ const fields=form.elements,codeLabel=codeField.closest('label'),codeInfo=codeLabel.nextElementSibling;
+ const nameLabel=fields.name.closest('label'),priceLabel=fields.price.closest('label'),stockLabel=fields.stock.closest('label');
+ const costField=form.querySelector('details input[type="number"]'),costLabel=costField.closest('label'),privateDetails=costField.closest('details');
+ const titles={code:'Introducir código',name:'Nombre del producto',cost:'Precio de compra',price:'Precio de venta',stock:'Stock o existencia',photo:'Fotografía del producto'};
+ const stages=Object.keys(titles),inputs={code:codeField,name:fields.name,cost:costField,price:fields.price,stock:fields.stock};
+ function tag(el,step){el.dataset.nvAltaField=step}
+ tag(codeLabel,'code');tag(codeInfo,'code');tag(actions,'code');tag(preview,'code');
+ tag(nameLabel,'name');tag(priceLabel,'price');tag(stockLabel,'stock');tag(privateDetails,'cost');tag(mask.querySelector('#nv28-image'),'photo');
+ costLabel.dataset.nvAltaCost='1';
  const stepNav=document.createElement('div');stepNav.id='nv3119-alta-next';stepNav.className='nv23-wide';
- stepNav.innerHTML='<button type="button" id="nv3119-alta-continue">Continuar →</button><button type="button" id="nv3119-alta-cancel">Cancelar</button>';
- preview.after(stepNav);
- const stepBack=document.createElement('div');stepBack.id='nv3119-alta-back';stepBack.className='nv23-wide';
- stepBack.innerHTML='<button type="button">← Cambiar código</button><strong></strong>';
- form.prepend(stepBack);
- const continueAlta=stepNav.querySelector('#nv3119-alta-continue'),title=mask.querySelector('#nv23-title');
+ stepNav.innerHTML='<button type="button" id="nv3119-alta-continue">Continuar →</button><button type="button" id="nv3121-alta-skip" hidden>Omitir</button><button type="button" id="nv3119-alta-back">← Regresar</button><button type="button" id="nv3119-alta-cancel">Cancelar</button>';
+ form.append(stepNav);
+ const progress=document.createElement('div');progress.id='nv3121-alta-progress';progress.className='nv23-wide';
+ progress.innerHTML='<small></small><div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
+ form.prepend(progress);
+ const continueAlta=stepNav.querySelector('#nv3119-alta-continue'),skipAlta=stepNav.querySelector('#nv3121-alta-skip'),backAlta=stepNav.querySelector('#nv3119-alta-back'),title=mask.querySelector('#nv23-title');
  const styleStep=document.createElement('style');
  styleStep.textContent=[
- '#nv3119-alta-next,#nv3119-alta-back{display:none}',
- '#nv23-mask[data-alta-step="code"] #nv23-panel>p:not(#nv23-state){display:none}',
- '#nv23-mask[data-alta-step="code"] #nv23-form>:not([data-nv-alta-code]):not(#nv24-barcode-controls):not(#nv24-barcode-preview):not(#nv28-2-remark):not(#nv3119-alta-next){display:none!important}',
- '#nv23-mask[data-alta-step="details"] #nv23-form>[data-nv-alta-code],#nv23-mask[data-alta-step="details"] #nv24-barcode-controls,#nv23-mask[data-alta-step="details"] #nv24-barcode-preview,#nv23-mask[data-alta-step="details"] #nv28-2-remark{display:none!important}',
- '#nv23-mask[data-alta-step="code"] #nv3119-alta-next,#nv23-mask[data-alta-step="details"] #nv3119-alta-back{display:flex;flex-direction:column;gap:9px;grid-column:1/-1}',
- '#nv23-mask[data-alta-step="code"] #nv23-panel{width:min(100%,460px)}',
- '#nv23-mask[data-alta-step="code"] input[name="code"]{font-size:22px!important;min-height:56px;text-align:center}',
+ '#nv3119-alta-next,#nv3121-alta-progress{display:none}',
+ '#nv23-mask[data-alta-step] #nv23-panel>p:not(#nv23-state){display:none}',
+ '#nv23-mask[data-alta-step] #nv23-form>*{display:none!important}',
+ '#nv23-mask[data-alta-step] #nv3121-alta-progress,#nv23-mask[data-alta-step] #nv3119-alta-next{display:flex!important;flex-direction:column;gap:9px;grid-column:1/-1}',
+ ...stages.map(step=>'#nv23-mask[data-alta-step="'+step+'"] #nv23-form>[data-nv-alta-field="'+step+'"]:not([hidden]){display:revert!important;grid-column:1/-1}'),
+ '#nv23-mask[data-alta-step] #nv23-form>label[data-nv-alta-field]:not([hidden]){flex-direction:column}',
+ '#nv23-mask[data-alta-step] #nv23-form>label[data-nv-alta-field][data-nv-alta-field="code"],#nv23-mask[data-alta-step="name"] #nv23-form>label[data-nv-alta-field="name"],#nv23-mask[data-alta-step="price"] #nv23-form>label[data-nv-alta-field="price"],#nv23-mask[data-alta-step="stock"] #nv23-form>label[data-nv-alta-field="stock"]{display:flex!important}',
+ '#nv23-mask[data-alta-step]:not([data-alta-step="code"]) #nv23-form>label[data-nv-alta-field="code"]{display:none!important}',
  '#nv23-mask[data-alta-step="code"] #nv24-barcode-controls{display:flex!important;flex-direction:column-reverse}',
- '#nv23-mask[data-alta-step="code"] #nv24-barcode-controls button,#nv3119-alta-next button,#nv3119-alta-back button{min-height:50px;width:100%;border:1px solid #96c2a6;border-radius:10px;background:#e8f6ed;color:#155c39;font:800 16px system-ui;padding:10px}',
+ '#nv23-mask[data-alta-step="code"] #nv28-2-remark{display:block!important;grid-column:1/-1;margin:0}',
+ '#nv23-mask[data-alta-step="cost"] #nv23-form>details[data-nv-alta-field="cost"]>*:not([data-nv-alta-cost]){display:none!important}',
+ '#nv23-mask[data-alta-step] #nv23-panel{width:min(100%,460px)}',
+ '#nv23-mask[data-alta-step] #nv23-form>label input,#nv23-mask[data-alta-step="cost"] [data-nv-alta-cost] input{font-size:22px!important;min-height:56px}',
+ '#nv23-mask[data-alta-step="code"] input[name="code"]{text-align:center}',
+ '#nv23-mask[data-alta-step="code"] #nv24-barcode-controls button,#nv3119-alta-next button{min-height:50px;width:100%;border:1px solid #96c2a6;border-radius:10px;background:#e8f6ed;color:#155c39;font:800 16px system-ui;padding:10px}',
  '#nv3119-alta-next #nv3119-alta-continue{background:#176a45;color:white;border:0}',
+ '#nv3119-alta-next button[hidden]{display:none!important}',
  '#nv3119-alta-next button:disabled{opacity:.5}',
- '#nv3119-alta-back strong{color:#155c39;font:700 14px system-ui;overflow-wrap:anywhere}',
- '#nv23-mask[data-alta-step="code"] #nv28-2-remark{grid-column:1/-1;margin:0}'
+ '#nv3121-alta-progress small{color:#526857;font:750 12px system-ui}',
+ '#nv3121-alta-progress>div{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}',
+ '#nv3121-alta-progress i{height:5px;border-radius:8px;background:#d6ded9}',
+ '#nv3121-alta-progress i.active{background:#176a45}'
  ].join('');document.head.appendChild(styleStep);
  function setAltaStep(step){
   if(!mobileAlta()){delete mask.dataset.altaStep;title.textContent='＋ Registro inteligente de productos';return}
+  if(!stages.includes(step))step='code';
   mask.dataset.altaStep=step;
-  title.textContent=step==='code'?'Introducir código · 1 de 2':'Datos del producto · 2 de 2';
-  stepBack.querySelector('strong').textContent='Código: '+codeField.value.trim();
+  title.textContent=titles[step];
+  const i=stages.indexOf(step);
+  progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length;
+  [...progress.querySelectorAll('i')].forEach((bar,j)=>bar.classList.toggle('active',j<=i));
+  continueAlta.textContent=step==='photo'?'Guardar producto':'Continuar →';
+  skipAlta.hidden=step!=='cost'&&step!=='photo';
+  skipAlta.textContent=step==='photo'?'Omitir foto y guardar':'Omitir';
+  backAlta.hidden=i===0;
+  if(step==='cost')privateDetails.open=true;
   mask.querySelector('#nv23-panel').scrollTop=0;
  }
- function nextAlta(){
-  if(busy||mask.hidden||!smart.valid()||generateButton.disabled)return;
-  const code=codeField.value.trim();
-  if(!RE_CODE.test(code)){status('Introduce un código de 5 a 30 dígitos.');codeField.focus();return}
-  const equivalents=window.NAVARRO_ALTAS_V3082.equivalentCodes(code);
-  if(equivalents.some(x=>window.NAVARRO_ALTAS_CONSULTA_V3082?.get?.(x)||window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains?.(x))){
-   smart.refresh();status('Ese código ya existe. Consulta el producto o introduce otro código.');return;
-  }
-  smart.persist();status('');setAltaStep('details');
-  if(!form.elements.name.value)form.elements.name.focus();
+ function checkAlta(step){
+  const field=inputs[step],value=String(field?.value||'').trim();
+  if(step==='code'){
+   if(!RE_CODE.test(value))return 'Introduce un código de 5 a 30 dígitos.';
+   if(window.NAVARRO_ALTAS_V3082.equivalentCodes(value).some(x=>window.NAVARRO_ALTAS_CONSULTA_V3082?.get?.(x)||window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains?.(x)))return 'Ese código ya existe. Consulta el producto o introduce otro código.';
+  }else if(step==='name'&&(value.length<3||value.length>110))return 'Escribe el nombre completo del producto (3 a 110 caracteres).';
+  else if(step==='cost'&&value&&(!field.validity.valid||Number(value)<=0))return 'Introduce un precio de compra válido o pulsa Omitir.';
+  else if(step==='price'&&(!value||!field.validity.valid||Number(value)<=0))return 'Introduce un precio de venta válido mayor a cero.';
+  else if(step==='stock'&&(!value||!field.validity.valid||Number(value)<0))return 'Introduce la existencia disponible, incluso si es 0.';
+  return '';
  }
- continueAlta.addEventListener('click',nextAlta);
+ function nextAlta(skip=false){
+  if(busy||mask.hidden||!smart.valid()||generateButton.disabled)return;
+  const step=mask.dataset.altaStep,i=stages.indexOf(step);
+  if(i<0)return;
+  if(skip&&step==='cost')costField.value='';
+  if(step==='photo'){
+   if(photoPending){status('Espera a que termine la fotografía.');return}
+   for(const s of stages.slice(0,-1)){
+    const error=checkAlta(s);if(error){setAltaStep(s);smart.refresh();status(error);inputs[s]?.focus();return}
+   }
+   if(skip){nv28Reset();photoPending=false;}
+   smart.refresh();
+   if(save.disabled){setAltaStep('code');status('Revisa el código antes de guardar.');return}
+   smart.persist();form.requestSubmit(save);return;
+  }
+  const error=checkAlta(step);
+  if(error){smart.refresh();status(error);inputs[step]?.focus();return}
+  if(step==='name'){
+   const suggested=window.NAVARRO_ALTAS_V3082.category(fields.name.value.trim())?.cat;
+   fields.cat.value=CATS.includes(suggested)?suggested:'Todos';
+   if(!['pieza','metro','kilo','litro'].includes(fields.unit.value))fields.unit.value='pieza';
+  }
+  smart.persist();status('');setAltaStep(stages[i+1]);
+  inputs[stages[i+1]]?.focus();
+ }
+ continueAlta.addEventListener('click',()=>nextAlta());
+ skipAlta.addEventListener('click',()=>nextAlta(true));
  stepNav.querySelector('#nv3119-alta-cancel').addEventListener('click',close);
- stepBack.querySelector('button').addEventListener('click',()=>{if(!busy){smart.persist();setAltaStep('code')}});
+ backAlta.addEventListener('click',()=>{if(!busy&&!photoPending){smart.persist();status('');setAltaStep(stages[Math.max(0,stages.indexOf(mask.dataset.altaStep)-1)])}});
  form.addEventListener('reset',()=>setAltaStep('code'));
  form.addEventListener('keydown',e=>{
-  if(mask.dataset.altaStep==='code'&&e.target===codeField&&e.key==='Enter'){
-   e.preventDefault();e.stopImmediatePropagation();continueAlta.focus();
+  const step=mask.dataset.altaStep;
+  if(step&&inputs[step]===e.target&&e.key==='Enter'&&!e.isComposing){
+   e.preventDefault();e.stopImmediatePropagation();if(step==='code')continueAlta.focus();else nextAlta();
   }
  },true);
  form.addEventListener('submit',e=>{
-  if(mask.dataset.altaStep==='code'){e.preventDefault();e.stopImmediatePropagation();nextAlta()}
+  if(mask.dataset.altaStep&&mask.dataset.altaStep!=='photo'){e.preventDefault();e.stopImmediatePropagation();nextAlta()}
  },true);
  button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();setAltaStep('code');});
  mask.querySelector('#nv23-cancel').addEventListener('click',close);
