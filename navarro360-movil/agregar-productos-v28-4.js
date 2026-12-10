@@ -509,6 +509,11 @@
  const mobileAlta=()=>matchMedia('(max-width:760px), (pointer:coarse)').matches;
  const fields=form.elements,codeLabel=codeField.closest('label'),codeInfo=codeLabel.nextElementSibling;
  const nameLabel=fields.name.closest('label'),priceLabel=fields.price.closest('label'),stockLabel=fields.stock.closest('label');
+ const uppercaseName=()=>{const f=fields.name,v=f.value,u=v.toLocaleUpperCase('es-MX');if(v===u)return;const start=f.selectionStart,end=f.selectionEnd;f.value=u;if(start!==null&&end!==null)try{f.setSelectionRange(v.slice(0,start).toLocaleUpperCase('es-MX').length,v.slice(0,end).toLocaleUpperCase('es-MX').length)}catch{}};
+ fields.name.setAttribute('autocapitalize','characters');
+ fields.name.addEventListener('input',e=>{if(!e.isComposing)uppercaseName()},true);
+ fields.name.addEventListener('compositionend',uppercaseName);
+ fields.name.addEventListener('blur',uppercaseName);
  const costField=form.querySelector('details input[type="number"]'),costLabel=costField.closest('label'),privateDetails=costField.closest('details');
  const titles={code:'Introducir código',name:'Nombre del producto',cost:'Precio de compra',price:'Precio de venta',stock:'Stock o existencia',photo:'Fotografía del producto'};
  const stages=Object.keys(titles),inputs={code:codeField,name:fields.name,cost:costField,price:fields.price,stock:fields.stock};
@@ -517,12 +522,13 @@
  tag(nameLabel,'name');tag(priceLabel,'price');tag(stockLabel,'stock');tag(privateDetails,'cost');tag(mask.querySelector('#nv28-image'),'photo');
  costLabel.dataset.nvAltaCost='1';
  const stepNav=document.createElement('div');stepNav.id='nv3119-alta-next';stepNav.className='nv23-wide';
- stepNav.innerHTML='<button type="button" id="nv3119-alta-continue">Continuar →</button><button type="button" id="nv3121-alta-skip" hidden>Omitir</button><button type="button" id="nv3119-alta-back">← Regresar</button><button type="button" id="nv3119-alta-cancel">Cancelar</button>';
+ stepNav.innerHTML='<button type="button" id="nv3119-alta-continue">Continuar →</button><button type="button" id="nv3130-alta-duplicate" hidden>Guardar y duplicar producto</button><button type="button" id="nv3121-alta-skip" hidden>Omitir</button><button type="button" id="nv3119-alta-back">← Regresar</button><button type="button" id="nv3119-alta-cancel">Cancelar</button>';
  form.append(stepNav);
  const progress=document.createElement('div');progress.id='nv3121-alta-progress';progress.className='nv23-wide';
  progress.innerHTML='<small></small><div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
  form.prepend(progress);
  const continueAlta=stepNav.querySelector('#nv3119-alta-continue'),skipAlta=stepNav.querySelector('#nv3121-alta-skip'),backAlta=stepNav.querySelector('#nv3119-alta-back'),title=mask.querySelector('#nv23-title');
+ const duplicateAlta=stepNav.querySelector('#nv3130-alta-duplicate'),originalDuplicate=mask.querySelector('#nv3110-duplicate');
  const styleStep=document.createElement('style');
  styleStep.textContent=[
  '#nv3119-alta-next,#nv3121-alta-progress{display:none}',
@@ -540,7 +546,7 @@
  '#nv23-mask[data-alta-step] #nv23-form>label input,#nv23-mask[data-alta-step="cost"] [data-nv-alta-cost] input{font-size:22px!important;min-height:56px}',
  '#nv23-mask[data-alta-step="code"] input[name="code"]{text-align:center}',
  '#nv23-mask[data-alta-step="code"] #nv24-barcode-controls button,#nv3119-alta-next button{min-height:50px;width:100%;border:1px solid #96c2a6;border-radius:10px;background:#e8f6ed;color:#155c39;font:800 16px system-ui;padding:10px}',
- '#nv3119-alta-next #nv3119-alta-continue{background:#176a45;color:white;border:0}',
+ '#nv3119-alta-next #nv3119-alta-continue,#nv3119-alta-next #nv3130-alta-duplicate{background:#176a45;color:white;border:0}',
  '#nv3119-alta-next button[hidden]{display:none!important}',
  '#nv3119-alta-next button:disabled{opacity:.5}',
  '#nv3121-alta-progress small{color:#526857;font:750 12px system-ui}',
@@ -557,6 +563,8 @@
   progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length;
   [...progress.querySelectorAll('i')].forEach((bar,j)=>bar.classList.toggle('active',j<=i));
   continueAlta.textContent=step==='photo'?'Guardar producto':'Continuar →';
+  duplicateAlta.hidden=step!=='photo'||!originalDuplicate;
+  if(step==='name')uppercaseName();
   skipAlta.hidden=step!=='cost'&&step!=='photo';
   skipAlta.textContent=step==='photo'?'Omitir foto y guardar':'Omitir';
   backAlta.hidden=i===0;
@@ -574,7 +582,7 @@
   else if(step==='stock'&&(!value||!field.validity.valid||Number(value)<0))return 'Introduce la existencia disponible, incluso si es 0.';
   return '';
  }
- function nextAlta(skip=false){
+ function nextAlta(skip=false,duplicate=false){
   if(busy||mask.hidden||!smart.valid()||generateButton.disabled)return;
   const step=mask.dataset.altaStep,i=stages.indexOf(step);
   if(i<0)return;
@@ -587,8 +595,9 @@
    if(skip){nv28Reset();photoPending=false;}
    smart.refresh();
    if(save.disabled){setAltaStep('code');status('Revisa el código antes de guardar.');return}
-   smart.persist();form.requestSubmit(save);return;
+   uppercaseName();smart.persist();const submitter=duplicate?originalDuplicate:save;if(submitter&&!submitter.disabled)form.requestSubmit(submitter);return;
   }
+  if(step==='name')uppercaseName();
   const error=checkAlta(step);
   if(error){smart.refresh();status(error);inputs[step]?.focus();return}
   if(step==='name'){
@@ -600,6 +609,7 @@
   inputs[stages[i+1]]?.focus();
  }
  continueAlta.addEventListener('click',()=>nextAlta());
+ duplicateAlta.addEventListener('click',()=>nextAlta(false,true));
  skipAlta.addEventListener('click',()=>nextAlta(true));
  stepNav.querySelector('#nv3119-alta-cancel').addEventListener('click',close);
  backAlta.addEventListener('click',()=>{if(!busy&&!photoPending){smart.persist();status('');setAltaStep(stages[Math.max(0,stages.indexOf(mask.dataset.altaStep)-1)])}});
@@ -620,7 +630,9 @@
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(busy)return;if(photoPending){status('Espera a que termine la fotografía.');return}if(!smart.valid()){status('Caja sin autorización.');return}
   const code=String(form.elements.code.value||'').trim();
-  const name=String(form.elements.name.value||'').trim().replace(/\s+/g,' ');
+  uppercaseName();
+  const name=String(form.elements.name.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX');
+  form.elements.name.value=name;
   const price=Number(form.elements.price.value),stock=Number(form.elements.stock.value);
   const cat=form.elements.cat.value,unit=form.elements.unit.value;
   if(!RE_CODE.test(code)||name.length<3||!form.elements.price.value.trim()||!form.elements.stock.value.trim()||!CATS.includes(cat)||!['pieza','metro','kilo','litro'].includes(unit)||!Number.isFinite(price)||price<=0||!Number.isFinite(stock)||stock<0){status('Revisa los datos del producto.');return;}
@@ -639,6 +651,7 @@
    if(!available||available.name!==String(result.product.name||'').trim()||available.cents!==Math.round(Number(result.product.price)*100))throw Error('Windows guardó la ficha, pero no se confirmó su disponibilidad local. Consulta antes de repetir.');
    const saved=smart.saved({code,name,price,stock,cat,unit,published:result.published,internal:generated===code},privateData);
    if(saved?.show)showAfter=code;
+   if(privateData.duplicate&&mobileAlta()&&smart.valid()){setAltaStep('code');status('✓ Producto guardado. Introduce un código nuevo para la siguiente variante; el nombre anterior se conserva.');}
    if(result.published)void window.NAVARRO_PUBLICOS_V25?.recargar();
    // La ficha exacta ya está aplicada; la próxima lectura normal verificará las altas restantes.
   }catch(error){status((error.message||'No se pudo guardar el producto.')+' Consulta el código antes de reintentar. Se conserva el borrador.');load().catch(()=>{});}
