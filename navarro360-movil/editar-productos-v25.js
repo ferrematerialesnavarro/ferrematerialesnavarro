@@ -46,14 +46,26 @@
  dialog.style.cssText='position:fixed;inset:0;background:#000b;z-index:2147483644;display:grid;place-items:center;padding:12px';
  const css=document.createElement('style');css.textContent='#nv25-edit-mask[hidden]{display:none!important}#nv25-edit-form{background:#fff;color:#183629;padding:18px;border-radius:15px;width:min(490px,100%);max-height:94vh;overflow:auto;font:14px system-ui}#nv25-edit-form label{display:block;margin:9px 0;font-weight:700}#nv25-edit-form input,#nv25-edit-form select{display:block;box-sizing:border-box;width:100%;padding:10px;border:1px solid #b9d2c6;border-radius:8px;font:15px system-ui;margin-top:5px}#nv25-edit-form button{padding:11px;border-radius:8px;border:1px solid #a8cbb8;font-weight:bold;margin:4px;color:#175b3d;background:#edf7f0}';
  document.head.appendChild(css);
- dialog.innerHTML='<form id="nv25-edit-form"><h2 style="margin:0">✎ Corregir producto nuevo</h2><p style="font-size:12px">Solo las fichas nuevas. Si cambias el código, el anterior queda reservado y se conserva el inventario. No modifica productos originales.</p><label>Código de barras<input name="code" inputmode="numeric" pattern="[0-9]{5,30}" maxlength="30" required></label><button type="button" data-generate>▥ Generar otro código interno</button><label>Nombre y descripción<input name="name" required maxlength="110" minlength="3"></label><label>Precio de venta ($)<input name="price" type="number" min=".01" step=".01" required></label><label>Existencia actual (se modifica en Ajustar stock)<input name="stock" type="number" disabled></label><label>Categoría<select name="cat"><option>Construcción</option><option>Plomería</option><option>Electricidad</option><option>Herramientas</option><option>Pintura</option><option>Todos</option></select></label><label>Venta por<select name="unit"><option value="pieza">Pieza</option><option value="metro">Metro</option><option value="kilo">Kilo</option><option value="litro">Litro</option></select></label><label>Reemplazar foto del producto nuevo (opcional)<input name="photo" type="file" accept="image/*"></label><p data-message style="font-size:12px;color:#835121" role="status"></p><button type="button" data-cancel>Cancelar</button><button type="submit" data-save style="background:#176a45;color:white">Guardar corrección</button></form>';
+ dialog.innerHTML='<form id="nv25-edit-form"><h2 style="margin:0">✎ Corregir producto nuevo</h2><p style="font-size:12px">Solo las fichas nuevas. Si cambias el código, el anterior queda reservado y se conserva el inventario. No modifica productos originales.</p><label>Código de barras<input name="code" inputmode="numeric" pattern="[0-9]{5,30}" maxlength="30" required></label><button type="button" data-generate>▥ Generar otro código interno</button><label>Nombre y descripción<input name="name" required maxlength="110" minlength="3"></label><label>Precio de venta ($)<input name="price" type="number" min=".01" step=".01" required></label><label>Existencia actual (se modifica en Ajustar stock)<input name="stock" type="number" disabled></label><label>Categoría<select name="cat"><option>Construcción</option><option>Plomería</option><option>Electricidad</option><option>Herramientas</option><option>Pintura</option><option>Todos</option></select></label><label>Venta por<select name="unit"><option value="pieza">Pieza</option><option value="metro">Metro</option><option value="kilo">Kilo</option><option value="litro">Litro</option></select></label><section data-photo-panel><h3 style="margin:8px 0">Cambiar fotografía</h3><img data-photo-preview alt="Vista previa de la fotografía" hidden style="display:block;max-width:100%;width:160px;height:160px;object-fit:contain;margin:8px auto;border:1px solid #d7e5dd;border-radius:10px"><label>Elegir otra foto de galería<input name="photo" type="file" accept="image/*"></label><button type="button" data-camera>📷 Tomar nueva foto</button><input name="camera" type="file" accept="image/*" capture="environment" style="display:none"><p data-photo-info style="font-size:12px;color:#205e40">Elige una fotografía y guarda.</p></section><p data-message style="font-size:12px;color:#835121" role="status"></p><button type="button" data-cancel>Cancelar</button><button type="submit" data-save style="background:#176a45;color:white">Guardar corrección</button></form>';
  document.body.appendChild(dialog);
- const form=dialog.querySelector('form'),msg=dialog.querySelector('[data-message]');let editing=null,busy=false;
+ const form=dialog.querySelector('form'),msg=dialog.querySelector('[data-message]');let editing=null,busy=false,photoSeq=0,photoPending=false,preparedPhoto='';
  const store=()=>window.NAVARRO_NUEVOS_PRODUCTOS_V23;
  const statusText=t=>{msg.textContent=t;};
+ const preview=form.querySelector('[data-photo-preview]'),photoInfo=form.querySelector('[data-photo-info]');
+ const validPhoto=v=>typeof v==='string'&&/^(?:data:image\/jpeg;base64,[A-Za-z0-9+/=]+|\.\/altas-publicas-v25\/img\/[a-f0-9-]+\.jpg)$/.test(v);
+ function showPhoto(src){preview.hidden=!validPhoto(src);preview.style.display=preview.hidden?'none':'block';if(preview.hidden)preview.removeAttribute('src');else preview.src=src;}
+ function resetPhoto(src=''){photoSeq++;photoPending=false;preparedPhoto='';showPhoto(src);photoInfo.textContent='Elige una fotografía y guarda.';}
+ async function choosePhoto(file){if(!file||!editing||busy)return;const seq=++photoSeq;photoPending=true;preparedPhoto='';photoInfo.textContent='Preparando fotografía…';form.querySelector('[data-save]').disabled=true;
+  try{const img=await photo(file);if(seq!==photoSeq||dialog.hidden)return;preparedPhoto=img;showPhoto(img);photoInfo.textContent='✓ Nueva fotografía lista. Pulsa Guardar fotografía para aplicarla.';}
+  catch(e){if(seq===photoSeq){showPhoto(store()?.get(editing?.code)?.photo||'');photoInfo.textContent=e.message;}}
+  finally{if(seq===photoSeq){photoPending=false;form.querySelector('[data-save]').disabled=false;}}
+ }
+ form.elements.photo.addEventListener('change',()=>void choosePhoto(form.elements.photo.files[0]));
+ form.elements.camera.addEventListener('change',()=>void choosePhoto(form.elements.camera.files[0]));
+ form.querySelector('[data-camera]').addEventListener('click',()=>{if(!busy)form.elements.camera.click()});
  async function photo(file){
   if(!file)return '';
-  if(file.size>8*1024*1024)throw Error('Fotografía mayor que 8 MB');
+  if(file.size>25*1024*1024)throw Error('Fotografía mayor que 25 MB. Elige una imagen más pequeña.');
   const uri=URL.createObjectURL(file);try{
    const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('No se pudo abrir la imagen'));img.src=uri;});
    const ratio=Math.min(1,430/Math.max(img.naturalWidth,img.naturalHeight));
@@ -63,18 +75,24 @@
    throw Error('La imagen no pudo comprimirse lo suficiente');
   }finally{URL.revokeObjectURL(uri);}
  }
- function openEdit(code){
-  if(!credentials())return;
+ function openEdit(code,photoOnly=false){
+  if(!credentials()||busy)return false;
   const p=store()?.get(String(code));
-  if(!p||!p.uid||!p.updatedAt)return;
-  editing={code:p.id,version:p.updatedAt};
+  if(!p||!p.uid||!p.updatedAt)return false;
+  editing={code:p.id,version:p.updatedAt,photoOnly:!!photoOnly};
   form.reset();form.elements.code.value=p.id;form.elements.name.value=p.name;
   form.elements.price.value=p.price;form.elements.stock.value=window.NAVARRO_EXISTENCIAS?.[p.id]?.[0]??0;
   form.elements.cat.value=p.cat;form.elements.unit.value=p.unit;
-  statusText('Solo se pueden corregir productos añadidos con este módulo.');
-  dialog.hidden=false;form.elements.name.focus();
+  resetPhoto(p.photo||'');
+  for(const node of form.querySelectorAll(':scope > label,:scope > [data-generate]'))node.hidden=!!photoOnly;
+  form.querySelector('h2').textContent=photoOnly?'Cambiar foto de '+p.name:'✎ Corregir producto nuevo';
+  form.querySelector(':scope > p').hidden=!!photoOnly;
+  form.querySelector('[data-save]').textContent=photoOnly?'Guardar fotografía':'Guardar corrección';
+  form.querySelector('[data-save]').disabled=false;
+  statusText(photoOnly?'La nueva foto se guardará para todas las cajas y clientes.':'Solo se pueden corregir productos añadidos con este módulo.');
+  dialog.hidden=false;if(!photoOnly)form.elements.name.focus();return true;
  }
- function close(){if(busy)return;dialog.hidden=true;editing=null;form.reset();statusText('');}
+ function close(){if(busy)return;dialog.hidden=true;editing=null;form.reset();resetPhoto();statusText('');}
  dialog.querySelector('[data-cancel]').addEventListener('click',close);
  dialog.addEventListener('click',e=>{if(e.target===dialog)close();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dialog.hidden)close();});
@@ -111,29 +129,35 @@
   }catch(e){statusText(e.message);}finally{busy=false;}
  });
  form.addEventListener('submit',async e=>{
-  e.preventDefault();if(busy||!editing)return;
+  e.preventDefault();if(busy||!editing)return;if(photoPending)return statusText('Espera a que termine de preparar la fotografía.');
+  if(editing.photoOnly&&!preparedPhoto)return statusText('Selecciona una fotografía nueva.');
+  const current=store()?.get(editing.code);if(!current||current.updatedAt!==editing.version)return statusText('La ficha cambió en otra caja. Cierra y vuelve a abrir para evitar sobrescribir datos.');
   const code=form.elements.code.value.trim(),name=form.elements.name.value.trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX');
   const price=Number(form.elements.price.value),cat=form.elements.cat.value,unit=form.elements.unit.value;
   const stock=Number(form.elements.stock.value);
   if(!/^\d{5,30}$/.test(code)||name.length<3||!Number.isFinite(price)||price<=0)return statusText('Código, nombre o precio no válidos.');
   if(code!==editing.code&&store()?.contains(code))return statusText('El código ya existe.');
-  if(!confirm('Guardar corrección de '+editing.code+' a '+code+' y publicarla para los clientes. ¿Continuar?'))return;
+  if(!editing.photoOnly&&!confirm('Guardar corrección de '+editing.code+' a '+code+' y publicarla para los clientes. ¿Continuar?'))return;
   busy=true;form.querySelector('[data-save]').disabled=true;
   try{
-   const image=await photo(form.elements.photo.files[0]);
-   const result=await post({action:'edit',oldCode:editing.code,expectedVersion:editing.version,code,name,price,stock,cat,unit,photo:image});
+   const image=preparedPhoto;
+   const oldPhoto=current.photo||'';
+   const result=await post({action:'edit',oldCode:editing.code,expectedVersion:editing.version,code,name:editing.photoOnly?current.name:name,price:editing.photoOnly?current.price:price,stock:editing.photoOnly?(window.NAVARRO_EXISTENCIAS?.[code]?.[0]??stock):stock,cat:editing.photoOnly?current.cat:cat,unit:editing.photoOnly?current.unit:unit,photo:image});
+   if(!result.product||String(result.product.code)!==code)throw Error('Windows no confirmó el producto. Revisa antes de reintentar.');
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Corrección aceptada por Windows',code,name,before:editing.code,after:code}}));
    // El código anterior queda como alias y el carrito migra al nuevo código.
    store()?.apply([result.product]);
    if(editing.code!==code)store()?.migrate(editing.code,code);
-   if(result.published){dialog.hidden=true;editing=null;window.NAVARRO_PUBLICOS_V25?.recargar();alert('Corrección guardada y enviada a la página pública. El cambio puede tardar en mostrarse.');}
+   if(image&&(!validPhoto(result.product.photo)||result.product.photo===oldPhoto&&image!==oldPhoto)){editing.version=result.product.updatedAt||editing.version;statusText('Windows no confirmó una fotografía distinta. Revisa la ficha y vuelve a abrirla antes de repetir.');return;}
+   if(result.published){dialog.hidden=true;editing=null;resetPhoto();window.NAVARRO_PUBLICOS_V25?.recargar();alert('Corrección guardada y enviada a la página pública. La publicación puede tardar en mostrarse.');}
    else{
-    editing={code,version:result.product.updatedAt};
+    editing={code,version:result.product.updatedAt,photoOnly:editing.photoOnly};
+    resetPhoto(result.product.photo||'');
     statusText('Guardado en Windows, aún no público: '+(result.publishError||'Autoriza GitHub y pulsa Publicar cambios pendientes.'));
    }
   }catch(error){statusText(error.message||'No se guardó la corrección.');}
   finally{busy=false;form.querySelector('[data-save]').disabled=false;}
  });
  editButtons();setInterval(()=>{if(!document.hidden)editButtons();},3000);
- window.NAVARRO_EDITOR_V25=Object.freeze({version:25,editar:openEdit});
+ window.NAVARRO_EDITOR_V25=Object.freeze({version:25,editar:openEdit,editarFoto:code=>openEdit(code,true)});
 })();
