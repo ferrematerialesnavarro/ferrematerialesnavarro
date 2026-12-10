@@ -11,7 +11,7 @@ var session=0,lastCode='',lastProduct=null,sessionUnits=0,sessionCodes=new Set()
 var altLoading=null,altTimer=null,altEpoch=0,altState='sin iniciar';
 var altHits=0,altFrames=0,altCandidate='',altCandidateAt=0,altConfirmations=0,primaryHits=0,diagVisible=false;
 const MIN_BETWEEN_PRODUCTS_MS=750;
-let inventoryMode=false,closing=false;
+let inventoryMode=false,closing=false,pendingAlta='',ignoredAlta='';
 const inventoryTarget=()=>inventoryMode==='receipt'?window.NAVARRO_RECEPCION:window.NAVARRO_CONTEO_FISICO;
 var pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function createBarcodeReader(host,formats){
@@ -115,10 +115,32 @@ function ensureOverlay(){
  overlay.setAttribute('aria-label','Lector de código de barras');
  overlay.innerHTML='<div class="nav-scan-panel"><div class="nav-scan-head"><div><strong>📷 Escáner continuo · iPhone V8</strong><p>Centra las barras en la imagen, sin acercarte demasiado.</p></div><button id="nav-scan-close" type="button" aria-label="Finalizar y cerrar cámara">✕</button></div><div id="nav-scan-camera"></div><p id="nav-scan-status" role="status" aria-live="polite">Preparando cámara…</p><div id="nav-scan-summary" class="nav-scan-summary" aria-live="polite">0 unidades añadidas · 0 productos distintos · listo para escanear</div><button id="nav-scan-repeat" type="button" hidden disabled>+1 unidad del último producto</button><button id="nv3115-scan-pay" type="button" hidden style="width:100%;min-height:48px;margin:6px 0;background:#205e40;color:white;border:0;border-radius:9px;font-weight:800">Ir a cobrar</button><div class="nav-scan-pro-tools"><button id="nav-scan-torch" type="button" hidden>🔦 Linterna</button><label id="nav-scan-zoom-wrap" hidden>Zoom <input id="nav-scan-zoom" type="range" min="1" max="3" step="0.1" value="1" aria-label="Zoom de cámara"/></label><button id="nav-scan-sound" type="button" aria-pressed="true">🔊 Sonido</button></div><div class="nav-scan-tools"><button id="nav-scan-take-photo" type="button">📸 Fotografiar código</button><button id="nav-scan-reopen" type="button">↻ Reabrir cámara</button><button id="nav-scan-diagnose" type="button">🔎 Diagnóstico</button></div><p id="nav-scan-diagnostic" hidden></p><input id="nav-scan-photo" type="file" accept="image/*" capture="environment" class="nav-scan-file-input" aria-label="Elegir o tomar foto del código"/><div id="nav-scan-photo-reader" aria-hidden="true"></div><form id="nav-scan-manual"><input id="nav-scan-manual-code" inputmode="numeric" autocomplete="off" placeholder="Escanear o escribir código" aria-label="Escanear o escribir código de barras manual" maxlength="30"/><button type="submit">Agregar y seguir</button></form><p class="nav-scan-help">Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.</p></div>';
  document.body.appendChild(overlay);
+ const alta=document.createElement('section');alta.id='nv3129-scan-alta';alta.hidden=true;
+ alta.style.cssText='margin:10px 0;padding:12px;border:1px solid #bad5c3;border-radius:12px;background:#f0f8f2;text-align:center;color:#205e40';
+ alta.innerHTML='<strong style="display:block;font-size:17px">Producto no encontrado</strong><p id="nv3129-scan-code" style="font-weight:800;overflow-wrap:anywhere"></p><button id="nv3129-scan-register" type="button" style="display:block;width:100%;min-height:50px;border:0;border-radius:10px;background:#176a45;color:white;font:800 15px system-ui">Registrar producto nuevo</button><button id="nv3129-scan-skip" type="button" style="display:block;width:100%;min-height:46px;margin-top:8px;border:1px solid #bad5c3;border-radius:10px;background:white;color:#205e40;font:700 14px system-ui">Seguir escaneando</button>';
+ overlay.querySelector('#nav-scan-status').after(alta);
+ alta.querySelector('#nv3129-scan-register').addEventListener('click',async()=>{
+  if(!pendingAlta||closed||busy||opening||photoBusy||inventoryMode||closing)return;
+  const code=pendingAlta,api=window.NAVARRO_AGREGAR_PRODUCTOS_V25;
+  try{
+   api.validarEscaneoAlta(code);
+   await close();
+   if(!closed||closing)return;
+   api.desdeEscaner(code);
+  }catch(e){
+   const msg=e.message||'No se pudo abrir el registro.';
+   if(closed)alert(msg);else setStatus(msg,true);
+  }
+ });
+ alta.querySelector('#nv3129-scan-skip').addEventListener('click',()=>{
+  if(!pendingAlta||closed)return;
+  ignoredAlta=pendingAlta;clearAlta();updateProgress();
+  setStatus(reader?'Listo para el siguiente código.':'Pulsa Reabrir cámara para seguir escaneando.');
+ });
  overlay.querySelector('#nav-scan-close').addEventListener('click',()=>void close());
  overlay.querySelector('#nav-scan-repeat').addEventListener('click',()=>void repeatLast());
  overlay.querySelector('#nv3115-scan-pay').addEventListener('click',async()=>{
-  if(closed||busy||opening||inventoryMode||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||!window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()||!window.NAVARRO_COBRO_RAPIDO_V3079?.count?.())return;
+  if(closed||busy||opening||pendingAlta||inventoryMode||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||!window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()||!window.NAVARRO_COBRO_RAPIDO_V3079?.count?.())return;
   await close();if(!closed||closing||!window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.())return;
   const drawer=document.getElementById('drawer');if(!drawer?.classList.contains('open'))document.getElementById('cart-top')?.click();
   requestAnimationFrame(()=>{const p=document.getElementById('nv-ce-v2');if(p&&!p.hidden)p.scrollIntoView({block:'start',behavior:'auto'})});
@@ -126,7 +148,7 @@ function ensureOverlay(){
  overlay.querySelector('#nav-scan-torch').addEventListener('click',()=>void toggleTorch());
  overlay.querySelector('#nav-scan-zoom').addEventListener('input',e=>void changeZoom(Number(e.target.value)));
  overlay.querySelector('#nav-scan-sound').addEventListener('click',e=>{const enabled=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',String(enabled));e.currentTarget.textContent=enabled?'🔊 Sonido':'🔇 Silencio';if(enabled)unlockAudio();});
- overlay.querySelector('#nav-scan-take-photo').addEventListener('click',()=>{if(closed||photoBusy)return;unlockAudio();photoStop=stop();setStatus('Cámara pausada. Toma una foto nítida del código.');overlay.querySelector('#nav-scan-photo').click();});
+ overlay.querySelector('#nav-scan-take-photo').addEventListener('click',()=>{if(closed||photoBusy||pendingAlta)return;unlockAudio();photoStop=stop();setStatus('Cámara pausada. Toma una foto nítida del código.');overlay.querySelector('#nav-scan-photo').click();});
  overlay.querySelector('#nav-scan-photo').addEventListener('change',e=>{void scanPhoto(e.target.files&&e.target.files[0]);});
  overlay.querySelector('#nav-scan-reopen').addEventListener('click',async()=>{const mode=inventoryMode;await close();await open(mode);});
  overlay.querySelector('#nav-scan-diagnose').addEventListener('click',()=>{diagVisible=!diagVisible;showDiagnostic();});
@@ -140,9 +162,15 @@ async function stop(){
  try{await prev.stop()}catch(_){}
  try{await prev.clear()}catch(_){}
 }
+function clearAlta(){pendingAlta='';const panel=overlay?.querySelector('#nv3129-scan-alta');if(panel)panel.hidden=true;}
+function offerAlta(code){
+ if(inventoryMode||!/^\d{5,30}$/.test(code)||!window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()||typeof window.NAVARRO_AGREGAR_PRODUCTOS_V25?.desdeEscaner!=='function')return false;
+ const panel=overlay?.querySelector('#nv3129-scan-alta');if(!panel)return false;
+ pendingAlta=code;panel.querySelector('#nv3129-scan-code').textContent=code;panel.hidden=false;updateProgress();return true;
+}
 async function close(){
  if(closing)return;
- closing=true;closed=true;session++;opening=false;busy=false;
+ closing=true;closed=true;session++;opening=false;busy=false;clearAlta();ignoredAlta='';
  await stop();
  if(photoReader){try{await photoReader.clear()}catch(_){}photoReader=null;}
  if(overlay)overlay.hidden=true;
@@ -167,13 +195,13 @@ function toast(message){
  else window.alert(message);
 }
 function updateProgress(){
- const pay=document.getElementById('nv3115-scan-pay');if(pay){const allowed=!inventoryMode&&window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()===true&&!!window.NAVARRO_COBRO_RAPIDO_V3079?.count?.();pay.hidden=!allowed;pay.disabled=closed||busy||opening;}
+ const pay=document.getElementById('nv3115-scan-pay');if(pay){const allowed=!inventoryMode&&window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()===true&&!!window.NAVARRO_COBRO_RAPIDO_V3079?.count?.();pay.hidden=!allowed;pay.disabled=closed||busy||opening||!!pendingAlta;}
  var node=document.getElementById('nav-scan-summary');
  if(node)node.textContent=sessionUnits+' '+(sessionUnits===1?'unidad añadida':'unidades añadidas')+' · '+sessionCodes.size+' '+(sessionCodes.size===1?'producto distinto':'productos distintos');
  var repeat=document.getElementById('nav-scan-repeat');
  if(repeat){
   repeat.hidden=!lastProduct;
-  repeat.disabled=closed||busy||!lastProduct;
+  repeat.disabled=closed||busy||!!pendingAlta||!lastProduct;
   if(lastProduct)repeat.textContent='+1 unidad: '+lastProduct.name;
  }
 }
@@ -185,7 +213,7 @@ function confirmedAdd(p){
  playSuccessSound();
 }
 async function repeatLast(){
- if(closed||busy||!lastProduct)return;
+ if(closed||busy||pendingAlta||!lastProduct)return;
  var p=lastProduct,token=session;
  busy=true;updateProgress();setStatus('Sumando otra unidad de '+p.name+'…');
  var result;
@@ -197,19 +225,22 @@ async function repeatLast(){
  updateProgress();
 }
 async function decoded(value,source='camera'){
- if(closed||busy||opening)return;
- var p=productFor(value);
+ if(closed||busy||opening||pendingAlta)return;
+ const normalized=String(value||'').trim().replace(/[\s-]/g,'');
+ if(ignoredAlta===normalized&&(source==='camera'||source==='alternative'))return;
+ if(ignoredAlta!==normalized)ignoredAlta='';
+ var p=productFor(normalized);
  if(!p){
-  var code=String(value||'').trim(),now=Date.now();
+  var code=normalized,now=Date.now();
   if(unknown===code&&now-unknownAt<1800)return;
   unknown=code;unknownAt=now;
   if(!inventoryMode&&window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()){
    var lookupSession=session;busy=true;updateProgress();setStatus('Consultando altas recientes en Windows…');
-   try{await window.NAVARRO_ALTAS_SYNC_V3083.refreshIfNeeded()}catch(_){}
+   try{await window.NAVARRO_ALTAS_SYNC_V3083.refreshIfNeeded(true)}catch(_){}
    if(closed||lookupSession!==session)return;
    busy=false;updateProgress();p=productFor(value);
   }
-  if(!p){setStatus('Código no registrado: '+code+(inventoryMode?'. No se agregó al conteo.':'. No se agregó al carrito.'),true);return;}
+  if(!p){setStatus('Código no encontrado: '+code+(inventoryMode?'. No se agregó al conteo.':'. No se agregó al carrito.'),true);offerAlta(code);return;}
  }
  // Una etiqueta inmóvil nunca suma dos veces. Para repetir el mismo SKU, pulsar +1.
  if(p.code===lastCode&&(source==='camera'||source==='alternative'))return;
@@ -361,7 +392,7 @@ function scheduleAlternative(token,epoch,ms){
 }
 async function alternativeFrame(token,epoch){
  if(closed||token!==session||epoch!==altEpoch)return;
- if(opening||busy||photoBusy||!reader){scheduleAlternative(token,epoch,950);return;}
+ if(opening||busy||pendingAlta||photoBusy||!reader){scheduleAlternative(token,epoch,950);return;}
  try{
   const frame=cameraSnapshot();
   if(frame){
@@ -453,7 +484,7 @@ async function open(mode=false){
  var token=++session;
  opening=true;closed=false;lastCode='';lastProduct=null;sessionUnits=0;sessionCodes=new Set();
  primaryHits=0;altHits=0;altFrames=0;altCandidate='';altConfirmations=0;altState='esperando';diagVisible=false;
- nextAllowedAt=0;unknown='';unknownAt=0;overlay.hidden=false;
+ nextAllowedAt=0;unknown='';unknownAt=0;ignoredAlta='';clearAlta();overlay.hidden=false;
  document.body.classList.add('nav-scan-open');setStatus('Preparando cámara…');updateProgress();
  try{
   await loadLibrary();if(closed||token!==session)return;
