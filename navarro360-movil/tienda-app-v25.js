@@ -159,6 +159,7 @@ function assignedRegister(){
 }
 function unitCents(id,prices){return Number.isSafeInteger(prices[id])&&prices[id]>0?prices[id]:Math.round((dictionary.get(id)?.price||0)*100)}
 function lineAmount(id,qty,prices){return importeFinal(id)||Math.round(qty*unitCents(id,prices))/100}
+function importeCantidadValido(id,qty,prices=salePrices()){const cents=unitCents(id,prices);return Number.isSafeInteger(cents)&&cents>0&&Number.isSafeInteger(Math.round(qty*cents))&&Math.round(qty*cents)>0;}
 function editSalePrice(id){
  if(!assignedRegister()||!cart[id])return;
  const prices=salePrices();
@@ -530,14 +531,19 @@ function editarCantidad(id,stay=false){
  if(entrada===null)return false;
  const n=leerCantidad(entrada);
  if(n===null||(!permiteFraccion(id)&&!Number.isInteger(n))){window.alert(permiteFraccion(id)?'Cantidad inválida. Escribe entre 0.001 y 9999, con hasta 3 decimales.':'Este artículo se vende por unidad completa. Escribe una cantidad entera entre 1 y 9999.');return false;}
+ if(!importeCantidadValido(id,n)){window.alert('Esa cantidad genera un importe menor a un centavo. Usa Por importe o una cantidad mayor.');return false;}
  cart[id]=n;delete clavoCents[id];delete importesCents[id];const ok=save();renderCart();if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();if(ok)toast('✓ Cantidad actualizada: '+formatearCantidad(n));
  return ok;
 }
 function change(id,amount,stay=false,skipProducts=false){
  if(id==='00000'&&amount>0)return agregarVarios();
  if(!dictionary.has(id))return;
+ const before=cart[id]||0;
+ const n=Math.max(0,Math.round((before+amount)*1000)/1000);
+ if(n>9999){toast('Máximo 9,999 unidades. No se modificó el carrito.');return false;}
+ if(n===before)return false;
+ if(n&&!importeCantidadValido(id,n)){toast('Esa cantidad genera un importe menor a un centavo. Usa Por importe.');return false;}
  delete clavoCents[id];delete importesCents[id];
- const n=Math.max(0,Math.min(9999,Math.round(((cart[id]||0)+amount)*1000)/1000));
  if(n)cart[id]=n;else delete cart[id];
  const ok=save();renderCart();if(!skipProducts){if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();}return ok;
 }
@@ -559,6 +565,7 @@ window.NAVARRO_CARRITO_EN_VIVO_V66=Object.freeze({
       Math.abs(valor*1000-Math.round(valor*1000))>1e-7||
       (!permiteFraccion(id)&&id!=='00000'&&!Number.isInteger(valor)))
      return {ok:false,reason:'Cantidad o presentación inválida para el código '+id};
+   if((cart[id]||0)!==valor&&!importeCantidadValido(id,valor))return {ok:false,reason:'La cantidad genera un importe menor a un centavo para '+id+'. Usa Por importe.'};
    nuevo[id]=Math.round(valor*1000)/1000;
   }
   const anterior=cart,clavosAnteriores=clavoCents,importesAnteriores=importesCents;
@@ -623,6 +630,7 @@ window.NAVARRO_BORRADOR_CARRITO=Object.freeze({
    const cl=clean(d.clavos,'clavo'),im=clean(d.importes,'importe'),pr=clean(d.prices,'precio');
    if(Object.keys(pr).length&&!assignedRegister())throw Error('Vincula una caja para recuperar precios editados.');
    if(next['00000']&&!im['00000'])throw Error('Falta importe de productos varios.');
+   for(const [id,qty] of Object.entries(next))if(!(cl[id]||im[id])&&!importeCantidadValido(id,qty,pr))throw Error('La cantidad genera un importe menor a un centavo para '+id+'. Usa Por importe.');
    cart=next;clavoCents=cl;importesCents=im;
    if(!save(pr))throw Error('No se confirmó el almacenamiento');
    const same=(key,expected)=>{const v=JSON.parse(localStorage.getItem(key)||'{}');return Object.keys(v).length===Object.keys(expected).length&&Object.entries(expected).every(([k,n])=>v[k]===n)};
@@ -684,13 +692,14 @@ window.NAVARRO_ESCANER_AGREGAR=function(rawCode,options){
  const code=canonicalCode(rawCode);
  if(code==='00'||code==='00000')return {ok:agregarVarios(),especial:'PRODUCTOS VARIOS'};
  if(!/^\d{5,}$/.test(code)||!dictionary.has(code))return {ok:false,reason:'Código no disponible en el catálogo'};
- if(esClavo(code))return editarClavo(code)?{ok:true,quantity:1,importe:clavoImporte(code)}:{ok:false,reason:'Falta confirmar el importe de clavos'};
+ if(esClavo(code))return editarClavo(code)?{ok:true,quantity:cart[code],importe:clavoImporte(code)}:{ok:false,reason:'Falta confirmar el importe de clavos'};
  const before=cart[code]||0;
- if(before>=9999)return {ok:false,reason:'Este producto alcanzó el máximo de 9,999 unidades'};
+ const expected=Math.round((before+1)*1000)/1000;
+ if(expected>9999)return {ok:false,reason:'El siguiente escaneo superaría 9,999 unidades. No se agregó.'};
  const field=options?.field;
  const singlePaint=options?.source==='usb'&&desktopRegister()&&field===document.activeElement&&field.isConnected&&['search','search-mobile'].includes(field.id);
- change(code,1,false,singlePaint);
- try{const saved=JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}');if(cart[code]===before+1&&saved?.[code]===before+1)return {ok:true,quantity:cart[code]}}catch(_){}
+ const changed=change(code,1,false,singlePaint);
+ try{const saved=JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}');if(changed&&cart[code]===expected&&saved?.[code]===expected)return {ok:true,quantity:cart[code]}}catch(_){}
  return {ok:false,reason:'No se confirmó el guardado del carrito. Comprueba las cantidades antes de reintentar'};
 };
 
