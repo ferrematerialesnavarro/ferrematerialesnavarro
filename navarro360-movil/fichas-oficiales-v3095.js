@@ -69,7 +69,7 @@ async function edit(id,field){
   // Mostrar el nombre inmediatamente al tocar la tarjeta, sin esperar la red.
   const raw=prompt(field==='name'?'Editar nombre oficial del producto (para todas las cajas y clientes)':'Modificar código de barras · se conserva la clave interna del inventario',original);
   if(raw===null)return;
-  const value=field==='name'?raw.trim().replace(/\s+/g,' '):raw.trim();
+  const value=field==='name'?raw.trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX'):raw.trim();
   if(value===original)return;
   if(field==='name'?(value.length<3||value.length>110):!codeOK(value))throw Error('Dato inválido. Revisa el nombre o código.');
   if(field==='barcode'&&!confirm('¿Guardar cambio oficial para todas las cajas y clientes?\n'+original+' → '+value))return;
