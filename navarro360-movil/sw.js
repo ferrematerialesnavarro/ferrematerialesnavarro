@@ -78,7 +78,7 @@ self.addEventListener('fetch',event=>{
   try{
    // Scripts críticos y sus precios deben pedir siempre una versión nueva;
    // si no hay red, podrán usar la última copia EXACTA del mismo URL.
-   const critical=/\/(?:carrito-seguro|buscador-completo|ventas-espera-v1|experiencia-integral-v70|auditoria-fotos-v70|tienda-app-v25|caja-expres-v3|impresion-automatica-v1|cobranza-entrega-v1|ticket-directo-v1|precios-oficiales-v3039|inventario-stock-publico|historial-tickets-v1|clientes-creditos-v299)\.js$/.test(url.pathname);
+   const critical=/\/(?:carrito-seguro|buscador-completo|ventas-espera-v1|experiencia-integral-v70|auditoria-fotos-v70|tienda-app-v25|caja-expres-v3|impresion-automatica-v1|cobranza-entrega-v1|ticket-directo-v1|precios-oficiales-v3039|inventario-stock-publico|historial-tickets-v1|clientes-creditos-v299|agregar-productos-v28-4|altas-inteligentes-v3082|escaner-barras|escaneo-altas-v28-3|editar-productos-v25|fichas-oficiales-v3095)\.js$/.test(url.pathname);
    const live=critical?new Request(request,{cache:'reload'}):request;
    const response=await fetch(live);
    if(isStaticAsset(url)&&response.ok){
