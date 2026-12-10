@@ -112,7 +112,7 @@
  });
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(busy||!editing)return;
-  const code=form.elements.code.value.trim(),name=form.elements.name.value.trim().replace(/\s+/g,' ');
+  const code=form.elements.code.value.trim(),name=form.elements.name.value.trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX');
   const price=Number(form.elements.price.value),cat=form.elements.cat.value,unit=form.elements.unit.value;
   const stock=Number(form.elements.stock.value);
   if(!/^\d{5,30}$/.test(code)||name.length<3||!Number.isFinite(price)||price<=0)return statusText('Código, nombre o precio no válidos.');
