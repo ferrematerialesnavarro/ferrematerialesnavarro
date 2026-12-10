@@ -60,7 +60,7 @@ function init(){
   for(const p of rows){
    const row=el('div',null,results);row.className='nv3080-row';const name=el('span',p.name,row);el('small',p.id+' · '+(p.cents===null?'Importe libre':money(p.cents)),name);
    button('+1',row,()=>add(p,1)).className='nv3080-primary';
-   if(api().canBulk(p.id))button('+ Cant.',row,()=>window.NAVARRO_TECLADO_V3079?.open({title:'Agregar unidades',name:p.name,initial:'',decimal:0,max:9999,apply:raw=>{const r=api().addBulk(p.id,Number(raw));if(r.ok){say('✓ '+p.name+' agregado.');renderSearch()}return r},onSuccess:()=>window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(input)}));
+   if(api().canBulk(p.id))button('+ Cant.',row,()=>window.NAVARRO_TECLADO_V3079?.open({title:'Agregar unidades',name:p.name,initial:'',decimal:3,max:9999,apply:raw=>{const r=api().addBulk(p.id,Number(raw));if(r.ok){say('✓ '+p.name+' agregado.');renderSearch()}return r},onSuccess:()=>window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(input)}));
   }
  }
  input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(renderSearch,100)});
