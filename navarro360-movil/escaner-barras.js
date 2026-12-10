@@ -115,28 +115,6 @@ function ensureOverlay(){
  overlay.setAttribute('aria-label','Lector de código de barras');
  overlay.innerHTML='<div class="nav-scan-panel"><div class="nav-scan-head"><div><strong>📷 Escáner continuo · iPhone V8</strong><p>Centra las barras en la imagen, sin acercarte demasiado.</p></div><button id="nav-scan-close" type="button" aria-label="Finalizar y cerrar cámara">✕</button></div><div id="nav-scan-camera"></div><p id="nav-scan-status" role="status" aria-live="polite">Preparando cámara…</p><div id="nav-scan-summary" class="nav-scan-summary" aria-live="polite">0 unidades añadidas · 0 productos distintos · listo para escanear</div><button id="nav-scan-repeat" type="button" hidden disabled>+1 unidad del último producto</button><button id="nv3115-scan-pay" type="button" hidden style="width:100%;min-height:48px;margin:6px 0;background:#205e40;color:white;border:0;border-radius:9px;font-weight:800">Ir a cobrar</button><div class="nav-scan-pro-tools"><button id="nav-scan-torch" type="button" hidden>🔦 Linterna</button><label id="nav-scan-zoom-wrap" hidden>Zoom <input id="nav-scan-zoom" type="range" min="1" max="3" step="0.1" value="1" aria-label="Zoom de cámara"/></label><button id="nav-scan-sound" type="button" aria-pressed="true">🔊 Sonido</button></div><div class="nav-scan-tools"><button id="nav-scan-take-photo" type="button">📸 Fotografiar código</button><button id="nav-scan-reopen" type="button">↻ Reabrir cámara</button><button id="nav-scan-diagnose" type="button">🔎 Diagnóstico</button></div><p id="nav-scan-diagnostic" hidden></p><input id="nav-scan-photo" type="file" accept="image/*" capture="environment" class="nav-scan-file-input" aria-label="Elegir o tomar foto del código"/><div id="nav-scan-photo-reader" aria-hidden="true"></div><form id="nav-scan-manual"><input id="nav-scan-manual-code" inputmode="numeric" autocomplete="off" placeholder="Escanear o escribir código" aria-label="Escanear o escribir código de barras manual" maxlength="30"/><button type="submit">Agregar y seguir</button></form><p class="nav-scan-help">Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.</p></div>';
  document.body.appendChild(overlay);
- const alta=document.createElement('section');alta.id='nv3129-scan-alta';alta.hidden=true;
- alta.style.cssText='margin:10px 0;padding:12px;border:1px solid #bad5c3;border-radius:12px;background:#f0f8f2;text-align:center;color:#205e40';
- alta.innerHTML='<strong style="display:block;font-size:17px">Producto no encontrado</strong><p id="nv3129-scan-code" style="font-weight:800;overflow-wrap:anywhere"></p><button id="nv3129-scan-register" type="button" style="display:block;width:100%;min-height:50px;border:0;border-radius:10px;background:#176a45;color:white;font:800 15px system-ui">Registrar producto nuevo</button><button id="nv3129-scan-skip" type="button" style="display:block;width:100%;min-height:46px;margin-top:8px;border:1px solid #bad5c3;border-radius:10px;background:white;color:#205e40;font:700 14px system-ui">Seguir escaneando</button>';
- overlay.querySelector('#nav-scan-status').after(alta);
- alta.querySelector('#nv3129-scan-register').addEventListener('click',async()=>{
-  if(!pendingAlta||closed||busy||opening||photoBusy||inventoryMode||closing)return;
-  const code=pendingAlta,api=window.NAVARRO_AGREGAR_PRODUCTOS_V25;
-  try{
-   api.validarEscaneoAlta(code);
-   await close();
-   if(!closed||closing)return;
-   api.desdeEscaner(code);
-  }catch(e){
-   const msg=e.message||'No se pudo abrir el registro.';
-   if(closed)alert(msg);else setStatus(msg,true);
-  }
- });
- alta.querySelector('#nv3129-scan-skip').addEventListener('click',()=>{
-  if(!pendingAlta||closed)return;
-  ignoredAlta=pendingAlta;clearAlta();updateProgress();
-  setStatus(reader?'Listo para el siguiente código.':'Pulsa Reabrir cámara para seguir escaneando.');
- });
  overlay.querySelector('#nav-scan-close').addEventListener('click',()=>void close());
  overlay.querySelector('#nav-scan-repeat').addEventListener('click',()=>void repeatLast());
  overlay.querySelector('#nv3115-scan-pay').addEventListener('click',async()=>{
@@ -162,11 +140,21 @@ async function stop(){
  try{await prev.stop()}catch(_){}
  try{await prev.clear()}catch(_){}
 }
-function clearAlta(){pendingAlta='';const panel=overlay?.querySelector('#nv3129-scan-alta');if(panel)panel.hidden=true;}
-function offerAlta(code){
- if(inventoryMode||!/^\d{5,30}$/.test(code)||!window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()||typeof window.NAVARRO_AGREGAR_PRODUCTOS_V25?.desdeEscaner!=='function')return false;
- const panel=overlay?.querySelector('#nv3129-scan-alta');if(!panel)return false;
- pendingAlta=code;panel.querySelector('#nv3129-scan-code').textContent=code;panel.hidden=false;updateProgress();return true;
+function clearAlta(){pendingAlta='';}
+async function abrirAltaAutomatica(code){
+ const api=window.NAVARRO_AGREGAR_PRODUCTOS_V25;
+ if(closed||closing||inventoryMode||pendingAlta||!/^\d{5,30}$/.test(code)||!window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()||typeof api?.desdeEscaner!=='function'||typeof api?.validarEscaneoAlta!=='function')return false;
+ try{
+  api.validarEscaneoAlta(code);
+  pendingAlta=code;updateProgress();
+  await close();
+  if(!closed||closing)return false;
+  return api.desdeEscaner(code)===true;
+ }catch(e){
+  const msg=e.message||'No se pudo abrir el registro.';
+  if(closed)alert(msg);else setStatus(msg,true);
+  return false;
+ }finally{clearAlta();if(!closed)updateProgress();}
 }
 async function close(){
  if(closing)return;
@@ -240,7 +228,7 @@ async function decoded(value,source='camera'){
    if(closed||lookupSession!==session)return;
    busy=false;updateProgress();p=productFor(value);
   }
-  if(!p){setStatus('Código no encontrado: '+code+(inventoryMode?'. No se agregó al conteo.':'. No se agregó al carrito.'),true);offerAlta(code);return;}
+  if(!p){setStatus('Código no encontrado: '+code+(inventoryMode?'. No se agregó al conteo.':'. No se agregó al carrito.'),true);await abrirAltaAutomatica(code);return;}
  }
  // Una etiqueta inmóvil nunca suma dos veces. Para repetir el mismo SKU, pulsar +1.
  if(p.code===lastCode&&(source==='camera'||source==='alternative'))return;
