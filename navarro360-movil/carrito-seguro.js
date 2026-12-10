@@ -154,7 +154,7 @@ function ensureEditDialog(){
   '<p id="nav-quantity-product"></p>'+
   '<label for="nav-quantity-input">Cantidad o ajuste (+ / −)</label>'+
   '<input id="nav-quantity-input" type="text" inputmode="text" autocomplete="off" maxlength="12" required>'+
-  '<small>50 fija la cantidad, +5 suma y -3 resta. Los decimales solo se permiten por kilo, metro o litro.</small>'+
+  '<small>50 fija la cantidad, +5 suma y -3 resta. Las cajas vinculadas pueden fraccionar cualquier producto hasta tres decimales.</small>'+
   '<p id="nav-quantity-error" role="alert" hidden></p>'+
   '<div class="nav-quantity-actions"><button type="button" id="nav-quantity-cancel">Cancelar</button>'+
   '<button type="submit" id="nav-quantity-save">Guardar cantidad</button></div></form>';
@@ -167,7 +167,7 @@ function ensureEditDialog(){
   const raw=String(input.value||'').trim().replace(',','.'),error=el('nav-quantity-error');
   // Sin signo: sustituye el total. Con + o -: modifica lo existente.
   if(!/^[+-]?(?:\d{1,4}(?:\.\d{1,3})?|\.\d{1,3})$/.test(raw)){
-   error.textContent='Escribe 50, +5, -3 o 0.66 (si se vende por kilo, metro o litro).';
+   error.textContent='Escribe 50, +5, -3 o 0.66 (si la caja permite fracciones).';
    error.hidden=false;input.focus();return;
   }
   const id=editId;
