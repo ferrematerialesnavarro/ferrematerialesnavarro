@@ -705,20 +705,21 @@
  }
  });
 
- // Entrada desde el escáner de ventas: no pisa borradores ni da de alta sin confirmación.
+ // Entrada automática desde escáner: sustituye únicamente el borrador de alta de esta caja; nunca una ficha guardada.
  function validarEscaneoAlta(raw){
   const code=String(raw||'').trim().replace(/[\s-]/g,'');
   const key=smart.key();
-  if(!key||busy||!mask.hidden)throw Error('Se necesita una caja autorizada y sin otra alta abierta.');
+  if(!key||busy)throw Error('Se necesita una caja autorizada y sin un guardado en curso.');
   if(!RE_CODE.test(code))throw Error('Código inválido.');
   if(window.NAVARRO_ALTAS_V3082.equivalentCodes(code).some(x=>window.NAVARRO_CATALOGO_V3083?.get?.(x)||window.NAVARRO_ALTAS_CONSULTA_V3082?.get?.(x)||window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains?.(x)))throw Error('El producto ya existe. Continúa escaneando para venderlo.');
-  let draft;
-  try{draft=JSON.parse(localStorage.getItem(key+':draft')||'null')}catch{throw Error('No se pudo comprobar el borrador de alta. Abre Alta para revisarlo.')}
-  if(draft&&String(draft.values?.code||'').trim()!==code)throw Error('Tienes un borrador de otro producto. Guárdalo o descártalo desde Alta antes de registrar este código.');
   return {code,key};
  }
  function desdeEscaner(raw){
   const {code,key}=validarEscaneoAlta(raw);
+  if(!mask.hidden)close();
+  // Cerrar primero: close() puede persistir el formulario anterior. Limpiar solo el borrador de esta caja.
+  try{localStorage.removeItem(key+':draft')}catch{throw Error('No se pudo descartar el borrador local. No se abrió otra alta.')}
+  if(smart.key()!==key||busy)throw Error('La caja cambió o está guardando.');
   button.click();
   if(mask.hidden||!smart.valid()||smart.key()!==key)throw Error('No se pudo abrir el alta autorizada.');
   codeField.value=code;
