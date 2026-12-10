@@ -41,7 +41,7 @@ function mount(o){
   o.state.textContent='Familia preparada. Cada producto requiere su propio código, precio y existencia.';
  });
  const next=el('button','Guardar y registrar otro');next.type='submit';o.save.after(next);o.save.textContent='Guardar y publicar';
- const duplicate=el('button','Guardar y duplicar nombre');duplicate.type='submit';duplicate.id='nv3110-duplicate';next.after(duplicate);duplicate.style.flex='1 1 100%';duplicate.style.background='#155c39';
+ const duplicate=el('button','Guardar y duplicar producto');duplicate.type='submit';duplicate.id='nv3110-duplicate';next.after(duplicate);duplicate.style.flex='1 1 100%';duplicate.style.background='#155c39';
  const hint=el('small','Conserva solo el nombre para registrar otra medida. Código, precio, existencia, foto y otros datos se limpian.');hint.className='nv23-wide';hint.style.color='#526857';o.save.parentElement.after(hint);
  const counter=wide('div');counter.setAttribute('role','status');counter.style.cssText='background:#e8f6ed;color:#155c39;padding:10px;border-radius:10px;font-weight:700';f.prepend(counter);
  const history=wide('details');f.append(history);const historyTitle=el('summary','Últimas altas de esta caja',history);btn('Verificar publicación',history,async()=>{if(o.busy()||!valid())return;await window.NAVARRO_PUBLICOS_V25?.recargar?.();if(valid()&&history.open)renderHistory()});const rows=el('div',null,history);
@@ -117,7 +117,8 @@ function mount(o){
   if((c!==null||s||n)&&typeof window.NAVARRO_COMPRAS_V3042?.altaPrivada!=='function')throw Error('Módulo privado de Compras no disponible.');
   if(lookup()?.similar(name).some(x=>x.exact)&&!confirm('Existe un producto con ese nombre. ¿Confirmas que es diferente?'))return null;
   if(!persist()&&!confirm('No se pudo conservar el borrador. ¿Continuar?'))return null;
-  return {c,s,n,duplicate:submitter===duplicate,next:submitter===duplicate||submitter===next||queue.length>0,key:active};
+  const duplicateRequested=submitter===duplicate||submitter?.id==='nv3132-alta-duplicate';
+  return {c,s,n,duplicate:duplicateRequested,next:duplicateRequested||submitter===next||queue.length>0,key:active};
  }
  function saved(x,data){let note=x.published?'✓ Disponible para cobrar en esta caja. Enviado a publicación.':'✓ Disponible para cobrar en esta caja. Publicación para clientes pendiente.';
   if(!valid()||active!==data.key){o.state.textContent=note+' La caja cambió. Verifica el registro.';return}
@@ -128,7 +129,7 @@ function mount(o){
   try{localStorage.removeItem(active+':draft')}catch{}
   const remaining=queue.slice();o.resetForm();clear();
   if(data.duplicate){
-   f.elements.name.value=x.name;f.elements.code.value='';f.elements.price.value='';f.elements.stock.value='';f.elements.cat.selectedIndex=-1;f.elements.unit.selectedIndex=-1;
+   f.elements.name.value=String(x.name).toLocaleUpperCase('es-MX');f.elements.code.value='';f.elements.price.value='';f.elements.stock.value='';f.elements.cat.selectedIndex=-1;f.elements.unit.selectedIndex=-1;
    queue=remaining;showQueue();history.open=false;o.mask.querySelector('#nv23-panel').scrollTop=0;
    note+=' · Siguiente ficha: cambia medida, código, precio y existencia.';
    queueMicrotask(()=>{if(!valid()||o.mask.hidden||o.busy())return;persist();const field=f.elements.name;field.focus();const m=field.value.match(/(?:\d+\s+)?\d+\/\d+\s*$/);if(m)field.setSelectionRange(m.index,m.index+m[0].length);else field.setSelectionRange(field.value.length,field.value.length);});
