@@ -7,7 +7,8 @@ const CACHE='navarro-fichas-oficiales-v3095';
 const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
 function creds(){
  const p=read('navarro360_print_bridge_pair_v1'),d=read('navarro-inventario-device-v22');
- if(!window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()||!p||!d||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)||!(/^[a-f0-9]{64}$/.test(p.token))||!(/^[a-f0-9-]{36}$/i.test(d.deviceId))||!(/^[a-f0-9]{64}$/.test(d.deviceToken)))return null;
+ const i=window.NAVARRO_INVENTARIO_V22?.estado?.();
+ if(!i?.reconocido||!['COMPUTADORA','PABLO','DIANA','GOLI'].includes(i.caja)||!p||!d||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)||!(/^[a-f0-9]{64}$/.test(p.token))||!(/^[a-f0-9-]{36}$/i.test(d.deviceId))||!(/^[a-f0-9]{64}$/.test(d.deviceToken)))return null;
  return {p,d};
 }
 function valid(x){
@@ -63,16 +64,19 @@ function buttons(){
 async function edit(id,field){
  if(busy)return;const c=creds();if(!c||!codeOK(id))return;busy=true;
  try{
-  const current=await post(c,{action:'ficha-list'});if(!accept(current))throw Error('La versión de Windows está desactualizada. Revisa la sincronización antes de editar.');
-  const item=api()?.get(id);if(!item)throw Error('Producto no encontrado');
-  const original=field==='name'?item.name:item.barcode;
-  const raw=prompt(field==='name'?'Modificar nombre oficial del producto':'Modificar código de barras · se conserva la clave interna del inventario',original);
+  const initial=api()?.get(id);if(!initial)throw Error('Producto no encontrado.');
+  const original=field==='name'?initial.name:initial.barcode;
+  // Mostrar el nombre inmediatamente al tocar la tarjeta, sin esperar la red.
+  const raw=prompt(field==='name'?'Editar nombre oficial del producto (para todas las cajas y clientes)':'Modificar código de barras · se conserva la clave interna del inventario',original);
   if(raw===null)return;
   const value=field==='name'?raw.trim().replace(/\s+/g,' '):raw.trim();
   if(value===original)return;
   if(field==='name'?(value.length<3||value.length>110):!codeOK(value))throw Error('Dato inválido. Revisa el nombre o código.');
+  if(field==='barcode'&&!confirm('¿Guardar cambio oficial para todas las cajas y clientes?\n'+original+' → '+value))return;
+  const current=await post(c,{action:'ficha-list'});if(!accept(current))throw Error('La versión de Windows está desactualizada. Revisa la sincronización antes de editar.');
+  const item=api()?.get(id);if(!item)throw Error('Producto no encontrado.');
+  if((field==='name'?item.name:item.barcode)!==original)throw Error('Otra caja modificó este dato. Toca nuevamente el producto para editar la versión actual.');
   if(field==='barcode'){const other=api()?.get(value);if(other&&other.id!==id)throw Error('Ese código pertenece a otro producto.');}
-  if(!confirm('Guardar cambio oficial para todas las cajas y clientes?\n'+original+' → '+value))return;
   const result=await post(c,{action:'ficha-set',id,field,value,expected:item.version});
   if(!accept(result))throw Error('Windows respondió, pero la versión no se pudo aplicar. Consulta antes de reintentar.');
   alert('Cambio guardado en Windows. '+(mirrorRevision>=result.revision?'Publicación consultada.':'La publicación para invitados está pendiente de verificar.'));
@@ -80,13 +84,15 @@ async function edit(id,field){
 }
 function activate(e){
  if(e.type==='keydown'&&(e.repeat||!['Enter',' '].includes(e.key)))return;
- const target=e.target.closest?.('#products [data-nv3095-field]');if(!target||!creds())return;
+ const target=e.target.closest?.('#products article[data-card] .product-info h3, #products article[data-card] .product-code');
+ if(!target||!creds())return;
  const id=target.closest('article[data-card]')?.dataset.card;if(!codeOK(id))return;
+ const field=target.matches('.product-code')?'barcode':'name';
  e.preventDefault();e.stopImmediatePropagation();
- void edit(id,target.dataset.nv3095Field);
+ void edit(id,field);
 }
 document.addEventListener('click',activate,true);document.addEventListener('keydown',activate,true);
-const root=document.getElementById('products');if(root)new MutationObserver(buttons).observe(root,{childList:true});
+const root=document.getElementById('products');if(root)new MutationObserver(buttons).observe(root,{childList:true,subtree:true});
 const saved=read(CACHE);if(valid(saved))try{accept(saved)}catch{}
 buttons();void refresh();setInterval(()=>{if(!document.hidden){buttons();void refresh()}},20000);
 window.addEventListener('pageshow',()=>void refresh());window.addEventListener('online',()=>void refresh());window.addEventListener('navarro:stock-refresh',buttons);
