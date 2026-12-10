@@ -73,7 +73,7 @@
   '<p>Solo cuatro cajas registradas. El producto queda disponible al confirmarse en Windows; el catálogo público se verifica por separado.</p>',
   '<form id="nv23-form">',
   '<label class="nv23-wide">Código de barras<input name="code" autocomplete="off" inputmode="numeric" pattern="[0-9]{5,30}" required maxlength="30" placeholder="Escanea o escribe el código"></label>',
-  '<label class="nv23-wide">Nombre<input name="name" maxlength="110" minlength="3" required autocomplete="off" placeholder="Descripción y medida exacta"></label>',
+  '<label class="nv23-wide">Nombre<input name="name" maxlength="110" minlength="3" required autocapitalize="characters" autocomplete="off" placeholder="ESCRIBE EL NOMBRE Y MEDIDA" style="text-transform:uppercase"></label>',
   '<label>Precio de venta ($)<input name="price" type="number" min="0.01" max="100000000" step="0.01" required></label>',
   '<label>Existencia inicial<input name="stock" type="number" min="0" max="100000000" step="0.001" required value="0"></label>',
   '<label>Categoría<select name="cat" required>',
@@ -509,6 +509,7 @@
  const mobileAlta=()=>matchMedia('(max-width:760px), (pointer:coarse)').matches;
  const fields=form.elements,codeLabel=codeField.closest('label'),codeInfo=codeLabel.nextElementSibling;
  const nameLabel=fields.name.closest('label'),priceLabel=fields.price.closest('label'),stockLabel=fields.stock.closest('label');
+ const normalizeName=raw=>String(raw||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX');
  const uppercaseName=()=>{const f=fields.name,v=f.value,u=v.toLocaleUpperCase('es-MX');if(v===u)return;const start=f.selectionStart,end=f.selectionEnd;f.value=u;if(start!==null&&end!==null)try{f.setSelectionRange(v.slice(0,start).toLocaleUpperCase('es-MX').length,v.slice(0,end).toLocaleUpperCase('es-MX').length)}catch{}};
  fields.name.setAttribute('autocapitalize','characters');
  fields.name.addEventListener('input',e=>{if(!e.isComposing)uppercaseName()},true);
@@ -522,13 +523,13 @@
  tag(nameLabel,'name');tag(priceLabel,'price');tag(stockLabel,'stock');tag(privateDetails,'cost');tag(mask.querySelector('#nv28-image'),'photo');
  costLabel.dataset.nvAltaCost='1';
  const stepNav=document.createElement('div');stepNav.id='nv3119-alta-next';stepNav.className='nv23-wide';
- stepNav.innerHTML='<button type="button" id="nv3119-alta-continue">Continuar →</button><button type="button" id="nv3130-alta-duplicate" hidden>Guardar y duplicar producto</button><button type="button" id="nv3121-alta-skip" hidden>Omitir</button><button type="button" id="nv3119-alta-back">← Regresar</button><button type="button" id="nv3119-alta-cancel">Cancelar</button>';
+ stepNav.innerHTML='<button type="button" id="nv3119-alta-continue">Continuar →</button><button type="submit" id="nv3132-alta-duplicate" formnovalidate>Guardar y duplicar producto</button><button type="button" id="nv3121-alta-skip" hidden>Omitir</button><button type="button" id="nv3119-alta-back">← Regresar</button><button type="button" id="nv3119-alta-cancel">Cancelar</button>';
  form.append(stepNav);
  const progress=document.createElement('div');progress.id='nv3121-alta-progress';progress.className='nv23-wide';
  progress.innerHTML='<small></small><div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
  form.prepend(progress);
  const continueAlta=stepNav.querySelector('#nv3119-alta-continue'),skipAlta=stepNav.querySelector('#nv3121-alta-skip'),backAlta=stepNav.querySelector('#nv3119-alta-back'),title=mask.querySelector('#nv23-title');
- const duplicateAlta=stepNav.querySelector('#nv3130-alta-duplicate'),originalDuplicate=mask.querySelector('#nv3110-duplicate');
+ const duplicateAlta=stepNav.querySelector('#nv3132-alta-duplicate');
  const styleStep=document.createElement('style');
  styleStep.textContent=[
  '#nv3119-alta-next,#nv3121-alta-progress{display:none}',
@@ -546,7 +547,11 @@
  '#nv23-mask[data-alta-step] #nv23-form>label input,#nv23-mask[data-alta-step="cost"] [data-nv-alta-cost] input{font-size:22px!important;min-height:56px}',
  '#nv23-mask[data-alta-step="code"] input[name="code"]{text-align:center}',
  '#nv23-mask[data-alta-step="code"] #nv24-barcode-controls button,#nv3119-alta-next button{min-height:50px;width:100%;border:1px solid #96c2a6;border-radius:10px;background:#e8f6ed;color:#155c39;font:800 16px system-ui;padding:10px}',
- '#nv3119-alta-next #nv3119-alta-continue,#nv3119-alta-next #nv3130-alta-duplicate{background:#176a45;color:white;border:0}',
+ '#nv3119-alta-next #nv3119-alta-continue,#nv3119-alta-next #nv3132-alta-duplicate{background:#176a45;color:white;border:0}',
+ '#nv3132-alta-duplicate{display:none!important}',
+ '#nv23-mask[data-alta-step="photo"] #nv3132-alta-duplicate{display:block!important;min-height:54px!important;font-size:16px!important}',
+ '#nv23-mask[data-alta-step="photo"] #nv3119-alta-next{position:sticky;bottom:0;z-index:5;background:white;padding:8px 0 max(6px,env(safe-area-inset-bottom,0px));box-shadow:0 -7px 10px #fff;box-sizing:border-box}',
+ '#nv23-form input[name="name"]{text-transform:uppercase!important}',
  '#nv3119-alta-next button[hidden]{display:none!important}',
  '#nv3119-alta-next button:disabled{opacity:.5}',
  '#nv3121-alta-progress small{color:#526857;font:750 12px system-ui}',
@@ -560,10 +565,10 @@
   mask.dataset.altaStep=step;
   title.textContent=titles[step];
   const i=stages.indexOf(step);
-  progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length;
+  progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length+' · V3132';
   [...progress.querySelectorAll('i')].forEach((bar,j)=>bar.classList.toggle('active',j<=i));
   continueAlta.textContent=step==='photo'?'Guardar producto':'Continuar →';
-  duplicateAlta.hidden=step!=='photo'||!originalDuplicate;
+  duplicateAlta.disabled=step!=='photo';
   if(step==='name')uppercaseName();
   skipAlta.hidden=step!=='cost'&&step!=='photo';
   skipAlta.textContent=step==='photo'?'Omitir foto y guardar':'Omitir';
@@ -595,7 +600,7 @@
    if(skip){nv28Reset();photoPending=false;}
    smart.refresh();
    if(save.disabled){setAltaStep('code');status('Revisa el código antes de guardar.');return}
-   uppercaseName();smart.persist();const submitter=duplicate?originalDuplicate:save;if(submitter&&!submitter.disabled)form.requestSubmit(submitter);return;
+   uppercaseName();smart.persist();const submitter=duplicate?duplicateAlta:save;if(!submitter.disabled)form.requestSubmit(submitter);return;
   }
   if(step==='name')uppercaseName();
   const error=checkAlta(step);
@@ -609,7 +614,7 @@
   inputs[stages[i+1]]?.focus();
  }
  continueAlta.addEventListener('click',()=>nextAlta());
- duplicateAlta.addEventListener('click',()=>nextAlta(false,true));
+ duplicateAlta.addEventListener('click',e=>{e.preventDefault();nextAlta(false,true)});
  skipAlta.addEventListener('click',()=>nextAlta(true));
  stepNav.querySelector('#nv3119-alta-cancel').addEventListener('click',close);
  backAlta.addEventListener('click',()=>{if(!busy&&!photoPending){smart.persist();status('');setAltaStep(stages[Math.max(0,stages.indexOf(mask.dataset.altaStep)-1)])}});
@@ -631,11 +636,11 @@
   e.preventDefault();if(busy)return;if(photoPending){status('Espera a que termine la fotografía.');return}if(!smart.valid()){status('Caja sin autorización.');return}
   const code=String(form.elements.code.value||'').trim();
   uppercaseName();
-  const name=String(form.elements.name.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX');
+  const name=normalizeName(form.elements.name.value);
   form.elements.name.value=name;
   const price=Number(form.elements.price.value),stock=Number(form.elements.stock.value);
   const cat=form.elements.cat.value,unit=form.elements.unit.value;
-  if(!RE_CODE.test(code)||name.length<3||!form.elements.price.value.trim()||!form.elements.stock.value.trim()||!CATS.includes(cat)||!['pieza','metro','kilo','litro'].includes(unit)||!Number.isFinite(price)||price<=0||!Number.isFinite(stock)||stock<0){status('Revisa los datos del producto.');return;}
+  if(!RE_CODE.test(code)||name.length<3||name.length>110||!form.elements.price.value.trim()||!form.elements.stock.value.trim()||!CATS.includes(cat)||!['pieza','metro','kilo','litro'].includes(unit)||!Number.isFinite(price)||price<=0||!Number.isFinite(stock)||stock<0){status('Revisa los datos del producto.');return;}
   if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains(code)){status('Ya existe ese código. Usa Ajustar stock.');return;}
   let privateData;try{privateData=smart.before(name,e.submitter)}catch(e){status(e.message);return}if(!privateData)return;
   let showAfter=null;
@@ -731,5 +736,5 @@
   try{fields.name.focus({preventScroll:true})}catch{fields.name.focus()}
   return true;
  }
- window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,recargar:load,validarEscaneoAlta,desdeEscaner});
+ window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,build:3132,recargar:load,validarEscaneoAlta,desdeEscaner});
 })();
