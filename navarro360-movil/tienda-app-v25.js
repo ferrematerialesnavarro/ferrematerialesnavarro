@@ -127,6 +127,9 @@ function unidadVenta(id){
  return /^(?:KILO|KILOGRAMO|KG)/.test(m[1])?'kg':/^(?:METRO|MT)/.test(m[1])?'m':'L';
 }
 function esImporte(id){return unidadVenta(id)!=='';}
+// La unidad de venta no cambia; las cajas vinculadas pueden fraccionar cualquier ficha física.
+function permiteFraccion(id){id=String(id);return id!=='00000'&&dictionary.has(id)&&(esImporte(id)||assignedRegister());}
+function permiteImporte(id){const p=dictionary.get(String(id));return !!p&&Number.isFinite(p.price)&&p.price>0&&permiteFraccion(id);}
 const IMPORTE_KEY='navarro_importes_cents_v1';
 const icons={'Herramientas':'🛠️','Construcción':'🧱','Plomería':'🚰','Electricidad':'⚡','Pintura':'🎨','Por código':'📦'};
 const toolIcons={'Desarmadores':'🪛','Martillos y marros':'🔨','Taladros y rotomartillos':'🔩','Esmeriladoras':'⚙️','Cortadoras de piso y azulejo':'🪚','Serruchos y sierras':'🪚','Palas, picos y coas':'⛏️','Bombas de agua':'💧','Escaleras de tijera':'🪜','Pinzas y alicates':'🗜️','Llaves y dados':'🔧','Medición y niveles':'📏','Albañilería':'🧱','Brocas y discos':'⚙️','Otras herramientas':'🛠️'};
@@ -320,7 +323,7 @@ function renderProducts(){
  const pencil=esImporte(p.id)?`<button type="button" class="card-importe" data-importe-edit="${esc(p.id)}" aria-label="Ingresar importe en pesos para ${esc(p.display||p.name)}" title="Ingresar importe en pesos">✏️</button>`:'';
  const stock=window.NAVARRO_EXISTENCIAS?.[p.id]?.[0];
  const stockLabel=Number.isFinite(stock)?'Disponible: '+Math.max(0,stock).toLocaleString('es-MX',{maximumFractionDigits:6})+' · 23 nov 2026':'Existencia por confirmar';
- return `<article class="product tap-product ${n?'in-cart':''}" data-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display||p.name)}; precio base ${money(p.price)}. Tocar para sumar una unidad"><div class="product-visual">${pic}${pencil}<span class="product-cat">${esc(p.sub||p.cat)}</span></div><div class="product-info"><h3>${esc(p.display||p.name)}</h3><span class="product-code">Código ${esc(fichaBarcode(p.id))}</span>${p.searchPartial?.length?`<small style="display:block;color:#805323;font-weight:750;font-size:12px;line-height:1.3;margin:4px 0">Coincidencia parcial · sin ${esc(p.searchPartial.join(", "))}</small>`:""}${p.id==='00000'?'':'<div class="nv-stock-box" data-inventory-code="'+esc(p.id)+'">'+stockLabel+'</div><button type="button" data-inventory-edit="'+esc(p.id)+'" hidden>Ajustar stock</button>'}<div class="product-bottom"><div><div class="price">${p.id==='00000'?'Importe libre':money(p.price)}</div><div class="price-note">${p.id==='00000'?'Base en SIFO: $20.00 · Indica el importe en WhatsApp':'Precio base'+(esImporte(p.id)?' por '+unidadVenta(p.id):'')}</div>${importeFinal(p.id)>0?'<div class="price-note" data-nv3102-importe>Importe del carrito: '+money(importeFinal(p.id))+'</div>':''}</div>${qty}</div>${esImporte(p.id)?`<button type="button" class="card-importe-inline" data-importe-edit="${esc(p.id)}" aria-label="Comprar por importe en pesos: ${esc(p.display||p.name)}">✏️ Comprar por importe</button>`:''}</div></article>`;
+ return `<article class="product tap-product ${n?'in-cart':''}" data-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display||p.name)}; precio base ${money(p.price)}. Tocar para sumar una unidad"><div class="product-visual">${pic}${pencil}<span class="product-cat">${esc(p.sub||p.cat)}</span></div><div class="product-info"><h3>${esc(p.display||p.name)}</h3><span class="product-code">Código ${esc(fichaBarcode(p.id))}</span>${p.searchPartial?.length?`<small style="display:block;color:#805323;font-weight:750;font-size:12px;line-height:1.3;margin:4px 0">Coincidencia parcial · sin ${esc(p.searchPartial.join(", "))}</small>`:""}${p.id==='00000'?'':'<div class="nv-stock-box" data-inventory-code="'+esc(p.id)+'">'+stockLabel+'</div><button type="button" data-inventory-edit="'+esc(p.id)+'" hidden>Ajustar stock</button>'}<div class="product-bottom"><div><div class="price">${p.id==='00000'?'Importe libre':money(p.price)}</div><div class="price-note">${p.id==='00000'?'Base en SIFO: $20.00 · Indica el importe en WhatsApp':'Precio base'+(esImporte(p.id)?' por '+unidadVenta(p.id):'')}</div>${importeFinal(p.id)>0?'<div class="price-note" data-nv3102-importe>Importe del carrito: '+money(importeFinal(p.id))+'</div>':''}</div>${qty}</div>${permiteImporte(p.id)?`<button type="button" class="card-importe-inline" data-importe-edit="${esc(p.id)}" aria-label="Comprar por importe en pesos: ${esc(p.display||p.name)}">Por importe</button>`:''}</div></article>`;
  }).join('');
  enforceExactScanCards();
 }
@@ -476,7 +479,7 @@ function renderCart(){
  q('#cart-items').innerHTML=entries.length?entries.map(([id,num])=>{
  const p=dictionary.get(id),imp=importeFinal(id),total=lineAmount(id,num,prices);
  if(id==='00000')return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>00 · Cantidad: 1</small><div class="cart-controls"><button type="button" data-varios-edit>✎ Importe</button><button type="button" data-remove="00000">Eliminar</button><span class="line-total">${money(total)}</span></div></div>`;
- return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>${esc(id)} · Precio unitario ${money(unitCents(id,prices)/100)}${imp>0?' · Importe solicitado: '+money(imp):''}</small><div class="cart-controls"><div class="quant"><button type="button" data-dec="${esc(id)}" aria-label="Restar una unidad">−</button><span>${formatearCantidad(num)}</span><button type="button" data-inc="${esc(id)}" aria-label="Sumar una unidad">+</button></div>${canEdit?`<button type="button" data-price-edit="${esc(id)}">✎ Precio</button>`:""}<button type="button" data-qty-edit="${esc(id)}" aria-label="Escribir cantidad">Cantidad</button>${(canEdit||esImporte(id))?`<button type="button" data-importe-edit="${esc(id)}" aria-label="Ingresar importe total en pesos">✎ Importe</button>`:''}<button type="button" data-remove="${esc(id)}">Eliminar</button><span class="line-total">${money(total)}</span></div></div>`;
+ return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>${esc(id)} · Precio unitario ${money(unitCents(id,prices)/100)}${imp>0?' · Importe solicitado: '+money(imp):''}</small><div class="cart-controls"><div class="quant"><button type="button" data-dec="${esc(id)}" aria-label="Restar una unidad">−</button><span>${formatearCantidad(num)}</span><button type="button" data-inc="${esc(id)}" aria-label="Sumar una unidad">+</button></div>${canEdit?`<button type="button" data-price-edit="${esc(id)}">✎ Precio</button>`:""}<button type="button" data-qty-edit="${esc(id)}" aria-label="Escribir cantidad">Cantidad</button>${permiteImporte(id)?`<button type="button" data-importe-edit="${esc(id)}" aria-label="Ingresar importe total en pesos">✎ Importe</button>`:''}<button type="button" data-remove="${esc(id)}">Eliminar</button><span class="line-total">${money(total)}</span></div></div>`;
  }).join(''):'<div class="empty-cart"><span style="font-size:50px">🛒</span><b>Tu carrito está vacío</b><p>Busca materiales y agrega lo que necesitas.</p></div>';
  q('#cart-total').textContent=money(subtotal());renderOrderPreview();q('#send-whatsapp').disabled=!entries.length;q('#clear-cart').hidden=!entries.length;
 }
@@ -497,31 +500,24 @@ function agregarVarios(reemplazar=false,rawOverride){
 function editarClavo(id){return editarImporte(id);}
 function editarImporte(id,rawOverride){
  if(!dictionary.has(id))return false;
- const fractional=esImporte(id);
- if(!fractional&&(!assignedRegister()||!cart[id])){window.alert('Solo una caja vinculada puede editar el importe de este artículo desde el carrito.');return false;}
+ if(!permiteImporte(id)){window.alert('El importe personalizado de este artículo requiere una caja vinculada y un precio válido.');return false;}
  const p=dictionary.get(id);
  if(!Number.isFinite(p.price)||p.price<=0){window.alert('No es posible convertir importes porque este artículo no tiene precio base positivo.');return false;}
  const previo=cart[id]?lineAmount(id,cart[id],salePrices()):0;
- const mensaje=fractional?'Importe en PESOS de '+p.name+' (ejemplo: 10 o 25.50). Precio base: '+money(p.price):'Importe TOTAL en pesos de '+p.name+'\nCantidad: '+formatearCantidad(cart[id])+' · Se conserva la cantidad física.\nPrecio de catálogo: '+money(p.price);
+ const mensaje='Importe TOTAL en pesos de '+p.name+'\nPrecio unitario: '+money(unitCents(id,salePrices())/100)+'\nLa cantidad se ajustará automáticamente.';
  const entrada=rawOverride!==undefined?rawOverride:window.prompt(mensaje,previo?previo.toFixed(2):'');
  if(entrada===null)return false;
  const val=String(entrada).trim().replace(/\s/g,'').replace(/^\$/,'').replace(',','.');
  if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(val)||Number(val)<=0){window.alert('Importe inválido. Escribe pesos con máximo 2 decimales.');return false;}
  const cents=Math.round(Number(val)*100);
  if(!Number.isSafeInteger(cents)||cents<1||cents>99999999){window.alert('Importe fuera del límite.');return false;}
- // Para piezas, sacos y tramos, editar el total sin descontar fracciones
- // ficticias del inventario. En kg, m y L se conserva la conversión actual.
- if(!fractional){
-  if(!assignedRegister()||!Number.isInteger(cart[id])||cart[id]<1)return false;
-  const draft=window.NAVARRO_BORRADOR_CARRITO.capture();draft.importes[id]=cents;const result=window.NAVARRO_BORRADOR_CARRITO.restore(draft);if(!result.ok){window.alert(result.reason);return false}toast('✓ Importe total: '+money(cents/100));return true;
- }
  const calc=cantidadDesdeImporte(id,cents/100);
  if(!calc){window.alert('No es posible convertir este importe a una cantidad válida de hasta 3 decimales.');return false;}
  // La diferencia por redondeo de centavos es aceptada por el administrador.
  // WhatsApp conserva la cantidad en hasta 3 decimales; SIFO se ajusta manualmente si hace falta.
  const draft=window.NAVARRO_BORRADOR_CARRITO.capture();draft.cart[id]=calc.cantidad;
- if(esClavo(id))draft.clavos[id]=cents;
- else draft.importes[id]=cents;
+ if(esClavo(id)){draft.clavos[id]=cents;delete draft.importes[id];}
+ else {draft.importes[id]=cents;delete draft.clavos[id];}
  const result=window.NAVARRO_BORRADOR_CARRITO.restore(draft);if(!result.ok){window.alert(result.reason);return false}toast(calc.diferencia>=0.005-1e-8?'✓ '+money(cents/100)+' · Según precio base: '+money(calc.real):'✓ Importe: '+money(cents/100));
  return true;
 }
@@ -530,10 +526,10 @@ function editarCantidad(id,stay=false){
  
  const p=dictionary.get(id);
  const actual=formatearCantidad(cart[id]||1);
- const entrada=window.prompt('Cantidad de '+p.name+(esImporte(id)?' (ejemplos: 0.66, 0.12, 1.25):':' (solo unidades enteras):'),actual);
+ const entrada=window.prompt('Cantidad de '+p.name+(permiteFraccion(id)?' (ejemplos: 0.66, 0.12, 1.25):':' (solo unidades enteras):'),actual);
  if(entrada===null)return false;
  const n=leerCantidad(entrada);
- if(n===null||(!esImporte(id)&&!Number.isInteger(n))){window.alert(esImporte(id)?'Cantidad inválida. Escribe entre 0.001 y 9999, con hasta 3 decimales.':'Este artículo se vende por unidad completa. Escribe una cantidad entera entre 1 y 9999.');return false;}
+ if(n===null||(!permiteFraccion(id)&&!Number.isInteger(n))){window.alert(permiteFraccion(id)?'Cantidad inválida. Escribe entre 0.001 y 9999, con hasta 3 decimales.':'Este artículo se vende por unidad completa. Escribe una cantidad entera entre 1 y 9999.');return false;}
  cart[id]=n;delete clavoCents[id];delete importesCents[id];const ok=save();renderCart();if(stay&&menuCapture())paintMenuQuantity(id);else renderProducts();if(ok)toast('✓ Cantidad actualizada: '+formatearCantidad(n));
  return ok;
 }
@@ -552,7 +548,7 @@ function change(id,amount,stay=false,skipProducts=false){
 window.NAVARRO_CARRITO_EN_VIVO_V66=Object.freeze({
  version:66,
  snapshot:()=>({...cart}),
- canFractional:id=>dictionary.has(String(id))&&esImporte(String(id)),
+ canFractional:permiteFraccion,
  replace:function(entrada){
   if(Object.keys(pendingExtraCart).length||!entrada||typeof entrada!=='object'||Array.isArray(entrada))
    return {ok:false,reason:'Carrito inválido'};
@@ -561,7 +557,7 @@ window.NAVARRO_CARRITO_EN_VIVO_V66=Object.freeze({
    if(!dictionary.has(id)||typeof valor!=='number'||!Number.isFinite(valor)||
       valor<=0||valor>9999||
       Math.abs(valor*1000-Math.round(valor*1000))>1e-7||
-      (!esImporte(id)&&!Number.isInteger(valor)))
+      (!permiteFraccion(id)&&id!=='00000'&&!Number.isInteger(valor)))
      return {ok:false,reason:'Cantidad o presentación inválida para el código '+id};
    nuevo[id]=Math.round(valor*1000)/1000;
   }
@@ -608,7 +604,7 @@ window.NAVARRO_BORRADOR_CARRITO=Object.freeze({
   if(!isObj(d)||!isObj(d.cart)||Object.keys(pendingExtraCart).length)return {ok:false,reason:'Carrito no disponible'};
   const next={};
   for(const [id,qty] of Object.entries(d.cart)){
-   if(!/^\d{5,30}$/.test(id)||!dictionary.has(id)||typeof qty!=='number'||leerCantidad(String(qty))!==qty||(!esImporte(id)&&id!=='00000'&&!Number.isInteger(qty)))return {ok:false,reason:'Producto o cantidad no disponible: '+id};
+   if(!/^\d{5,30}$/.test(id)||!dictionary.has(id)||typeof qty!=='number'||leerCantidad(String(qty))!==qty||(!permiteFraccion(id)&&id!=='00000'&&!Number.isInteger(qty)))return {ok:false,reason:'Producto o cantidad no disponible: '+id};
    next[id]=qty;
   }
   const clean=(obj,kind)=>{
@@ -643,7 +639,7 @@ window.NAVARRO_BORRADOR_CARRITO=Object.freeze({
 /* V3079: acceso rápido, sin modificar directamente claves de almacenamiento. */
 function openAmount(id,replace=false,onSuccess){
  const p=dictionary.get(id);if(!p)return false;
- if(id!=='00000'&&!esImporte(id)&&(!assignedRegister()||!cart[id]))return false;
+ if(id!=='00000'&&!permiteImporte(id))return false;
  const keypad=window.NAVARRO_TECLADO_V3079;
  if(!keypad){const ok=id==='00000'?agregarVarios(replace):editarImporte(id);if(ok)onSuccess?.();return ok}
  const initial=cart[id]&&(id!=='00000'||replace)?lineAmount(id,cart[id],salePrices()).toFixed(2):'';
@@ -654,7 +650,7 @@ function canBulk(id){const p=dictionary.get(id);return !!p&&Number.isFinite(p.pr
 function addBulk(id,quantity){
  if(!assignedRegister())return {ok:false,reason:'Esta función es exclusiva de cajas vinculadas.'};
  if(!canBulk(id))return {ok:false,reason:'Este artículo requiere su importe o cantidad desde el carrito.'};
- if(!Number.isInteger(quantity)||quantity<1||quantity>9999)return {ok:false,reason:'Escribe una cantidad entera de 1 a 9,999.'};
+ if(typeof quantity!=='number'||leerCantidad(String(quantity))!==quantity)return {ok:false,reason:'Escribe una cantidad de 0.001 a 9,999, con hasta tres decimales.'};
  try{
   const draft=window.NAVARRO_BORRADOR_CARRITO.capture();
   const next=Math.round(((draft.cart[id]||0)+quantity)*1000)/1000;
@@ -680,7 +676,7 @@ function counterSearch(raw){
 // V3101: lectura de ficha y precio efectivo; no modifica catálogo.
 window.NAVARRO_COTIZAR_DATOS_V3101=Object.freeze({
  get(code){const id=canonicalCode(code),p=exactProduct(id);if(!p||id==='00000')return null;
- return {id,name:p.display||p.name,cents:unitCents(id,salePrices()),officialCents:Math.round(p.price*100),cat:p.cat,unit:({kg:'kilo',m:'metro',L:'litro'})[unidadVenta(id)]||'pieza',img:p.img||window.NAVARRO_ATLAS?.byCode?.[id]||'',photo:p.photo||'',bulk:canBulk(id),fractional:esImporte(id)}}
+ return {id,name:p.display||p.name,cents:unitCents(id,salePrices()),officialCents:Math.round(p.price*100),cat:p.cat,unit:({kg:'kilo',m:'metro',L:'litro'})[unidadVenta(id)]||'pieza',img:p.img||window.NAVARRO_ATLAS?.byCode?.[id]||'',photo:p.photo||'',bulk:canBulk(id),fractional:permiteFraccion(id)}}
 });
 window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister,search:counterSearch});
 /* Escáner: no multiplica clavos, solicita importe. */
@@ -706,7 +702,7 @@ function composeOrder(){
   let total=0;
   for(const [id,n] of Object.entries(cart)){
    const p=dictionary.get(id);if(!p||!Number.isFinite(n)||n<=0)return '';
-   if(!esImporte(id)&&!Number.isInteger(n))return '';
+   if(id!=='00000'&&!permiteFraccion(id)&&!Number.isInteger(n))return '';
    const amount=lineAmount(id,n,salePrices());total+=amount;
    rows.push(formatearCantidad(n)+' × '+p.name+' (Código '+id+') · '+money(amount));
   }
@@ -718,10 +714,10 @@ function composeOrder(){
  for(const [id,n] of Object.entries(cart)){
   const p=dictionary.get(id);
   if(!p||!Number.isFinite(n)||n<=0)continue;
-  // No enviar como fracción artículos empaquetados o vendidos por pieza.
-  if(!esImporte(id)&&!Number.isInteger(n))return '';
+  // Se conserva la cantidad física capturada; el ticket mantiene el importe exacto.
+  if(id!=='00000'&&!permiteFraccion(id)&&!Number.isInteger(n))return '';
   let cantidad=n;
-  if(esImporte(id)){
+  if(permiteFraccion(id)){
    const importe=importeFinal(id);
    
    if(importe){
@@ -742,7 +738,7 @@ function renderOrderPreview(){
 function send(){
  if(!window.NAVARRO_CART_STORAGE_V3057.ok()){alert('No se confirmó el guardado. Recarga y revisa el carrito.');return;}
  const msg=composeOrder();
- if(!msg){window.alert('Revisa el carrito: los artículos por pieza, caja, saco o tramo requieren cantidades enteras. Los importes por kilo, metro y litro deben convertirse a cantidades válidas.');return;}
+ if(!msg){window.alert('Revisa las cantidades e importes del carrito. Las cajas vinculadas pueden utilizar hasta tres decimales en todos los productos.');return;}
  window.open('https://wa.me/'+WHATSAPP+'?text='+encodeURIComponent(msg),'_blank','noopener,noreferrer');
 }
 async function copyOrder(){
