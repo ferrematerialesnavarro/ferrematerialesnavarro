@@ -6,6 +6,11 @@ const cardPhoto=new Map();
 // V45: ordenar fuentes como la tarjeta real: foto local, foto exacta por código,
 // fotografía recuperada del mismo SKU y después atlas autorizado.
 function sourceFor(id){
+ const official=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id);
+ if(official?.uid){
+  const src=official.photo;
+  return typeof src==='string'&&/^(?:data:image\/jpeg;base64,[A-Za-z0-9+/=]+|\.\/altas-publicas-v25\/img\/[a-f0-9-]+\.jpg)$/.test(src)?{kind:'url',src}:null;
+ }
  const local=personal.get(id);
  if(local)return {kind:'url',src:local};
  const atlas=window.NAVARRO_ATLAS;
