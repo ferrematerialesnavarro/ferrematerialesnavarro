@@ -516,23 +516,25 @@ function applySearchCommand(e){
  const input=e.target;
  if(!input||!['search','search-mobile'].includes(input.id))return;
  const typed=String(input.value||'').trim();
- if(!/^[+-]\s*\d{1,4}$/.test(typed))return;
+ if(!/^[+-]\s*(?:\d{1,4}(?:[.,]\d{1,3})?|[.,]\d{1,3})$/.test(typed))return;
  e.preventDefault();e.stopImmediatePropagation();
  const cart=readCart(),id=quickTarget(cart);
  if(!id){
   window.alert('Primero agrega un producto al carrito. Después podrás escribir +5 o -3 en el buscador.');
   return;
  }
- const amount=Number(typed.replace(/\s/g,''));
- const next=roundQty(Math.min(MAX,Math.max(0,(cart[id]||0)+amount)));
- try{
-  sessionStorage.setItem(QUICK_LAST_KEY,id);
-  sessionStorage.setItem(QUICK_NOTICE_KEY,(amount>=0?'+':'')+amount+' → '+next+' unidades: '+nameFor(id));
- }catch{}
+ const amount=Number(typed.replace(/\s/g,'').replace(',','.'));
+ const next=roundQty(Math.max(0,(cart[id]||0)+amount));
+ if(next>MAX){window.alert('El ajuste supera 9,999 unidades. El carrito no cambió.');return;}
+ if(id==='00000'){window.alert('Utiliza Importe para modificar Productos varios.');return;}
+ if(!Number.isInteger(next)&&window.NAVARRO_CARRITO_EN_VIVO_V66?.canFractional?.(id)!==true){window.alert('Esta caja no puede fraccionar el producto.');return;}
  // Borrar la orden antes de preserveUi para que la búsqueda no se restaure con "+5".
  input.value='';
  input.dispatchEvent(new Event('input',{bubbles:true}));
- updateQuantity(id,next);
+ if(updateQuantity(id,next)){
+  try{sessionStorage.setItem(QUICK_LAST_KEY,id);sessionStorage.setItem(QUICK_NOTICE_KEY,(amount>=0?'+':'')+amount+' → '+next+' unidades: '+nameFor(id))}catch{}
+  showQuickNotice();
+ }
 }
 function showQuickNotice(){
  let msg=null;try{msg=sessionStorage.getItem(QUICK_NOTICE_KEY);sessionStorage.removeItem(QUICK_NOTICE_KEY)}catch{}
