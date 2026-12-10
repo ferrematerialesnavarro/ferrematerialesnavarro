@@ -70,8 +70,8 @@ function cardClick(id,selector){const target=findCard(id)?.querySelector(selecto
 function cardMenu(id){
  const card=findCard(id);if(!card){alert('La ficha cambió. Vuelve a tocar sus acciones.');return}const p=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);const name=card.querySelector('h3')?.textContent?.trim()||p?.name||'Producto';if(!openMenu(name))return;
  note((card.querySelector('.product-code')?.textContent?.trim()||'Código '+id)+(Number.isFinite(p?.cents)?' · '+money(p.cents):'')+' · Mantener pulsado no agrega unidades.');
- if(p&&linked()&&api()?.canBulk?.(id)&&window.NAVARRO_TECLADO_V3079?.open)action('Agregar cantidad personalizada',()=>window.NAVARRO_TECLADO_V3079.open({title:'Agregar unidades',name:p.name,initial:'',decimal:0,max:9999,apply:raw=>api().addBulk(id,Number(raw))}));
- if(linked()&&api()?.openAmount)action('Registrar / editar importe',()=>{if(!api().openAmount(id,false))alert('Agrega primero este producto al carrito para registrar un importe personalizado. No se agregó nada automáticamente.')});
+ if(p&&linked()&&api()?.canBulk?.(id)&&window.NAVARRO_TECLADO_V3079?.open)action('Agregar cantidad personalizada',()=>window.NAVARRO_TECLADO_V3079.open({title:'Agregar unidades',name:p.name,initial:'',decimal:3,max:9999,apply:raw=>api().addBulk(id,Number(raw))}));
+ if(linked()&&api()?.openAmount)action('Registrar / editar importe',()=>{if(!api().openAmount(id,false))alert('No se pudo abrir el importe de este producto. Revisa su precio y la vinculación.')});
  if(id!=='00000'&&window.NAVARRO_MOSTRAR_ALTA_V3096)action('Consultar ficha sin agregar',()=>window.NAVARRO_MOSTRAR_ALTA_V3096(id));
  if(linked()&&card.querySelector('[data-inventory-edit]:not([hidden])'))action('Ajustar stock',()=>cardClick(id,'[data-inventory-edit]:not([hidden])'));
  if(linked()&&card.querySelector('[data-nv3041-price]'))action('Modificar precio',()=>cardClick(id,'[data-nv3041-price]'));
