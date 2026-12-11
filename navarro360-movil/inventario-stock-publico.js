@@ -57,7 +57,7 @@
  }
  const PAIR_KEY='navarro360_print_bridge_pair_v1';
  const DEVICE_KEY='navarro-inventario-device-v22';
- const BOXES=['COMPUTADORA','PABLO','DIANA','GOLI'];
+ const BOXES=['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'];
  let overrides=new Map(),loading=null,verified=false,verifiedUrl='',box='',windowsAt=null,windowsFailed=true,windowsUrl='';
  const recentWrites=new Map();let writeGeneration=0;
  function selectStock(code,privateRows,publicRows,base,meta){
