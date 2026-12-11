@@ -19,7 +19,7 @@ function creditCore(){
 if(window.NAVARRO_CLIENTES_V299)return;
 const c=creditCore(),$=id=>document.getElementById(id);
 const prefix='navarro360-creditos-v299:';
-const boxes=['COMPUTADORA','PABLO','DIANA','GOLI'];
+const boxes=['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'];
 const money=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n/100);
 const methodName=m=>({cash:'Efectivo',card:'Tarjeta',transfer:'Transferencia'})[m]||m;
 function caja(){
