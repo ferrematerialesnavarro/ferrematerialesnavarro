@@ -9,6 +9,7 @@
   try{
    const res=await fetch(URL_PUBLIC+'?updated='+Date.now(),{cache:'no-store',credentials:'omit'});
    if(!res.ok)throw Error('No se pudo descargar el catálogo público');
+   const fromCache=res.headers.get('X-Navarro-Offline-Snapshot')==='1';
    const data=await res.json();
    if(!data||data.version!==25||!Array.isArray(data.products)||data.products.length>1000||
      !data.aliases||typeof data.aliases!=='object'||Array.isArray(data.aliases))
@@ -28,9 +29,9 @@
    if(Number.isFinite(previous)&&(!Number.isFinite(incoming)||incoming<previous))throw Error('Catálogo público anterior; se conserva la última versión válida.');
    const signature=JSON.stringify([rows,data.aliases]);
    if(!ready||signature!==lastSignature){window.NAVARRO_NUEVOS_PRODUCTOS_V23.replacePublished(rows,data.aliases);lastSignature=signature;}
-   publicRows=nextRows;lastTime=String(data.updatedAt||'');ready=true;lastSuccess=new Date().toISOString();lastError=null;
+   publicRows=nextRows;lastTime=String(data.updatedAt||'');ready=true;if(!fromCache)lastSuccess=new Date().toISOString();lastError=fromCache?'Copia local · publicación sin verificar':null;
    window.dispatchEvent(new Event('navarro:altas-publicas-v3096'));
-   return true;
+   return !fromCache;
   }catch(err){lastError=err?.message||'Sin conexión';window.dispatchEvent(new Event('navarro:altas-publicas-v3096'));return false;}
   })().finally(()=>{loading=null;});
   return loading;
