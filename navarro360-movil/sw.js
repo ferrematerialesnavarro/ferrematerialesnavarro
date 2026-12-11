@@ -7,6 +7,44 @@ const REQUIRED=["./catalogo-navarro-v71.js","./tienda-estilos-v71.css?v=72-scrol
 const SHELL=[INDEX,OFFLINE,...REQUIRED];
 const REQUIRED_SET=new Set(SHELL);
 const MAX_TOTAL=90*1024*1024,MAX_FILE=24*1024*1024;
+const SCANNER_CACHE='navarro360-scanner-libs-v1';
+const SCANNER_GROUPS=[
+ ['https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js','https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'],
+ ['https://cdn.jsdelivr.net/npm/@ericblade/quagga2@1.12.1/dist/quagga.min.js','https://unpkg.com/@ericblade/quagga2@1.12.1/dist/quagga.min.js']
+];
+const SCANNER_URLS=new Set(SCANNER_GROUPS.flat());
+let scannerPreparing=null,scannerAttempt=0;
+async function scannerStatus(){
+ const cache=await caches.open(SCANNER_CACHE);
+ const available=await Promise.all(SCANNER_GROUPS.map(async group=>(await Promise.all(group.map(url=>cache.match(url)))).some(Boolean)));
+ return {scannerReady:available.every(Boolean),scannerPrimary:available[0],scannerAlternative:available[1]};
+}
+async function scannerResource(url){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+ try{
+  const res=await fetch(url,{mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',signal:controller.signal});
+  if(!res.ok||res.type!=='cors'||!/(?:javascript|ecmascript)/i.test(res.headers.get('content-type')||''))throw Error('Motor inválido');
+  const bytes=await res.clone().arrayBuffer();if(bytes.byteLength<10000||bytes.byteLength>8*1024*1024)throw Error('Tamaño de motor inválido');
+  await (await caches.open(SCANNER_CACHE)).put(url,res.clone());return res;
+ }finally{clearTimeout(timer)}
+}
+async function prepareScanner(force=false){
+ if(scannerPreparing)return scannerPreparing;
+ if(!force&&Date.now()-scannerAttempt<30000)return;
+ scannerAttempt=Date.now();
+ scannerPreparing=(async()=>{
+  const cache=await caches.open(SCANNER_CACHE);
+  await Promise.allSettled(SCANNER_GROUPS.map(async group=>{
+   for(const url of group)if(await cache.match(url))return;
+   for(const url of group)try{await scannerResource(url);return}catch{}
+  }));
+ })().finally(()=>{scannerPreparing=null});
+ return scannerPreparing;
+}
+async function scannerFetch(request){
+ const cache=await caches.open(SCANNER_CACHE),saved=await cache.match(request.url);if(saved)return saved;
+ try{return await scannerResource(request.url)}catch{return Response.error()}
+}
 const offlineClients=new Set();
 function rememberOffline(id){if(!id)return;offlineClients.add(id);if(offlineClients.size>100)offlineClients.delete(offlineClients.values().next().value)}
 function within(u){return u.origin===BASE.origin&&u.pathname.startsWith(BASE.pathname)}
@@ -57,19 +95,19 @@ async function readiness(){
  const cache=await caches.open(VERSION),r=await cache.match(new URL('__navarro_offline_ready__',BASE).href);
  if(!r)return {ready:false,build:3149};
  const checks=await Promise.all([...SHELL,PUBLIC].map(url=>cache.match(url)));
- return {...await r.json(),ready:checks.every(Boolean)};
+ return {...await r.json(),ready:checks.every(Boolean),...await scannerStatus()};
 }
-self.addEventListener('install',e=>e.waitUntil((async()=>{try{await prepare();await self.skipWaiting()}catch(err){await caches.delete(VERSION);throw err}})()));
+self.addEventListener('install',e=>e.waitUntil((async()=>{try{await prepare();await prepareScanner(true).catch(()=>{});await self.skipWaiting()}catch(err){await caches.delete(VERSION);throw err}})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  const state=await readiness();if(!state.ready)throw Error('Copia incompleta');
  await self.clients.claim();
  const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&![VERSION,EXTRAS].includes(k)).map(k=>caches.delete(k)));
 })()));
-self.addEventListener('message',e=>{if(e.data?.type==='NAVARRO_OFFLINE_STATUS')e.waitUntil(readiness().then(x=>e.ports[0]?.postMessage(x)).catch(()=>e.ports[0]?.postMessage({ready:false,build:3149})))});
+self.addEventListener('message',e=>{if(e.data?.type==='NAVARRO_OFFLINE_STATUS')e.waitUntil((async()=>{try{const x=await readiness();e.ports[0]?.postMessage(x);if(x.ready&&!x.scannerReady&&self.navigator?.onLine!==false)await prepareScanner()}catch{e.ports[0]?.postMessage({ready:false,build:3149})}})())});
 async function extra(request,response){if(!response.ok||response.type!=='basic')return;const length=Number(response.headers.get('content-length'));if(!Number.isFinite(length)||length<=0||length>600000)return;const c=await caches.open(EXTRAS);await c.put(request,response);const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-160)))await c.delete(k)}
 self.addEventListener('fetch',e=>{
  const request=e.request;if(request.method!=='GET')return;
- const u=new URL(request.url);if(!within(u))return;
+ const u=new URL(request.url);if(SCANNER_URLS.has(u.href)&&request.destination==='script'&&request.mode==='cors'){e.respondWith(scannerFetch(request));return}if(!within(u))return;
  if(request.mode==='navigate'){
   if(!isCatalog(u))return;
   e.respondWith((async()=>{
