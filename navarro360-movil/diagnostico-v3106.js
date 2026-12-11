@@ -44,7 +44,7 @@ function render(){
  $('nv3106-queue').textContent=m.q.available?(Object.entries(m.q.counts).filter(([,n])=>n>0).map(([k,n])=>labels[k]+': '+n).join(' · ')||'No se detectaron registros de las colas revisadas')+(m.q.unreadable?' · '+m.q.unreadable+' registros por revisar':''):'No se pudo consultar el almacenamiento local';
  $('nv3106-test').disabled=busy;$('nv3106-backup').disabled=!$('nv-backup-open');
 }
-async function check(){if(busy||!linked()||navigator.onLine===false)return;busy=true;render();try{await transport()?.comprobar?.()}catch{}finally{busy=false;render();}}
+async function check(){if(busy||!linked()||navigator.onLine===false)return;busy=true;render();try{await transport()?.comprobar?.();await inventory()?.recargarTodo?.()}catch{}finally{busy=false;render();}}
 function init(){
  const root=$('nv3106-diagnostico');if(!root)return;
  root.addEventListener('toggle',render);
