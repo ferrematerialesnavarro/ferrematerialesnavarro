@@ -99,19 +99,38 @@
   localStorage.setItem(DEVICE_KEY,JSON.stringify(data));
   return data;
  }
+ // Solo las consultas sin efectos se pueden repetir ante un fallo de transporte.
+ const readAction=input=>['check','list'].includes(input?.action);
+ const transientHttp=s=>[408,429,500,502,503,504].includes(s);
  async function post(input){
   const p=printer();
   if(!p)throw Error('Vincula la impresora en esta misma aplicación para ajustar inventario.');
   const d=device();
-  const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(p.url.replace(/\/$/,'')+'/inventario',{
-   method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
-   headers:{'Authorization':'Bearer '+p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},
-   body:JSON.stringify({...d,...input}),signal:AbortSignal.timeout(15000)
-  });
+  let res;
+  const attempts=readAction(input)?2:1;
+  for(let attempt=0;attempt<attempts;attempt++){
+   const active=printer(),current=device();
+   if(active?.url!==p.url||active?.token!==p.token||current.deviceId!==d.deviceId||current.deviceToken!==d.deviceToken)throw Error('Cambió la vinculación de esta caja.');
+   try{
+    res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(p.url.replace(/\/$/,'')+'/inventario',{
+     method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+     headers:{'Authorization':'Bearer '+p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},
+     body:JSON.stringify({...d,...input}),signal:AbortSignal.timeout(30000)
+    });
+    if(!transientHttp(res.status)||attempt+1===attempts||navigator.onLine===false)break;
+   }catch(e){
+    if(attempt+1===attempts||navigator.onLine===false){
+     if(readAction(input))throw Error(navigator.onLine===false?'Sin Internet. Conecta Wi-Fi o datos móviles y vuelve a consultar.':'No se pudo consultar Windows desde esta red. Revisa que la computadora y el túnel Cloudflare estén activos.');
+     throw Error('No se confirmó el ajuste en Windows. Puede haberse aplicado; consulta la existencia antes de repetir.');
+    }
+   }
+   await new Promise(resolve=>setTimeout(resolve,800));
+  }
   let result={};try{result=await res.json()}catch{}
   if(!res.ok||result?.ok!==true){
    const message=res.status===404?'El módulo Inventario V22 todavía no funciona en Windows. Instálalo y reinicia el puente de impresión.':
     res.status===409?'El inventario fue cambiado por otra caja. Actualiza la existencia y vuelve a intentarlo.':
+    transientHttp(res.status)?'El servidor no respondió correctamente (HTTP '+res.status+'). Comprueba la conexión antes de repetir un ajuste.':
     result.error||'Windows no reconoció este dispositivo para inventario.';
    const error=Error(message);error.status=res.status;throw error;
   }
@@ -388,6 +407,7 @@
   e.preventDefault();if(!quick||quickBusy||counting||quick.uncertain)return;
   const session=quick;let qty;try{qty=quickTarget(session.mode,quickInput.value,session.ref)}catch(err){quickStatus(err.message);return}
   quickBusy=true;counting=true;quickStatus('Confirmando existencia con Windows…');paintQuick();
+  let writeStarted=false;
   try{
    await refresh();
    if(!quickAuthorized()||session.box!==box||session.url!==printer()?.url)throw Error('Cambió la caja o vinculación. Vuelve a consultar.');
@@ -397,12 +417,14 @@
    }
    if(current.known&&current.stock===qty){session.mode='';quickInput.value='';quickStatus('La existencia ya coincide. No se realizó otro ajuste.');return;}
    const version=crypto.randomUUID();
+   writeStarted=true;
    await post({action:'count',code:session.code,qty,previous:current.version,version});
    acceptedCount(session.code,qty,version);
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code:session.code,name:session.name,before:current.stock,after:qty,box,eventId:version}}));
    session.ref=writableReference(session.code);session.mode='';quickInput.value='';quickStatus('✓ Existencia guardada en Windows.');
-   try{await refresh();session.ref=writableReference(session.code)}catch{quickStatus('✓ Ajuste aceptado en Windows. Consulta general pendiente; no repitas el ajuste.');}
-  }catch(err){session.uncertain=true;session.mode='';quickInput.value='';quickStatus((err.message||'No se pudo confirmar el ajuste.')+' Actualiza la existencia antes de repetir.');}
+   // No mantener bloqueada la ventana por una descarga completa después de la confirmación.
+   void refresh().catch(()=>{});void refreshPublic();
+  }catch(err){session.uncertain=true;if(writeStarted){session.mode='';quickInput.value='';}quickStatus((err.message||'No se pudo confirmar el ajuste.')+(writeStarted?' Consulta la existencia antes de repetir; no se reenviará automáticamente.':' No se envió el ajuste. Actualiza la existencia para continuar.'));}
   finally{counting=false;quickBusy=false;paintQuick()}
  });
  document.addEventListener('keydown',e=>{
@@ -442,9 +464,18 @@
    refresh().catch(()=>{}).finally(()=>{privateDelay=windowsFailed?Math.min(privateDelay*2,240000):60000;nextPrivate=Date.now()+privateDelay;autoPrivate=false;});
   }
  }
- window.addEventListener('pageshow',()=>{paint();automaticStock();});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)automaticStock();});
- window.addEventListener('online',()=>automaticStock(true));
+ let reconnectTimer=0;
+ function reconnectStock(){
+  clearTimeout(reconnectTimer);
+  if(document.hidden||navigator.onLine===false)return;
+  nextPrivate=0;nextPublic=0;
+  reconnectTimer=setTimeout(()=>automaticStock(true),600);
+ }
+ window.addEventListener('pageshow',e=>{paint();if(e.persisted)reconnectStock();else automaticStock();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!windowsAt||Date.now()-Date.parse(windowsAt)>15000)reconnectStock();else automaticStock();}});
+ window.addEventListener('online',reconnectStock);
+ navigator.connection?.addEventListener?.('change',reconnectStock);
+ window.addEventListener('offline',()=>{windowsFailed=true;publicFailed=true;nextPrivate=0;nextPublic=0;paint();notifyStock()});
  paint();automaticStock();
  setInterval(()=>{automaticStock();if(!document.hidden)paint();},15000);
  window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
