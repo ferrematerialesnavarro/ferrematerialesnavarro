@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es-MX">
-<head>
+<head><meta name="navarro-offline-build" content="3144">
 <link rel="preload" as="script" href="./catalogo-navarro-v71.js">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071a39"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Materiales de construcción, plomería, electricidad y pintura. Compra por WhatsApp en Ferremateriales Navarro y prepara tu pedido por WhatsApp.">
@@ -225,7 +225,7 @@
 <script src="./actualizacion-catalogo-20261123.js?v=3072"></script>
 <script src="./existencias-completas-20261123.js?v=3072"></script><script src="./destacados-navarro-v71.js?v=3075-materiales"></script><script src="./plomeria-base-v71.js?v=3037-valvulas-hidraulico"></script><script src="./genericos-verificados-v71.js?v=3072"></script><script src="./atlas-fotos-v71.js"></script><script src="./electricidad-nav.js?v=7"></script>
 <script src="./buscador-completo.js?v=3139-nombres-comerciales"></script>
-<script src="./tienda-app-v25.js?v=3139-nombres-comerciales"></script><script defer src="./altas-publicas-v25.js?v=3096-altas"></script>
+<script src="./tienda-app-v25.js?v=3139-nombres-comerciales"></script><script defer src="./altas-publicas-v25.js?v=3144-copia-local"></script>
 <script defer src="./cobro-rapido-v3079.js?v=3089-cursor"></script>
 <script defer src="./mostrador-v3080.js?v=3137-fraccion-universal"></script>
 <script defer src="./carrito-seguro.js?v=3138-estabilidad"></script>
@@ -233,14 +233,14 @@
 <script defer src="./cobranza-entrega-v1.js?v=3109-domicilios-locales"></script>
 <script defer src="./historial-tickets-v1.js?v=3086-invitados"></script>
 <script defer src="./caja-identidad-v1.js?v=13-ocultar-caja-activa"></script>
-<script defer src="./impresion-automatica-v1.js?v=expediente-42"></script>
+<script defer src="./impresion-automatica-v1.js?v=3144-offline-seguro"></script>
 <script defer src="./caja-expres-v3.js?v=3142-ticket-domicilio-unificado"></script>
 <script defer src="./corte-caja-v1.js?v=2-metodos-pago"></script>
 <script defer src="./arqueo-efectivo-v1.js?v=299-abonos"></script>
 <script defer src="./reportes-diarios-v1.js?v=1-comparativos-caja"></script>
 <script defer src="./respaldo-datos-v1.js?v=1-resguardar-recuperar"></script>
 
-<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3140',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3107c"></script><script defer src="./escaner-barras.js?v=3131-alta-automatica"></script><script defer src="./inventario-stock-publico.js?v=3140-red-remota"></script><script defer src="./altas-inteligentes-v3082.js?v=3132-duplicar"></script><script defer src="./agregar-productos-v28-4.js?v=3132-alta-visible"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3143-recuperar-fotos"></script><script defer src="./centro-admin-movil-v27-1.js?v=3104-transporte"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3104-transporte"></script><script defer src="./acceso-admin-v27-2.js?v=272-todas-las-cajas"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3144',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3107c"></script><script defer src="./escaner-barras.js?v=3131-alta-automatica"></script><script defer src="./inventario-stock-publico.js?v=3140-red-remota"></script><script defer src="./altas-inteligentes-v3082.js?v=3132-duplicar"></script><script defer src="./agregar-productos-v28-4.js?v=3132-alta-visible"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3143-recuperar-fotos"></script><script defer src="./centro-admin-movil-v27-1.js?v=3104-transporte"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3104-transporte"></script><script defer src="./acceso-admin-v27-2.js?v=272-todas-las-cajas"></script>
 <script defer src="./inventario-integral-v29.js?v=3063-auditoria"></script>
 <script defer src="./ventas-espera-v1.js?v=3104-transporte"></script>
 <script defer src="./inventario-fisico-v298.js?v=3095-fichas"></script>
@@ -262,5 +262,39 @@
 <script defer src="./cotizador-inteligente-v3101.js?v=3101"></script>
 <script defer src="./diagnostico-v3106.js?v=3140-red-remota"></script>
 <script defer src="./cobranza-movil-v3114.js?v=3115-express"></script>
-</body>
+<script>
+(()=>{'use strict';
+function init(){
+ const panel=document.createElement('section');panel.id='nv3144-offline-status';
+ panel.style.cssText='margin:8px 0;padding:10px 12px;border:1px solid #c8dbcd;border-radius:10px;background:#f4f8f5;color:#20543b;font:13px/1.4 system-ui';
+ const status=document.createElement('strong'),detail=document.createElement('div'),check=document.createElement('button'),reload=document.createElement('button');
+ status.setAttribute('role','status');detail.style.cssText='margin:4px 0;color:#506757';
+ for(const b of [check,reload]){b.type='button';b.style.cssText='min-height:38px;padding:7px 10px;border:1px solid #b6d2bd;border-radius:8px;background:white;color:#176a45;font:700 13px system-ui;margin:4px 5px 0 0'}
+ check.textContent='Comprobar copia sin Internet';reload.textContent='Volver a conexión normal';panel.append(status,detail,check,reload);
+ const anchor=document.getElementById('nv3106-diagnostico')||document.getElementById('filters');if(anchor)anchor.after(panel);else document.body.prepend(panel);
+ let info=null,asking=false;
+ function render(){
+  const offline=navigator.onLine===false||!!window.NAVARRO_OFFLINE_SNAPSHOT;
+  panel.style.background=offline?'#fff5e1':'#f4f8f5';panel.style.color=offline?'#82521a':'#20543b';
+  status.textContent=offline?'SIN INTERNET · Catálogo de consulta':'Modo sin Internet: '+(info?.ready?'copia preparada':'preparación pendiente');
+  detail.textContent=offline?'Precios y existencias de la última copia disponible. Las ventas y pedidos aún requieren conexión; se conserva el carrito.':info?.ready?'Copia de catálogo verificada · '+new Date(info.at).toLocaleString('es-MX'):'Mantén la aplicación abierta con Internet y comprueba la copia antes de desconectarte.';
+  reload.hidden=!offline;reload.disabled=navigator.onLine===false;check.disabled=asking||navigator.onLine===false;
+ }
+ async function inspect(){
+  if(asking)return;asking=true;render();
+  try{
+   const worker=navigator.serviceWorker?.controller;
+   if(!worker){info=null;return}
+   info=await new Promise(resolve=>{const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();resolve(null)},5000);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data?.build===3144?e.data:null)};worker.postMessage({type:'NAVARRO_OFFLINE_STATUS'},[channel.port2])});
+  }catch{info=null}finally{asking=false;render()}
+ }
+ check.onclick=()=>void inspect();reload.onclick=()=>location.reload();
+ navigator.serviceWorker?.addEventListener('controllerchange',()=>void inspect());
+ window.addEventListener('online',()=>{render();void inspect()});window.addEventListener('offline',render);
+ window.addEventListener('pageshow',()=>{render();void inspect()});
+ render();void inspect();setInterval(()=>{if(!document.hidden&&navigator.onLine!==false&&!info?.ready)void inspect()},7000);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+</script></body>
 </html>
