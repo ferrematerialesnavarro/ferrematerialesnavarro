@@ -11,6 +11,8 @@ function sourceFor(id){
   const src=official.photo;
   return typeof src==='string'&&/^(?:data:image\/jpeg;base64,[A-Za-z0-9+/=]+|\.\/altas-publicas-v25\/img\/[a-f0-9-]+\.jpg)$/.test(src)?{kind:'url',src}:null;
  }
+ const shared=window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.get?.(id);
+ if(shared)return {kind:'url',src:shared};
  const local=personal.get(id);
  if(local)return {kind:'url',src:local};
  const atlas=window.NAVARRO_ATLAS;
@@ -145,6 +147,7 @@ function init(){
  const observer=new MutationObserver(queue);observer.observe(host,{childList:true});
  const productGrid=document.getElementById('products');
  if(productGrid)new MutationObserver(queue).observe(productGrid,{childList:true});
+ window.addEventListener('navarro:fotos-compartidas-v3141',queue);
  sync();loadPhotos();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
