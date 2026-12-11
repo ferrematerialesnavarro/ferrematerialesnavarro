@@ -183,7 +183,7 @@ function buildTicket(){
 
 // V30.3: folio humano compartido. UUID se conserva para tickets, stock y reportes.
 const FOLIO_ACTIVE='navarro-v303-folios-activos',FOLIO_PENDING='navarro-v303-folio-pendiente:',FOLIO_ACK='navarro-v303-folio-ack:';
-const FOLIO_BOXES=['COMPUTADORA','PABLO','DIANA','GOLI'];
+const FOLIO_BOXES=['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'];
 // No reutilizar ni confirmar por cuenta propia una reserva anterior.
 function archiveAttempt(prefix,id,value){
  const k=prefix+id,raw=JSON.stringify(value);
