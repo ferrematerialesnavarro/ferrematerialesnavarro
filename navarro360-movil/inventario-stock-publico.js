@@ -452,10 +452,11 @@
  window.addEventListener('storage',e=>{if(!e.key||e.key===PAIR_KEY||e.key===DEVICE_KEY)schedulePaint()});
  // Consultas automáticas espaciadas; los ajustes y recepciones siguen consultando sin esperar.
  let nextPublic=0,nextPrivate=0,publicDelay=60000,privateDelay=60000,autoPublic=false,autoPrivate=false;
+ function localAvailable(){const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();return t?.confirmado&&t.modo==='local'}
  function automaticStock(force=false){
-  if(document.hidden||navigator.onLine===false)return;
+  if(document.hidden||(navigator.onLine===false&&!localAvailable()))return;
   const now=Date.now();
-  if(!autoPublic&&(force||now>=nextPublic)){
+  if(!localAvailable()&&navigator.onLine!==false&&!autoPublic&&(force||now>=nextPublic)){
    autoPublic=true;
    refreshPublic().finally(()=>{publicDelay=publicFailed?Math.min(publicDelay*2,240000):60000;nextPublic=Date.now()+publicDelay;autoPublic=false;});
   }
@@ -467,13 +468,14 @@
  let reconnectTimer=0;
  function reconnectStock(){
   clearTimeout(reconnectTimer);
-  if(document.hidden||navigator.onLine===false)return;
+  if(document.hidden||(navigator.onLine===false&&!localAvailable()))return;
   nextPrivate=0;nextPublic=0;
   reconnectTimer=setTimeout(()=>automaticStock(true),600);
  }
  window.addEventListener('pageshow',e=>{paint();if(e.persisted)reconnectStock();else automaticStock();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!windowsAt||Date.now()-Date.parse(windowsAt)>15000)reconnectStock();else automaticStock();}});
  window.addEventListener('online',reconnectStock);
+ let previousRoute='';window.addEventListener('navarro:puente-estado',()=>{const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();if(t?.confirmado&&t.modo!==previousRoute){previousRoute=t.modo;reconnectStock()}else if(t?.estado==='sin-respuesta')previousRoute=''});
  navigator.connection?.addEventListener?.('change',reconnectStock);
  window.addEventListener('offline',()=>{windowsFailed=true;publicFailed=true;nextPrivate=0;nextPublic=0;paint();notifyStock()});
  paint();automaticStock();
