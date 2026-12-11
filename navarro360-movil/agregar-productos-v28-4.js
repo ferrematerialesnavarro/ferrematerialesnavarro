@@ -499,7 +499,7 @@
   return load();
  }
  function resetForm(){form.reset();photoPending=false;generated='';labelSvg='';preview.hidden=true;}
- const smart=window.NAVARRO_ALTAS_V3082.mount({form,mask,state,save,button,codeField,close,resetForm,busy:()=>busy,key:()=>{const d=device(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();return pair()&&d&&i?.reconocido&&['COMPUTADORA','PABLO','DIANA','GOLI'].includes(i.caja)?'navarro-altas-v3082:'+i.caja+':'+d.deviceId:null},
+ const smart=window.NAVARRO_ALTAS_V3082.mount({form,mask,state,save,button,codeField,close,resetForm,busy:()=>busy,key:()=>{const d=device(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();return pair()&&d&&i?.reconocido&&['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(i.caja)?'navarro-altas-v3082:'+i.caja+':'+d.deviceId:null},
   photo:()=>({data:nv28Data,source:nv28Source,generated}),restorePhoto:x=>{if(x.data)nv28Preview(x.data,x.source);if(x.generated===codeField.value&&/^29\d{11}$/.test(x.generated)){try{generated=x.generated;labelSvg=ean13Svg(generated);preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false}catch{}}},
   invalidatePhoto:()=>{++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true;if(nv28Data){nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';nv28Notice('Cambió el nombre: vuelve a elegir la fotografía para verificar que corresponda.')}},
   barcode:ean13Svg});
