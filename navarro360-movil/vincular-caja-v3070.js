@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const PAIR='navarro360_print_bridge_pair_v1',DEVICE='navarro-inventario-device-v22',SALES='navarro-ventas-equipo',LOCAL='navarro360_codigo_caja_v1',DONE='navarro-v3070-caja-confirmada',PENDING='navarro-v3070-vinculo-pendiente';
-const BOXES=['COMPUTADORA','PABLO','DIANA','GOLI'];
+const BOXES=['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'];
 const urlOK=x=>typeof x==='string'&&/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)$/.test(x);
 const token=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(x);
@@ -13,12 +13,12 @@ function parse(link){
  if(h.startsWith('https://')){const u=new URL(h);if(u.origin!==location.origin||!u.pathname.startsWith('/ferrematerialesnavarro/navarro360-movil/'))throw Error('Enlace de NAVARRO inválido.');h=u.hash;}
  if(!h.startsWith('#navcaja='))throw Error('Usa el enlace privado de vinculación de caja.');
  const p=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(h.slice(9).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));
- if(!urlOK(p.url)||!token(p.code))throw Error('Enlace privado inválido.');return p;
+ if(!urlOK(p.url)||!token(p.code)||(p.box!==undefined&&p.box!=='CARLOS'))throw Error('Enlace privado inválido.');return p;
 }
 function pending(){
  for(const k of Object.keys(localStorage)){
   if(k===PENDING)continue;
-  if(/^(?:navarro-report-pending:|navarro-revision-pendiente:|navarro-v303-folio-ack:|navarro-recuperador-v3044-pendiente:|navarro-decision-precios-v3039:)/.test(k)||k==='navarro-v3066-impresion-aceptada'||k==='navarro-pedido-invitado-pendiente'||k==='navarro_cart_v1'&&Object.keys(read(k)||{}).length)return true;
+  if(/^(?:navarro-v3145-venta-offline:|navarro-report-pending:|navarro-revision-pendiente:|navarro-v303-folio-ack:|navarro-recuperador-v3044-pendiente:|navarro-decision-precios-v3039:)/.test(k)||k==='navarro-v3066-impresion-aceptada'||k==='navarro-pedido-invitado-pendiente'||k==='navarro_cart_v1'&&Object.keys(read(k)||{}).length)return true;
   if(/^navarro-v303-(?:folio|borrador)-pendiente:/.test(k)){const p=read(k);if(p?.job&&!p.done&&!p.saved)return true;}
  }
  return false;
@@ -97,7 +97,7 @@ function launch(link,skipSafariGuide=false){
  const box=document.createElement('div');box.style.cssText='width:100%;max-width:420px;background:white;border:1px solid #bfd8c6;border-radius:17px;padding:22px;box-sizing:border-box';
  screen.append(box);
  function el(tag,txt){const x=document.createElement(tag);x.textContent=txt;box.append(x);return x}
- el('h2','¿Quién eres?');el('p','Selecciona tu nombre. Solo tendrás que hacerlo una vez en esta aplicación.');
+ el('h2',invite.box==='CARLOS'?'Vincular caja CARLOS':'¿Quién eres?');el('p','Selecciona tu nombre. Solo tendrás que hacerlo una vez en esta aplicación.');
  const notice=el('p','');notice.setAttribute('role','status');notice.style.cssText='font-size:14px;font-weight:650;overflow-wrap:anywhere';
  const buttons=[];
  function button(label,fn){const b=el('button',label);b.type='button';b.style.cssText='display:block;width:100%;min-height:48px;margin:9px 0;border:1px solid #c5d9c9;border-radius:10px;background:#205e40;color:white;font:750 16px system-ui';b.onclick=fn;buttons.push(b);return b}
@@ -126,7 +126,7 @@ function launch(link,skipSafariGuide=false){
   }catch(e){notice.textContent=e?.name==='AbortError'?'Windows no respondió. Reintenta con el mismo nombre.':e.message||'No se pudo vincular. Reintenta.';buttons.forEach(b=>b.disabled=false);}
   finally{busy=false;if(timer)clearTimeout(timer)}
  }
- for(const n of BOXES)button(n,()=>choose(n));
+ for(const n of (invite.box==='CARLOS'?['CARLOS']:BOXES.filter(n=>n!=='CARLOS')))button(n,()=>choose(n));
  const exit=button('Cancelar',()=>{if(busy)return;screen.remove();screen=null;});exit.style.background='#edf5ef';exit.style.color='#205e40';
  document.body.append(screen);
  try{const p=read(PENDING);if(p&&p.url===invite.url&&p.code===invite.code)notice.textContent='Vinculación pendiente: '+p.box+'. Selecciona ese mismo nombre.'}catch{}
