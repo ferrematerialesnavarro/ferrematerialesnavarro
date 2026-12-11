@@ -159,5 +159,5 @@
   finally{busy=false;form.querySelector('[data-save]').disabled=false;}
  });
  editButtons();setInterval(()=>{if(!document.hidden)editButtons();},3000);
- window.NAVARRO_EDITOR_V25=Object.freeze({version:25,editar:openEdit,editarFoto:code=>openEdit(code,true)});
+ window.NAVARRO_EDITOR_V25=Object.freeze({version:25,editar:openEdit,editarFoto:code=>openEdit(code,true),recuperarFoto:(code,blob)=>{if(!(blob instanceof Blob)||!openEdit(code,true))return false;void choosePhoto(blob);return true}});
 })();
