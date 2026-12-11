@@ -691,7 +691,7 @@ async function flushOfflineCash(){
  let ctx;try{ctx=offlineIdentity();if(window.NAVARRO_INVENTARIO_V22?.estado?.()?.reconocido!==true)return}catch{return}
  offSync=true;paintOfflineQueue();
  try{await navigator.locks.request('navarro-offline-cierre:'+ctx.box,async()=>{
-  for(const {key,x} of offlineEntries().filter(e=>e.x.phase==='ready'&&e.x.box===ctx.box&&e.x.deviceId===ctx.deviceId).slice(0,10)){
+  for(const {key,x} of offlineEntries().filter(e=>e.x.phase==='ready'&&e.x.box===ctx.box&&e.x.deviceId===ctx.deviceId).slice(0,1)){
    if(busy||offlineMode())break;
    const current=offlineIdentity();if(current.box!==ctx.box||current.deviceId!==ctx.deviceId||current.token!==ctx.token)break;
    if(!x.job.folio){
@@ -913,6 +913,7 @@ async function autoPrint(event){
 // Reimpresión explícita desde historial. Siempre crea un ID nuevo para que
 // Windows pueda aceptar otra copia; nunca toca el carrito ni el pago actuales.
 async function reimprimir(id){
+ if(localStorage.getItem(OFF_PREFIX+String(id))!==null)return {ok:false,error:'La venta sigue pendiente de sincronización. Espera su folio oficial antes de imprimir.'};
  if(!pair)return {ok:false,error:'Esta app no tiene impresora vinculada.'};
  if(busy)return {ok:false,error:'Ya existe un trabajo en curso; evita imprimir dos veces.'};
  const old=window.NAVARRO_HISTORIAL?.get?.(id);
@@ -998,7 +999,7 @@ async function imprimirPresupuesto(d){
   try{const r=await folioRequest(ctx,{action:'complete',job:reserva.jobId});if(r.confirmed&&r.job===reserva.jobId)localStorage.removeItem(ack)}catch{}
  }
 
-window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3145,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
+window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3145,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
 function init(){
  receivePair();
  const button=$('nv-print-ticket-button');
