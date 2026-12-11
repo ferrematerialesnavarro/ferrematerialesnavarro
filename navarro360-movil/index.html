@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es-MX">
-<head><meta name="navarro-offline-build" content="3150">
+<head><meta name="navarro-offline-build" content="3151">
 <link rel="preload" as="script" href="./catalogo-navarro-v71.js">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071a39"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Materiales de construcción, plomería, electricidad y pintura. Compra por WhatsApp en Ferremateriales Navarro y prepara tu pedido por WhatsApp.">
@@ -240,7 +240,7 @@
 <script defer src="./reportes-diarios-v1.js?v=1-comparativos-caja"></script>
 <script defer src="./respaldo-datos-v1.js?v=1-resguardar-recuperar"></script>
 
-<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3150',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3107c"></script><script defer src="./escaner-barras.js?v=3150-rapido-offline"></script><script defer src="./inventario-stock-publico.js?v=3149-pendientes"></script><script defer src="./altas-inteligentes-v3082.js?v=3132-duplicar"></script><script defer src="./agregar-productos-v28-4.js?v=3148-carlos"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3143-recuperar-fotos"></script><script defer src="./centro-admin-movil-v27-1.js?v=3104-transporte"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3104-transporte"></script><script defer src="./acceso-admin-v27-2.js?v=272-todas-las-cajas"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3151',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3107c"></script><script defer src="./escaner-barras.js?v=3151-iphone"></script><script defer src="./inventario-stock-publico.js?v=3149-pendientes"></script><script defer src="./altas-inteligentes-v3082.js?v=3132-duplicar"></script><script defer src="./agregar-productos-v28-4.js?v=3148-carlos"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3143-recuperar-fotos"></script><script defer src="./centro-admin-movil-v27-1.js?v=3104-transporte"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3104-transporte"></script><script defer src="./acceso-admin-v27-2.js?v=272-todas-las-cajas"></script>
 <script defer src="./inventario-integral-v29.js?v=3063-auditoria"></script>
 <script defer src="./ventas-espera-v1.js?v=3148-carlos"></script>
 <script defer src="./inventario-fisico-v298.js?v=3095-fichas"></script>
@@ -287,7 +287,7 @@ function init(){
   try{
    const worker=navigator.serviceWorker?.controller;
    if(!worker){info=null;return}
-   info=await new Promise(resolve=>{const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();resolve(null)},5000);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data?.build===3150?e.data:null)};worker.postMessage({type:'NAVARRO_OFFLINE_STATUS'},[channel.port2])});
+   info=await new Promise(resolve=>{const channel=new MessageChannel(),timer=setTimeout(()=>{channel.port1.close();resolve(null)},5000);channel.port1.onmessage=e=>{clearTimeout(timer);channel.port1.close();resolve(e.data?.build===3151?e.data:null)};worker.postMessage({type:'NAVARRO_OFFLINE_STATUS'},[channel.port2])});
   }catch{info=null}finally{asking=false;render()}
  }
  check.onclick=()=>void inspect();reload.onclick=()=>location.reload();
