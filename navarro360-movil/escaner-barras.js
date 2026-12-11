@@ -211,7 +211,7 @@ function confirmedAdd(p){
 async function repeatLast(){
  if(closed||busy||pendingAlta||!lastProduct)return;
  var p=lastProduct,token=session;
- busy=true;updateProgress();setStatus('Sumando otra unidad de '+p.name+'…');
+ busy=true;lastCode=p.code;nextAllowedAt=Date.now()+MIN_BETWEEN_PRODUCTS_MS;scanRevision++;updateProgress();setStatus('Sumando otra unidad de '+p.name+'…');
  var result;
  try{result=await addFound(p,token)}catch(e){result={ok:false,reason:'No se pudo confirmar la cantidad'};}
  if(closed||token!==session)return;
@@ -221,13 +221,13 @@ async function repeatLast(){
  updateProgress();
 }
 async function decoded(value,source='camera'){
- if(closed||busy||opening||pendingAlta||photoPicking||(photoBusy&&source!=='photo'))return;
+ if(closed||busy||opening||pendingAlta||photoPicking||(photoBusy&&source!=='photo')||(cameraSource(source)&&document.hidden))return;
  const normalized=String(value||'').trim().replace(/[\s-]/g,'');
  if(!/^\d{5,30}$/.test(normalized))return;
  if(ignoredAlta===normalized&&(source==='camera'||source==='alternative'))return;
  if(ignoredAlta!==normalized)ignoredAlta='';
  var p=productFor(normalized);
- if(p&&source==='camera')lastPrimaryKnown=Date.now();
+ if(p&&source==='camera'){lastPrimaryKnown=Date.now();unknownCandidate='';}
  if(!p){
   if(source==='camera'){const now=Date.now();if(unknownCandidate!==normalized||now-unknownCandidateAt>2200){unknownCandidate=normalized;unknownCandidateAt=now;return}}
   unknownCandidate='';
@@ -436,7 +436,7 @@ async function alternativePhoto(file){
 }
 
 async function scanPhoto(file){
- if(!file||closed||photoBusy)return;
+ if(!file||closed||photoBusy||busy||opening)return;
  const token=session;photoBusy=true;
  try{
   if(photoStop)await photoStop;
