@@ -197,7 +197,7 @@
  }
  function paint(){
   ensureVisibleCards();
-  const eligible=!!printer(),read=stockReader();
+  const eligible=!!printer(),read=stockReader(),pending=eligible?(window.NAVARRO_PRINT_SILENCIOSA?.productosPendientes?.()||{}):{};
   document.querySelectorAll('#products [data-inventory-code],.nav-visual-dialog [data-inventory-code]').forEach(el=>{
    const editable=eligible&&el.dataset.inventoryCode!=='00000'&&el.dataset.inventoryCode!=='7777000010';
    if(editable){el.dataset.nv3136Editable='1';el.setAttribute('role','button');el.tabIndex=0;el.title='Toca para ajustar existencia';el.setAttribute('aria-label','Ajustar existencia del producto '+el.dataset.inventoryCode)}
@@ -205,9 +205,10 @@
    const p=read(el.dataset.inventoryCode);
    const value=p.stock===null?'Por confirmar':p.stock.toLocaleString('es-MX',{maximumFractionDigits:6});
    const date=p.stock===null?'':p.at&&Number.isFinite(Date.parse(p.at))?new Date(p.at).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City'}):STOCK_DATE;
-   const label=p.stock===null?'Existencia':p.confirmed?'Disponible':'Última existencia registrada';
-   const state=p.stock===null||!p.confirmed||p.negative?'verify':p.stock===0?'empty':'available';
-   const detail=date+(p.negative?' · verificar':'');
+   const label=p.stock===null?'Existencia':Number(pending[el.dataset.inventoryCode]||0)>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
+   const state=p.stock===null||!p.confirmed||p.negative||Number(pending[el.dataset.inventoryCode]||0)>0?'verify':p.stock===0?'empty':'available';
+   const localQty=Number(pending[el.dataset.inventoryCode]||0);
+   const detail=date+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows':'');
    const signature=JSON.stringify([label,value,detail,state]);
    if(el.dataset.nvStockSignature===signature&&el.querySelector('.nv-stock-quantity'))return;
    const heading=document.createElement('span');heading.className='nv-stock-heading';heading.textContent=label+':';
@@ -475,6 +476,7 @@
  window.addEventListener('pageshow',e=>{paint();if(e.persisted)reconnectStock();else automaticStock();});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(!windowsAt||Date.now()-Date.parse(windowsAt)>15000)reconnectStock();else automaticStock();}});
  window.addEventListener('online',reconnectStock);
+ window.addEventListener('navarro:ventas-locales-cambio',schedulePaint);
  let previousRoute='';window.addEventListener('navarro:puente-estado',()=>{const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();if(t?.confirmado&&t.modo!==previousRoute){previousRoute=t.modo;reconnectStock()}else if(t?.estado==='sin-respuesta')previousRoute=''});
  navigator.connection?.addEventListener?.('change',reconnectStock);
  window.addEventListener('offline',()=>{windowsFailed=true;publicFailed=true;nextPrivate=0;nextPublic=0;paint();notifyStock()});
