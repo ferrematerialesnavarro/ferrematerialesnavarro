@@ -69,8 +69,19 @@
     if (/^[A-Z]{4,}S$/.test(w) && !/^(TRES|GRIS|PLUS)$/.test(w)) return w.slice(0,-1);
     return w;
   }
+  // Equivalencias de escritura, aplicadas tanto al índice como a la consulta.
+  // Pega piso y pega azulejo son familias distintas; no se fusionan sus códigos.
+  function commercialTerms(s){
+    return s
+      .replace(/\b(?:PEGA\s*(?:DE\s+|PARA\s+)?|PEGAMENTO\s+(?:DE\s+|PARA\s+)?|ADHESIVO\s+(?:DE\s+|PARA\s+)?)(?:AZULEJOS?|ZULEJOS?)\b/g,'PEGAZULEJO')
+      .replace(/\bPEGAZULEJOS?\b/g,'PEGAZULEJO')
+      .replace(/\b(?:PEGA\s*(?:DE\s+|PARA\s+)?|PEGAMENTO\s+(?:DE\s+|PARA\s+)?|ADHESIVO\s+(?:DE\s+|PARA\s+)?)(?:PISOS?)\b/g,'PEGAPISO')
+      .replace(/\bPEGAPISOS?\b/g,'PEGAPISO')
+      .replace(/\bCINTA\s+(?:DE\s+|PARA\s+)?AISLAR\b|\bCINTA\s+AISLANTES?\b/g,'CINTA AISLAR')
+      .replace(/\bCINTA\s+(?:DE\s+)?TEFLON\b/g,'TEFLON');
+  }
   function tokens(s,fromCatalog=false) {
-    return normalize(s,fromCatalog).split(' ').filter(Boolean).filter(w => !STOP.has(w)).map(root);
+    return commercialTerms(normalize(s,fromCatalog)).split(' ').filter(Boolean).filter(w => !STOP.has(w)).map(root);
   }
   const catalog = Array.isArray(window.NAVARRO_DB) ? window.NAVARRO_DB : [];
   const approved = window.NAVARRO_BUSCADOR_GENERICO;
@@ -113,7 +124,7 @@
     return found;
   }
   // Corrección ortográfica contextual V3115: no aproximar códigos, medidas, siglas ni marcas.
-  const protectedTerms=new Set(['PVC','CPVC','PPR','PEX','ABS','HDPE','PEAD','POLIMEX','TRUPER','PRETUL','FOSET','FOSSET','HERMEX','VOLTECK','FIERO','KLINTEK','EXPERT','ULTRACRAFT','CEMEX','TOLTECA','CALIDRA','NPT','PSI','AWG','MDF','MCA','ACERO','COBRE','LATON','GALVANIZADO']);
+  const protectedTerms=new Set(['PVC','CPVC','PPR','PEX','ABS','HDPE','PEAD','POLIMEX','TRUPER','PRETUL','FOSET','FOSSET','HERMEX','VOLTECK','FIERO','KLINTEK','EXPERT','ULTRACRAFT','CEMEX','TOLTECA','CALIDRA','PERDURA','VIVIENDERO','CALI','NPT','PSI','AWG','MDF','MCA','ACERO','COBRE','LATON','GALVANIZADO']);
   const fuzzyCache=new Map(),fuzzyBuckets=new Map();
   const eligible=w=>/^[A-Z]{4,24}$/.test(w)&&!protectedTerms.has(w);
   for(const word of vocabulary){
@@ -168,7 +179,7 @@
   // V3116: recuperar coincidencias parciales solo si falla la búsqueda completa.
   // Nunca descartar especificaciones explícitas: códigos, números, materiales, colores, marcas,
   // unidades, ángulos, tipo de conexión y familias inequívocas de producto.
-  const mandatoryWords=new Set([...protectedTerms,...'HIDRAULICO SANITARIO CEDULA ROSCADO LISO MACHO HEMBRA CENTRO LATERAL INTERIOR EXTERIOR BLANCO NEGRO ROJO AMARILLO MORADO NARANJA AZUL VERDE GRIS CAFE ROSA TRANSPARENTE KILO KG G GR GRAMO L LT LITRO ML M METRO MT CM MM PZ PIEZA SACO BULTO TRAMO X CODO TEE COPLE TAPON TUBO VALVULA REDUCCION NIPLE ADAPTADOR CEMENTO ESMALTE PINTURA PEGAMENTO BROCA TORNILLO CLAVO VARILLA CABLE CONTACTO INTERRUPTOR'.split(' ')]);
+  const mandatoryWords=new Set([...protectedTerms,...'HIDRAULICO SANITARIO CEDULA ROSCADO LISO MACHO HEMBRA CENTRO LATERAL INTERIOR EXTERIOR BLANCO NEGRO ROJO AMARILLO MORADO NARANJA AZUL VERDE GRIS CAFE ROSA TRANSPARENTE KILO KG G GR GRAMO L LT LITRO ML M METRO MT CM MM PZ PIEZA SACO BULTO TRAMO X CODO TEE COPLE TAPON TUBO VALVULA REDUCCION NIPLE ADAPTADOR CEMENTO ESMALTE PINTURA PEGAMENTO PEGAPISO PEGAZULEJO BROCA TORNILLO CLAVO VARILLA CABLE CONTACTO INTERRUPTOR'.split(' ')]);
   const filler=new Set('QUIERO NECESITO BUSCO BUSCAR TIENE TIENEN TIENES HAY PRECIO CUANTO CUESTA COSTO FAVOR PORFA PORFAVOR ALGUN ALGUNA ALGUNO ARTICULO PRODUCTO MATERIAL MOSTRAR DAME VENDEN DISPONIBLE EXTRA MAS'.split(' '));
   const mustKeep=t=>mandatoryWords.has(t)||!/^[A-Z]+$/.test(t)||[...protectedTerms].some(w=>w!==t&&oneEdit(w,t));
   function partialMatches(tk,groups,fresh,dictionary){
@@ -274,6 +285,15 @@
         }
       }
     }
+    // Alternativa comercial explícita: misma marca y demás especificaciones, nunca otra medida.
+    // Solo se ofrecen adhesivos relacionados si la consulta identifica una sola familia y una marca conocida.
+    const relatedFamily=tk.includes('PEGAZULEJO')&&!tk.includes('PEGAPISO')?'PEGAPISO':tk.includes('PEGAPISO')&&!tk.includes('PEGAZULEJO')?'PEGAZULEJO':'';
+    if(relatedFamily&&tk.some(t=>['PERDURA','VIVIENDERO','CALI'].includes(t))){
+      const alternate=tk.map(t=>t==='PEGAPISO'||t==='PEGAZULEJO'?relatedFamily:t);
+      const related=[...matching(alternate.map(findToken),dictionary),...fresh.filter(row=>alternate.every(t=>tokenMatches(row,t)))];
+      const ids=new Set(selected.map(row=>row.id));
+      selected.push(...related.filter(row=>!ids.has(row.id)).map(row=>({...row,relatedFamily,relatedTokens:alternate})));
+    }
     if(!selected.length){selected=partialMatches(tk,groups,fresh,dictionary);lastPartial=selected.length>0;}
     const q={tk,normalized,phrase:tk.join(' ')};
     // No ocultar productos del Grupo Truper: mostrar todos los nombres relacionados.
@@ -283,6 +303,7 @@
     const ranked=selected.map(row=>({row,points:score(row,row.partialTokens?{tk:row.partialTokens,normalized,phrase:row.partialTokens.join(' ')}:q)}));
     ranked.sort((a,b)=>
       // Un nombre completo exacto gana; después los genéricos aprobados.
+      Number(!!a.row.relatedFamily)-Number(!!b.row.relatedFamily) ||
       Number(b.row.normalized===normalized)-Number(a.row.normalized===normalized) ||
       Number(b.row.generic)-Number(a.row.generic) ||
       b.points-a.points ||
@@ -291,11 +312,11 @@
     );
     return ranked.map(({row:x})=>{
       const p=dictionary.get(x.id);
-      return {...p,display:p.name,cat:'Catálogo general',sub:'',img:imgFor(x.id),...(x.partialMissing?{searchPartial:x.partialMissing}: {})};
+      return {...p,display:p.name,cat:'Catálogo general',sub:'',img:imgFor(x.id),...(x.partialMissing?{searchPartial:x.partialMissing}: {}),...(x.relatedFamily?{searchRelated:'Adhesivo relacionado · verifica el tipo'}:{})};
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3116-busqueda-flexible',
+    version:'3139-nombres-comerciales',
     partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),
@@ -389,6 +410,7 @@ function suggest(raw){
  const tk=tokens(raw);if(!tk.length)return [];
  const consistent=window.NAVARRO_CATALOGO_V3083?.search?.(raw)??buscador.searchByName(raw,suggestDictionary,()=>null);
  const correction=buscador.correction?.()||'';
+ if(consistent.some(p=>p.searchRelated))return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name),related:p.searchRelated||''}));
  if(buscador.partial?.())return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name),partial:p.searchPartial||[]}));
  if(!consistent.length){const alternatives=buscador.alternatives?.()||[];if(alternatives.length)return alternatives.map(text=>({type:'word',text,corrected:true}));}
  // Medidas y correcciones siguen el motor principal, sin sugerir otra dimensión.
@@ -464,7 +486,7 @@ function init(){
    const word=x.type==='word';
    const detail=word?null:productDetail(x.id);
    const secondary=word?(x.corrected?'Posible corrección · Toca para buscar':'Buscar en el catálogo'):
-     ['Código '+x.id,x.generic?'Genérico':'',x.partial?.length?'Coincidencia parcial · sin '+x.partial.join(', '):'',detail.qty>0?'En carrito: '+detail.qty:''].filter(Boolean).map(esc).join(' · ');
+     ['Código '+x.id,x.generic?'Genérico':'',x.related||'',x.partial?.length?'Coincidencia parcial · sin '+x.partial.join(', '):'',detail.qty>0?'En carrito: '+detail.qty:''].filter(Boolean).map(esc).join(' · ');
    const bulk=!word&&window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()&&window.NAVARRO_COBRO_RAPIDO_V3079?.canBulk?.(x.id);
    return '<div class="nv3079-suggestion-row"><button type="button" class="nv61-item" role="option" aria-selected="false" data-nv61="'+i+'">'+
     '<span class="nv61-symbol" aria-hidden="true">'+(word?'⌕':'+')+'</span>'+
@@ -511,7 +533,7 @@ function init(){
    if(!active||active!==shownFor||active.value!==shownQuery){hide();return;}
    if(!choice||!api?.linked?.()||!api.canBulk(choice.id)||!keypad)return;
    const field=active;hide();field?.blur();
-   keypad.open({title:'Agregar unidades',name:choice.name,initial:'',decimal:0,max:9999,apply:raw=>{
+   keypad.open({title:'Agregar unidades',name:choice.name,initial:'',decimal:3,max:9999,apply:raw=>{
     const result=api.addBulk(choice.id,Number(raw));if(!result.ok)return result;
     return true;
    },onSuccess:()=>window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(field)});return;
