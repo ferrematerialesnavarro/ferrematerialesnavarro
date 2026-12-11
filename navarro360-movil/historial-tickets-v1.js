@@ -60,6 +60,16 @@ function record(job,paymentMethod){
  }
  return false;
 }
+function confirmarFolioLocal(job){
+ const fixed=validJob(job);if(!fixed?.folio||fixed.state!=='pagado')return false;
+ const all=load(),entry=all.find(x=>x.job.jobId===fixed.jobId);
+ if(!entry)return record(fixed,'cash');
+ const old=validJob(entry.job);if(!old||entry.paymentMethod!=='cash'||old.folio&&old.folio!==fixed.folio)return false;
+ const {folio:oldFolio,...before}=old,{folio:newFolio,...after}=fixed;
+ if(JSON.stringify(before)!==JSON.stringify(after))return false;
+ if(old.folio===fixed.folio)return true;
+ entry.job=fixed;const ok=persist(all);if(ok)refreshCount();return ok;
+}
 function get(id){
  const item=load().find(x=>x.job.jobId===id);
  return item?JSON.parse(JSON.stringify(item.job)):null;
@@ -153,7 +163,7 @@ function makeRow(entry){
  const right=document.createElement('strong');right.textContent=money(job.subtotal+job.flete);
  heading.append(left,right);wrap.appendChild(heading);
  const text=document.createElement('p');
- const details=[job.rows.length+' artículos','Cola Windows'];
+ const details=[job.rows.length+' artículos',window.NAVARRO_PRINT_SILENCIOSA?.ventaLocalPendiente?.(job.jobId)?'Pendiente de sincronizar':job.folio?'Folio registrado':'Referencia local'];
  if(job.client)details.push(job.client);
  details.push(methodLabel(normalizeMethod(job.state,entry.paymentMethod)));
  if(entry.copies)details.push(entry.copies+' reimpresión(es)');
@@ -161,6 +171,7 @@ function makeRow(entry){
  wrap.appendChild(text);
  const actions=document.createElement('div');actions.className='nv-history-actions';
  const copy=document.createElement('button');copy.type='button';copy.textContent='🖨 Reimprimir';
+ copy.disabled=window.NAVARRO_PRINT_SILENCIOSA?.ventaLocalPendiente?.(job.jobId)===true;
  copy.addEventListener('click',async()=>{
   const printer=window.NAVARRO_PRINT_SILENCIOSA;
   if(!printer?.vinculado?.()){setMessage('Primero vincula la impresora en este navegador.',true);return}
@@ -249,6 +260,6 @@ function mount(){
  document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!overlay.hidden)close()});
  refreshCount();
 }
-window.NAVARRO_HISTORIAL=Object.freeze({version:2,record,get,markReprint,list:()=>load().map(x=>({jobId:x.job.jobId,folio:x.job.folio||null,at:x.receivedAt,total:x.job.subtotal+x.job.flete,copies:x.copies,method:normalizeMethod(x.job.state,x.paymentMethod)}))});
+window.NAVARRO_HISTORIAL=Object.freeze({version:2,build:3145,record,get,confirmarFolioLocal,markReprint,list:()=>load().map(x=>({jobId:x.job.jobId,folio:x.job.folio||null,at:x.receivedAt,total:x.job.subtotal+x.job.flete,copies:x.copies,method:normalizeMethod(x.job.state,x.paymentMethod)}))});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
