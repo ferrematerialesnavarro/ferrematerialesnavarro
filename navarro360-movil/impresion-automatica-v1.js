@@ -222,6 +222,7 @@ async function saleHash(job,method,mode){
  return Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
 }
 async function allocateFolio(job,method,mode){
+ requireOnlineSale();
  const ctx=folioContext();if(!ctx){if(pair)throw Error('Reconoce esta caja antes de finalizar con folio compartido.');return job}
  const perform=async()=>{
   const check=await folioRequest(ctx,{action:'check'});if(!check)throw Error('No se confirmó el módulo Folios V30.3. Reinicia solo el puente antes de finalizar.');
@@ -491,7 +492,9 @@ async function postReview(raw,id){
    if(!r.ok){const e=Error('HTTP '+r.status);e.status=r.status;throw e;}const ack=await r.json();if(!ack?.ok||ack.id!==id)throw Error();
 
 }
+function requireOnlineSale(){if(navigator.onLine===false||window.NAVARRO_OFFLINE_SNAPSHOT)throw Error('Modo sin Internet: conserva el carrito. Reconecta y recarga NAVARRO antes de confirmar ventas o pedidos.');}
 async function confirmGuestOrder(method){
+ requireOnlineSale();
  if(busy||(pair&&!$('nv-cobro-domicilio')?.checked))throw Error('Revisa el pedido antes de confirmar.');
  busy=true;
  try{
@@ -602,6 +605,7 @@ function queueReport(job,meta){
 }
 async function finishWithoutPrint(){
  if(!pair||busy)return;
+ try{requireOnlineSale()}catch(e){status(e.message,true);return}
  busy=true;
  try{
   const previous=acceptedPrint();
