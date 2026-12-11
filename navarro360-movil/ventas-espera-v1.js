@@ -26,7 +26,7 @@ let remoteDocs=[],remoteBox='',remoteOnline=false,remoteLoading=false;
 function context(){
  const i=window.NAVARRO_INVENTARIO_V22?.estado?.();
  try{const p=JSON.parse(localStorage.getItem('navarro360_print_bridge_pair_v1')||'null'),d=JSON.parse(localStorage.getItem('navarro-inventario-device-v22')||'null');
- if(!i?.reconocido||!['COMPUTADORA','PABLO','DIANA','GOLI'].includes(i.caja)||!p||!d||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)\/?$/.test(p.url)||!/^[a-f0-9]{64}$/.test(p.token)||!/^[a-f0-9-]{36}$/i.test(d.deviceId)||!/^[a-f0-9]{64}$/.test(d.deviceToken))return null;
+ if(!i?.reconocido||!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(i.caja)||!p||!d||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)\/?$/.test(p.url)||!/^[a-f0-9]{64}$/.test(p.token)||!/^[a-f0-9-]{36}$/i.test(d.deviceId)||!/^[a-f0-9]{64}$/.test(d.deviceToken))return null;
  return {box:i.caja,url:p.url.replace(/\/$/,''),token:p.token,deviceId:d.deviceId,deviceToken:d.deviceToken,key:i.caja+':'+d.deviceId};
  }catch{return null}
 }
