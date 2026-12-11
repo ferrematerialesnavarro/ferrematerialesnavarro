@@ -397,7 +397,7 @@ function instalarDescuento(){
  const panel=document.getElementById('nv-descuento');
  if(!panel)return;
  const forma=panel.querySelector('form'),tipo=forma.elements.tipo,valor=forma.elements.valor;
- const autorizado=()=>assignedRegister()&&['COMPUTADORA','PABLO','DIANA','GOLI'].includes(String(window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||localStorage.getItem('navarro360_codigo_caja_v1')||'').toUpperCase());
+ const autorizado=()=>assignedRegister()&&['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(String(window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||localStorage.getItem('navarro360_codigo_caja_v1')||'').toUpperCase());
  function actualizar(){panel.hidden=!autorizado()||!Object.keys(cart).length;if(panel.hidden)panel.open=false}
  new MutationObserver(actualizar).observe(document.getElementById('cart-items'),{childList:true});
  new MutationObserver(actualizar).observe(document.getElementById('drawer'),{attributes:true,attributeFilter:['class']});
