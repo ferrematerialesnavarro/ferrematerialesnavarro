@@ -7,7 +7,8 @@ const REQUIRED=["./catalogo-navarro-v71.js","./tienda-estilos-v71.css?v=72-scrol
 const SHELL=[INDEX,OFFLINE,...REQUIRED];
 const REQUIRED_SET=new Set(SHELL);
 const MAX_TOTAL=90*1024*1024,MAX_FILE=24*1024*1024;
-let readyPromise=null;
+const offlineClients=new Set();
+function rememberOffline(id){if(!id)return;offlineClients.add(id);if(offlineClients.size>100)offlineClients.delete(offlineClients.values().next().value)}
 function within(u){return u.origin===BASE.origin&&u.pathname.startsWith(BASE.pathname)}
 function isCatalog(u){return u.origin===BASE.origin&&(u.pathname===BASE.pathname||u.pathname===new URL(INDEX).pathname)}
 function publicPath(u){return u.origin===BASE.origin&&u.pathname===new URL(PUBLIC).pathname}
@@ -29,7 +30,7 @@ async function prepare(){
  const cache=await caches.open(VERSION);
  const entry=await requiredResponse(INDEX);
  const html=await entry.res.text();
- if(!html.includes('name="navarro-offline-build" content="3148"'))throw Error('Publicación aún no coincide con V3145');
+ if(!html.includes('name="navarro-offline-build" content="3148"'))throw Error('Publicación aún no coincide con V3149');
  const at=new Date().toISOString();let size=entry.size;
  // Conserva una versión coherente: no se activa hasta que estén todos los archivos.
  for(let i=0;i<REQUIRED.length;i+=4){
@@ -64,9 +65,10 @@ self.addEventListener('fetch',e=>{
  if(request.mode==='navigate'){
   if(!isCatalog(u))return;
   e.respondWith((async()=>{
-   try{return await network(request,10000)}catch{
+   try{const response=await network(request,10000);if(![502,503,504].includes(response.status)){offlineClients.delete(e.resultingClientId);return response}}catch{}
+   {
     const cache=await caches.open(VERSION);
-    const state=await readiness();if(state.ready){const page=await cache.match(INDEX);if(page)return page}
+    const state=await readiness();if(state.ready){const page=await cache.match(INDEX);if(page){rememberOffline(e.resultingClientId);return page}}
     return await cache.match(OFFLINE)||new Response('NAVARRO: conecta Internet para preparar el catálogo.',{status:503});
    }
   })());return;
@@ -81,6 +83,8 @@ self.addEventListener('fetch',e=>{
  }
  if(REQUIRED_SET.has(u.href)||isExtra(u)){
   e.respondWith((async()=>{
+   // Al abrir la copia sin Internet, no esperar la red para cada uno de los archivos.
+   if(REQUIRED_SET.has(u.href)&&(offlineClients.has(e.clientId)||self.navigator?.onLine===false)){const cached=await (await caches.open(VERSION)).match(request);if(cached)return cached}
    try{const res=await network(request);if(isExtra(u)&&res.ok)e.waitUntil(extra(request,res.clone()).catch(()=>{}));return res}
    catch{const cache=await caches.open(VERSION);return await cache.match(request)||await (await caches.open(EXTRAS)).match(request)||Response.error()}
   })());
