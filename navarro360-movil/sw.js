@@ -26,6 +26,14 @@ function offlineHTML(html,at){
  const marker='<script>window.NAVARRO_OFFLINE_SNAPSHOT={build:3148,at:'+JSON.stringify(at)+'};<\/script>';
  return html.replace(/<head\b[^>]*>/i,m=>m+marker);
 }
+function validPublic(data){
+ return data?.version===25&&Number.isFinite(Date.parse(data.updatedAt))&&Array.isArray(data.products)&&data.products.length<=1000&&data.aliases&&typeof data.aliases==='object'&&!Array.isArray(data.aliases)&&new Set(data.products.map(p=>p?.code)).size===data.products.length&&data.products.every(p=>p&&typeof p.code==='string'&&/^\d{5,30}$/.test(p.code)&&typeof p.name==='string'&&p.name.length>=3&&Number.isFinite(p.price)&&p.price>0&&Number.isFinite(p.stock)&&p.stock>=0&&['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'].includes(p.cat)&&['pieza','metro','kilo','litro'].includes(p.unit));
+}
+let publicWrite=Promise.resolve();
+function refreshPublicCache(response){
+ const task=async()=>{if(!response.ok||response.type!=='basic')return;const body=await response.text();if(body.length>MAX_FILE)return;const data=JSON.parse(body);if(!validPublic(data))return;const cache=await caches.open(VERSION),old=await cache.match(PUBLIC);let at=0;try{at=Date.parse((await old?.json())?.updatedAt)||0}catch{}if(Date.parse(data.updatedAt)<=at)return;await cache.put(PUBLIC,new Response(body,{headers:{'content-type':'application/json; charset=utf-8'}}))};
+ publicWrite=publicWrite.then(task,task).catch(()=>{});return publicWrite;
+}
 async function prepare(){
  const cache=await caches.open(VERSION);
  const entry=await requiredResponse(INDEX);
@@ -40,7 +48,7 @@ async function prepare(){
  const off=await requiredResponse(OFFLINE);await cache.put(OFFLINE,off.res);
  const pub=await requiredResponse(PUBLIC);
  const data=await pub.res.clone().json();
- if(data?.version!==25||!Array.isArray(data.products))throw Error('Catálogo de altas inválido');
+ if(!validPublic(data))throw Error('Catálogo de altas inválido');
  await cache.put(PUBLIC,pub.res);
  await cache.put(INDEX,new Response(offlineHTML(html,at),{headers:{'content-type':'text/html; charset=utf-8','X-Navarro-Offline-Snapshot':'1'}}));
  await cache.put(new URL('__navarro_offline_ready__',BASE).href,new Response(JSON.stringify({build:3148,at,files:REQUIRED.length+3,bytes:size+off.size+pub.size}),{headers:{'content-type':'application/json'}}));
@@ -75,7 +83,8 @@ self.addEventListener('fetch',e=>{
  }
  if(publicPath(u)){
   e.respondWith((async()=>{
-   try{return await network(request)}catch{
+   try{const live=await network(request);if(![502,503,504].includes(live.status)){if(live.ok)e.waitUntil(refreshPublicCache(live.clone()));return live}}catch{}
+   {
     const cache=await caches.open(VERSION),res=await cache.match(PUBLIC);if(!res)return Response.error();
     return new Response(await res.arrayBuffer(),{headers:{'content-type':'application/json','X-Navarro-Offline-Snapshot':'1'}});
    }
