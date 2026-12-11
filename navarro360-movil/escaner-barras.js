@@ -13,6 +13,12 @@ var altHits=0,altFrames=0,altCandidate='',altCandidateAt=0,altConfirmations=0,pr
 const MIN_BETWEEN_PRODUCTS_MS=220;
 let unknownCandidate='',unknownCandidateAt=0,lastPrimaryKnown=0,scanRevision=0,photoPicking=false,photoReturnTimer=0,cameraStarting=null;
 let quaggaBusy=false,quaggaTimedOut=false;
+let lensChoice='',lensList=[],controlQueue=Promise.resolve(),zoomTimer=0,returnTimer=0,smallCode=false,snapshotCanvas=null;
+const isiPhone=()=>/iPhone|iPod/i.test(navigator.userAgent);
+function rearLenses(devices){return devices.filter(d=>d.kind==='videoinput'&&d.deviceId&&/(back|rear|environment|traser|posterior|rück|arrière)/i.test(d.label||'')&&!/(front|frontal|delantera|true.?depth)/i.test(d.label||''))}
+function mainLens(devices){const rear=rearLenses(devices);return rear.find(d=>!/(ultra|tele|macro|dual|triple|0[.,]5|0[.,]5x)/i.test(d.label||'')&&/(wide|angular|principal|main|back camera$|rear camera$|cámara trasera$)/i.test(d.label||''))||null}
+function zoomTarget(caps,value){if(!caps||!Number.isFinite(caps.min)||!Number.isFinite(caps.max)||caps.max<caps.min||!Number.isFinite(value))return null;const step=Number.isFinite(caps.step)&&caps.step>0?caps.step:0.01;return Math.min(caps.max,Math.max(caps.min,Math.round((caps.min+Math.round((value-caps.min)/step)*step)*1000)/1000))}
+async function listLenses(token){try{const list=await navigator.mediaDevices.enumerateDevices();if(!activeSession(token))return; lensList=rearLenses(list);if(lensChoice&&!lensList.some(d=>d.deviceId===lensChoice))lensChoice='';return list}catch{return []}}
 const activeSession=token=>!closed&&!closing&&token===session;
 const cameraSource=s=>s==='camera'||s==='alternative';
 let inventoryMode=false,closing=false,pendingAlta='',ignoredAlta='';
@@ -117,7 +123,7 @@ function ensureOverlay(){
  overlay=document.createElement('div');overlay.id='nav-scan-overlay';overlay.hidden=true;
  overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');
  overlay.setAttribute('aria-label','Lector de código de barras');
- overlay.innerHTML='<div class="nav-scan-panel"><div class="nav-scan-head"><div><strong>📷 Escáner rápido V3150</strong><p>Centra las barras en la imagen, sin acercarte demasiado.</p></div><button id="nav-scan-close" type="button" aria-label="Finalizar y cerrar cámara">✕</button></div><div id="nav-scan-camera"></div><p id="nav-scan-status" role="status" aria-live="polite">Preparando cámara…</p><div id="nav-scan-summary" class="nav-scan-summary" aria-live="polite">0 unidades añadidas · 0 productos distintos · listo para escanear</div><button id="nav-scan-repeat" type="button" hidden disabled>+1 unidad del último producto</button><button id="nv3115-scan-pay" type="button" hidden style="width:100%;min-height:48px;margin:6px 0;background:#205e40;color:white;border:0;border-radius:9px;font-weight:800">Ir a cobrar</button><div class="nav-scan-pro-tools"><button id="nav-scan-torch" type="button" hidden>🔦 Linterna</button><label id="nav-scan-zoom-wrap" hidden>Zoom <input id="nav-scan-zoom" type="range" min="1" max="3" step="0.1" value="1" aria-label="Zoom de cámara"/></label><button id="nav-scan-sound" type="button" aria-pressed="true">🔊 Sonido</button></div><div class="nav-scan-tools"><button id="nav-scan-take-photo" type="button">📸 Fotografiar código</button><button id="nav-scan-reopen" type="button">↻ Reabrir cámara</button><button id="nav-scan-diagnose" type="button">🔎 Diagnóstico</button></div><p id="nav-scan-diagnostic" hidden></p><input id="nav-scan-photo" type="file" accept="image/*" capture="environment" class="nav-scan-file-input" aria-label="Elegir o tomar foto del código"/><div id="nav-scan-photo-reader" aria-hidden="true"></div><form id="nav-scan-manual"><input id="nav-scan-manual-code" inputmode="numeric" autocomplete="off" placeholder="Escanear o escribir código" aria-label="Escanear o escribir código de barras manual" maxlength="30"/><button type="submit">Agregar y seguir</button></form><p class="nav-scan-help">Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.</p></div>';
+ overlay.innerHTML='<div class="nav-scan-panel"><div class="nav-scan-head"><div><strong>📷 Escáner rápido V3151</strong><p>Centra las barras en la imagen, sin acercarte demasiado.</p></div><button id="nav-scan-close" type="button" aria-label="Finalizar y cerrar cámara">✕</button></div><div id="nav-scan-camera"></div><p id="nav-scan-status" role="status" aria-live="polite">Preparando cámara…</p><div id="nav-scan-summary" class="nav-scan-summary" aria-live="polite">0 unidades añadidas · 0 productos distintos · listo para escanear</div><button id="nav-scan-repeat" type="button" hidden disabled>+1 unidad del último producto</button><button id="nv3115-scan-pay" type="button" hidden style="width:100%;min-height:48px;margin:6px 0;background:#205e40;color:white;border:0;border-radius:9px;font-weight:800">Ir a cobrar</button><div class="nav-scan-pro-tools"><button id="nav-scan-torch" type="button" hidden>🔦 Linterna</button><label id="nav-scan-zoom-wrap" hidden>Zoom <input id="nav-scan-zoom" type="range" min="1" max="3" step="0.1" value="1" aria-label="Zoom de cámara"/></label><button id="nv3151-small" type="button" aria-pressed="false" hidden>Código pequeño</button><button id="nv3151-focus" type="button" hidden>Enfocar</button><label id="nv3151-lens-wrap" hidden>Cámara <select id="nv3151-lens" aria-label="Cámara trasera"></select></label><button id="nav-scan-sound" type="button" aria-pressed="true">🔊 Sonido</button></div><div class="nav-scan-tools"><button id="nav-scan-take-photo" type="button">📸 Fotografiar código</button><button id="nav-scan-reopen" type="button">↻ Reabrir cámara</button><button id="nav-scan-diagnose" type="button">🔎 Diagnóstico</button></div><p id="nav-scan-diagnostic" hidden></p><input id="nav-scan-photo" type="file" accept="image/*" capture="environment" class="nav-scan-file-input" aria-label="Elegir o tomar foto del código"/><div id="nav-scan-photo-reader" aria-hidden="true"></div><form id="nav-scan-manual"><input id="nav-scan-manual-code" inputmode="numeric" autocomplete="off" placeholder="Escanear o escribir código" aria-label="Escanear o escribir código de barras manual" maxlength="30"/><button type="submit">Agregar y seguir</button></form><p class="nav-scan-help">Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.</p></div>';
  document.body.appendChild(overlay);
  overlay.querySelector('#nav-scan-close').addEventListener('click',()=>void close());
  overlay.querySelector('#nav-scan-repeat').addEventListener('click',()=>void repeatLast());
@@ -128,7 +134,11 @@ function ensureOverlay(){
   requestAnimationFrame(()=>{const p=document.getElementById('nv-ce-v2');if(p&&!p.hidden)p.scrollIntoView({block:'start',behavior:'auto'})});
  });
  overlay.querySelector('#nav-scan-torch').addEventListener('click',()=>void toggleTorch());
- overlay.querySelector('#nav-scan-zoom').addEventListener('input',e=>void changeZoom(Number(e.target.value)));
+ overlay.querySelector('#nav-scan-zoom').addEventListener('input',e=>{clearTimeout(zoomTimer);const value=Number(e.target.value),track=activeTrack;zoomTimer=setTimeout(()=>{if(track===activeTrack)void changeZoom(value)},110)});
+ overlay.querySelector('#nv3151-lens').addEventListener('change',e=>{if(closed||busy||opening||photoBusy||photoPicking)return;const next=e.target.value;if(next&&!lensList.some(d=>d.deviceId===next))return;lensChoice=next;void restartCamera()});
+ overlay.querySelector('#nv3151-focus').addEventListener('click',()=>void refocus(true));
+ overlay.querySelector('#nv3151-small').addEventListener('click',()=>void toggleSmallCode());
+ document.addEventListener('visibilitychange',()=>{clearTimeout(returnTimer);if(!document.hidden)returnTimer=setTimeout(()=>void recoverCamera(),800)});
  overlay.querySelector('#nav-scan-sound').addEventListener('click',e=>{const enabled=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',String(enabled));e.currentTarget.textContent=enabled?'🔊 Sonido':'🔇 Silencio';if(enabled)unlockAudio();});
  overlay.querySelector('#nav-scan-take-photo').addEventListener('click',()=>{if(closed||busy||opening||photoBusy||photoPicking||pendingAlta)return;unlockAudio();photoPicking=true;setStatus('Toma una foto nítida del código.');overlay.querySelector('#nav-scan-photo').click();});
  overlay.querySelector('#nav-scan-photo').addEventListener('cancel',()=>{photoPicking=false;setStatus('Cámara lista para escanear.');});
@@ -142,7 +152,7 @@ function ensureOverlay(){
 }
 async function stop(){
  altEpoch++;if(altTimer){clearTimeout(altTimer);altTimer=null;}
- activeTrack=null;zoomCaps=null;torchOn=false;updateCameraControls();
+ clearTimeout(zoomTimer);clearTimeout(returnTimer);activeTrack=null;zoomCaps=null;torchOn=false;controlQueue=Promise.resolve();updateCameraControls();
  var prev=reader;reader=null;if(!prev)return;
  try{await prev.stop()}catch(_){}
  try{await prev.clear()}catch(_){}
@@ -288,6 +298,10 @@ function updateCameraControls(){
  const zoom=overlay?.querySelector('#nav-scan-zoom-wrap');
  if(torch){torch.hidden=!activeTrack||!zoomCaps?.torch;torch.textContent=torchOn?'🔦 Apagar':'🔦 Linterna';torch.setAttribute('aria-pressed',String(torchOn));}
  if(zoom)zoom.hidden=!activeTrack||!zoomCaps?.zoom;
+ const small=overlay?.querySelector('#nv3151-small'),focus=overlay?.querySelector('#nv3151-focus'),lens=overlay?.querySelector('#nv3151-lens'),wrap=overlay?.querySelector('#nv3151-lens-wrap');
+ if(small){small.hidden=!isiPhone()||!activeTrack;small.setAttribute('aria-pressed',String(smallCode));small.textContent=smallCode?'Código pequeño ✓':'Código pequeño'}
+ if(focus)focus.hidden=!activeTrack||!zoomCaps?.focus?.length;
+ if(wrap&&lens){wrap.hidden=!activeTrack||lensList.length<2;if(!wrap.hidden){lens.replaceChildren();for(const [id,label] of [['','Automática'],...lensList.map(d=>[d.deviceId,d.label])]){const opt=document.createElement('option');opt.value=id;opt.textContent=label;lens.append(opt)}lens.value=lensChoice;}}
 }
 function setupCameraControls(){
  activeTrack=null;zoomCaps=null;torchOn=false;
@@ -297,8 +311,8 @@ function setupCameraControls(){
   if(track&&track.readyState==='live'){
    activeTrack=track;
    const caps=typeof track.getCapabilities==='function'?track.getCapabilities():{};
-   zoomCaps={torch:!!caps.torch,zoom:caps.zoom||null};
-   if(Array.isArray(caps.focusMode)&&caps.focusMode.includes('continuous'))void track.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+   zoomCaps={torch:!!caps.torch,zoom:caps.zoom||null,focus:Array.isArray(caps.focusMode)?caps.focusMode:[]};
+   if(zoomCaps.focus.includes('continuous'))void refocus(false);
    const range=overlay?.querySelector('#nav-scan-zoom');
    if(range&&caps.zoom){
     range.min=String(caps.zoom.min);range.max=String(caps.zoom.max);
@@ -310,20 +324,48 @@ function setupCameraControls(){
  }catch(_){}
  updateCameraControls();
 }
+function applyControl(track,values){
+ const run=async()=>{if(closed||track!==activeTrack||track.readyState!=='live')return false;
+ const existing=track.getConstraints?.()||{},advanced=(existing.advanced||[]).map(a=>Object.fromEntries(Object.entries(a).filter(([k])=>!(k in values)))).filter(a=>Object.keys(a).length);
+ await track.applyConstraints({...existing,advanced:[...advanced,values]});
+ return !closed&&track===activeTrack;
+ };
+ const task=controlQueue.then(run,run);controlQueue=task.catch(()=>{});return task;
+}
+async function refocus(manual){
+ const track=activeTrack,focus=zoomCaps?.focus||[];if(!track||closed)return;
+ const mode=focus.includes('continuous')?'continuous':manual&&focus.includes('single-shot')?'single-shot':null;
+ if(!mode)return;
+ try{if(await applyControl(track,{focusMode:mode})&&manual)setStatus('Enfoque solicitado. Mantén el código quieto un instante.')}catch{if(manual)setStatus('Aleja un poco el iPhone hasta que las barras se vean nítidas.')}
+}
+async function toggleSmallCode(){
+ if(closed||busy||opening||!activeTrack)return;
+ smallCode=!smallCode;altCandidate='';altConfirmations=0;scanRevision++;updateCameraControls();
+ const caps=zoomCaps?.zoom;
+ if(caps){const target=zoomTarget(caps,smallCode?Math.max(1.5,caps.min):Math.max(1,caps.min));if(target!==null){await changeZoom(target);const input=overlay?.querySelector('#nav-scan-zoom');if(input&&activeTrack)input.value=String(activeTrack.getSettings?.().zoom??target)}}
+ await refocus(false);setStatus(smallCode?'Código pequeño: alinea las barras completas, sin acercar demasiado el iPhone.':'Modo normal. Escanea el siguiente código.');
+}
+async function recoverCamera(){
+ if(!isiPhone()||closed||closing||busy||opening||photoBusy||photoPicking||pendingAlta||document.hidden||cameraStarting)return;
+ const token=session,video=overlay?.querySelector('#nav-scan-camera video'),track=activeTrack;
+ if(!track||track.readyState!=='live'){await restartCamera();return}
+ if(video?.paused)try{await video.play()}catch{}
+ if(!activeSession(token)||photoPicking||photoBusy||document.hidden)return;
+ if(track===activeTrack&&(track.muted||video?.paused||!video?.videoWidth))await restartCamera();
+}
 async function toggleTorch(){
  if(!activeTrack||!zoomCaps?.torch||closed)return;
  const track=activeTrack,next=!torchOn;
  try{
-  await track.applyConstraints({advanced:[{torch:next}]});
-  if(track!==activeTrack||closed)return;
+  if(!await applyControl(track,{torch:next}))return;
   torchOn=next;updateCameraControls();
  }catch(_){setStatus('Este iPhone o Safari no permite controlar la linterna desde la página.',true);}
 }
 async function changeZoom(value){
  const track=activeTrack,caps=zoomCaps?.zoom;
  if(!track||!caps||closed||!Number.isFinite(value))return;
- const next=Math.min(caps.max,Math.max(caps.min,value));
- try{await track.applyConstraints({advanced:[{zoom:next}]});}
+ const next=zoomTarget(caps,value);if(next===null)return;
+ try{await applyControl(track,{zoom:next});}
  catch(_){setStatus('Safari no permitió ajustar el zoom de esta cámara.',true);}
 }
 
@@ -338,7 +380,7 @@ function showDiagnostic(){
  const catalog=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB.length:'no cargado';
  el.textContent='Video '+(video?.videoWidth||0)+'×'+(video?.videoHeight||0)+
   ' · Cámara '+(track?.readyState||'no disponible')+
-  ' · Catálogo '+catalog+' · Motor 1: '+primaryHits+
+  ' · Lente '+(track?.label||'automática')+' · Zoom '+(track?.getSettings?.()?.zoom??'no expuesto')+' · Enfoque '+(track?.getSettings?.()?.focusMode||'no expuesto')+' · Catálogo '+catalog+' · Motor 1: '+primaryHits+
   ' lecturas · Motor 2: '+altState+' ('+altHits+' lecturas)';
 }
 function loadAlternative(){
@@ -370,13 +412,15 @@ function decodeAlternative(src,size){
 function cameraSnapshot(){
  const video=overlay?.querySelector('#nav-scan-camera video');
  if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return '';
- const w=video.videoWidth,h=video.videoHeight,crop=++altFrames%2===0;
- const cw=crop?w*.78:w,ch=crop?h*.78:h,scale=Math.min(1,1280/cw);
- const canvas=document.createElement('canvas');
+ const w=video.videoWidth,h=video.videoHeight,phase=++altFrames%3;
+ const crop=isiPhone()?(smallCode||phase!==0):phase===0;
+ const cw=crop?w*.88:w,ch=crop?h*(isiPhone()?.50:.78):h,scale=Math.min(1,(isiPhone()?1600:1280)/cw);
+ const canvas=snapshotCanvas||(snapshotCanvas=document.createElement('canvas'));
  canvas.width=Math.max(1,Math.round(cw*scale));canvas.height=Math.max(1,Math.round(ch*scale));
  const ctx=canvas.getContext('2d');if(!ctx)return '';
- ctx.drawImage(video,(w-cw)/2,(h-ch)/2,cw,ch,0,0,canvas.width,canvas.height);
- return canvas.toDataURL('image/jpeg',.92);
+ ctx.save();if(isiPhone()&&phase===2&&'filter' in ctx)ctx.filter='grayscale(1) contrast(1.35)';
+ ctx.drawImage(video,(w-cw)/2,(h-ch)/2,cw,ch,0,0,canvas.width,canvas.height);ctx.restore();
+ return canvas.toDataURL('image/jpeg',.94);
 }
 function scheduleAlternative(token,epoch,ms){
  if(closed||token!==session||epoch!==altEpoch)return;
@@ -390,7 +434,7 @@ async function alternativeFrame(token,epoch){
  try{
   const frame=cameraSnapshot();
   if(frame){
-   const code=await decodeAlternative(frame,1200);
+   const code=await decodeAlternative(frame,isiPhone()?1600:1200);
    if(closed||token!==session||epoch!==altEpoch)return;
    if(revision!==scanRevision||photoBusy||photoPicking||Date.now()-lastPrimaryKnown<1500){altCandidate='';altConfirmations=0;scheduleAlternative(token,epoch,700);return;}
    if(code){
@@ -476,12 +520,12 @@ async function open(mode=false){
  ensureOverlay();
  inventoryMode=mode==='receipt'?'receipt':mode===true;
  overlay.style.zIndex=inventoryMode?'2147483646':'';
- overlay.querySelector('.nav-scan-head strong').textContent=inventoryMode==='receipt'?'📷 Recibir mercancía · Solo borrador':inventoryMode?'📷 Inventario físico · Solo conteo':'📷 Escáner rápido V3150';
+ overlay.querySelector('.nav-scan-head strong').textContent=inventoryMode==='receipt'?'📷 Recibir mercancía · Solo borrador':inventoryMode?'📷 Inventario físico · Solo conteo':'📷 Escáner rápido V3151';
  overlay.querySelector('.nav-scan-help').textContent=inventoryMode==='receipt'?'Escanea para sumar unidades recibidas. Pulsa +1 para repetir el mismo código. No se actualiza el stock hasta confirmar.':inventoryMode?'Cada código distinto suma una unidad al borrador. Para repetir el mismo producto, pulsa +1. No se modifica el carrito ni las existencias.':'Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.';
  var token=++session;
  opening=true;closed=false;lastCode='';lastProduct=null;sessionUnits=0;sessionCodes=new Set();
  primaryHits=0;altHits=0;altFrames=0;altCandidate='';altConfirmations=0;altState='esperando';diagVisible=false;
- unknownCandidate='';unknownCandidateAt=0;lastPrimaryKnown=0;scanRevision++;photoPicking=false;quaggaTimedOut=false;
+ unknownCandidate='';unknownCandidateAt=0;lastPrimaryKnown=0;scanRevision++;photoPicking=false;quaggaTimedOut=false;smallCode=false;lensList=[];lensChoice='';
  nextAllowedAt=0;unknown='';unknownAt=0;ignoredAlta='';clearAlta();overlay.hidden=false;
  document.body.classList.add('nav-scan-open');setStatus('Preparando cámara…');updateProgress();
  await startCamera(token);
@@ -501,19 +545,22 @@ async function startCamera(token,preserveStatus=false){
   const F=window.Html5QrcodeSupportedFormats||{};
   const supported=[F.CODE_128,F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_39,F.ITF].filter(Number.isInteger);
   const onFound=code=>{if(!activeSession(token)||reader!==instance)return;primaryHits++;showDiagnostic();void decoded(code)};
+  if(isiPhone()){const devices=await listLenses(token);if(!activeSession(token))return;if(!lensChoice)lensChoice=mainLens(devices||[])?.deviceId||'';}
+  const camera=lensChoice?{deviceId:{exact:lensChoice}}:{facingMode:{ideal:'environment'}};
   instance=createBarcodeReader('nav-scan-camera',supported);reader=instance;
   try{
-   await instance.start({facingMode:'environment'},{fps:14,disableFlip:true,videoConstraints:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}},onFound,()=>{});
+   await instance.start(camera,{fps:isiPhone()?12:14,disableFlip:true,videoConstraints:{...camera,width:{ideal:isiPhone()?1920:1280},height:{ideal:isiPhone()?1080:720},frameRate:{ideal:24,max:30}}},onFound,()=>{});
   }catch(e){
    await disposeReader(instance);
    if(!activeSession(token))return;
    if(/denied|NotAllowed|Permission|NotFound/i.test(String(e?.message||e)))throw e;
-   instance=createBarcodeReader('nav-scan-camera',supported);reader=instance;
+   lensChoice='';instance=createBarcodeReader('nav-scan-camera',supported);reader=instance;
    await instance.start({facingMode:'environment'},{fps:10,disableFlip:true},onFound,()=>{});
   }
   if(!activeSession(token)){await disposeReader(instance);return}
+  if(isiPhone()){await listLenses(token);if(!activeSession(token)){await disposeReader(instance);return}}
   setupCameraControls();showDiagnostic();void startAlternative(token);
-  if(!preserveStatus)setStatus(inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
+  if(!preserveStatus)setStatus(inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':isiPhone()?'Escáner iPhone listo. Empieza a unos 15–25 cm; usa Código pequeño si hace falta.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
  }catch(err){
   if(!activeSession(token)){await disposeReader(instance);return}
   const msg=String(err?.message||err||'');
@@ -543,6 +590,7 @@ function attach(){
 function install(){
  var style=document.createElement('style');
  style.textContent='.nav-scan-launch{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:44px;height:44px;z-index:8;border:0;border-radius:12px;background:#102b54;color:white;font-size:22px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;box-shadow:0 2px 9px #071a3933}#nav-scan-overlay[hidden]{display:none!important}#nav-scan-overlay{position:fixed;inset:0;background:#071a39df;z-index:2147483000;display:flex;align-items:end;justify-content:center;box-sizing:border-box;padding:10px 8px max(14px,env(safe-area-inset-bottom))} .nav-scan-panel{max-width:570px;max-height:calc(100dvh - 24px);overflow-y:auto;width:100%;background:white;border-radius:22px;padding:16px;box-sizing:border-box;box-shadow:0 12px 50px #0005}.nav-scan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;color:#102b54;margin-bottom:10px}.nav-scan-head strong{font-size:18px}.nav-scan-head p{color:#66748a;font-size:12px;line-height:1.4;margin:5px 0}#nav-scan-close{width:44px;height:44px;border:0;border-radius:11px;background:#edf1f8;color:#102b54;font-size:20px;flex-shrink:0}#nav-scan-camera{background:#071a39;border-radius:12px;overflow:hidden;min-height:180px}#nav-scan-camera video{max-width:100%}#nav-scan-status{margin:14px 0 7px;text-align:center;font-size:14px;font-weight:700;color:#163859;overflow-wrap:anywhere}#nav-scan-status.error{color:#a52e2e}.nav-scan-help{color:#68788a;font-size:12px;text-align:center;line-height:1.4;margin:0}body.nav-scan-open{overflow:hidden}.nav-scan-pro-tools{display:flex;align-items:center;gap:8px;margin:7px 0;flex-wrap:wrap}.nav-scan-pro-tools button{border:0;border-radius:9px;background:#eaf0fa;color:#173453;padding:9px 10px;min-height:40px;font-weight:750}.nav-scan-pro-tools button[hidden],.nav-scan-pro-tools label[hidden]{display:none!important}.nav-scan-pro-tools label{display:flex;align-items:center;gap:5px;font-size:12px;color:#173453;font-weight:700;flex:1;min-width:140px}.nav-scan-pro-tools input{min-width:70px;width:100%;accent-color:#102b54}.nav-scan-tools{display:flex;gap:8px;margin:9px 0}.nav-scan-tools button{flex:1;background:#102b54;color:#fff;border:0;border-radius:10px;min-height:44px;font-weight:750;font-size:12px}.nav-scan-file-input{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}#nav-scan-photo-reader{position:absolute;left:-10000px;top:0;width:320px;height:240px;opacity:0;pointer-events:none}#nav-scan-manual{display:flex;gap:7px;margin:7px 0 10px}#nav-scan-manual input{min-width:0;flex:1;min-height:43px;border:1px solid #ccd6e6;border-radius:10px;font-size:16px;padding:0 10px}#nav-scan-manual button{border:0;border-radius:10px;background:#e7b549;color:#142842;min-height:43px;padding:0 10px;font-size:12px;font-weight:800}#nav-scan-camera video{min-height:210px;object-fit:contain}#nav-scan-diagnostic{font-size:11px;line-height:1.5;background:#eff4f9;border:1px solid #c9d8e9;border-radius:9px;color:#30485f;padding:8px;margin:4px 0 8px;overflow-wrap:anywhere}#nav-scan-diagnostic[hidden]{display:none!important}.nav-scan-summary{background:#edf4fd;border:1px solid #d3e4f7;color:#122f52;border-radius:11px;padding:11px;font-weight:800;font-size:13px;text-align:center;margin:8px 0}#nav-scan-repeat{border:0;border-radius:12px;background:#e7b549;color:#142842;font-size:13px;font-weight:850;min-height:44px;padding:10px 12px;width:100%;margin-bottom:9px;white-space:normal;overflow-wrap:anywhere}#nav-scan-repeat[hidden]{display:none!important}#nav-scan-repeat:disabled{opacity:.6}';
+ style.textContent+=' #nv3151-lens-wrap[hidden],#nv3151-focus[hidden],#nv3151-small[hidden]{display:none!important}#nv3151-lens{min-width:0;max-width:100%;font:inherit;padding:8px;border:1px solid #ccd6e6;border-radius:8px;background:white}#nv3151-small[aria-pressed=true]{background:#205e40;color:white}#nav-scan-camera{position:relative}#nav-scan-camera:after{content:"";position:absolute;left:7%;right:7%;top:34%;height:32%;border:2px solid #70e9a2;border-radius:10px;pointer-events:none;box-sizing:border-box;z-index:1}';
  document.head.appendChild(style);attach();
  // Solo buscar barras nuevas: las mutaciones de fichas, totales y avisos no son entradas de escaneo.
  const selector='#search,#search-mobile,input[type="search"]';
