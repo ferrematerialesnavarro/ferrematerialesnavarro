@@ -341,9 +341,9 @@ async function refocus(manual){
 async function toggleSmallCode(){
  if(closed||busy||opening||!activeTrack)return;
  smallCode=!smallCode;altCandidate='';altConfirmations=0;scanRevision++;updateCameraControls();
- const caps=zoomCaps?.zoom;
+ const token=session,caps=zoomCaps?.zoom;
  if(caps){const target=zoomTarget(caps,smallCode?Math.max(1.5,caps.min):Math.max(1,caps.min));if(target!==null){await changeZoom(target);const input=overlay?.querySelector('#nav-scan-zoom');if(input&&activeTrack)input.value=String(activeTrack.getSettings?.().zoom??target)}}
- await refocus(false);setStatus(smallCode?'Código pequeño: alinea las barras completas, sin acercar demasiado el iPhone.':'Modo normal. Escanea el siguiente código.');
+ if(!activeSession(token))return;await refocus(false);if(!activeSession(token))return;setStatus(smallCode?'Código pequeño: alinea las barras completas, sin acercar demasiado el iPhone.':'Modo normal. Escanea el siguiente código.');
 }
 async function recoverCamera(){
  if(!isiPhone()||closed||closing||busy||opening||photoBusy||photoPicking||pendingAlta||document.hidden||cameraStarting)return;
@@ -413,8 +413,8 @@ function cameraSnapshot(){
  const video=overlay?.querySelector('#nav-scan-camera video');
  if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return '';
  const w=video.videoWidth,h=video.videoHeight,phase=++altFrames%3;
- const crop=isiPhone()?(smallCode||phase!==0):phase===0;
- const cw=crop?w*.88:w,ch=crop?h*(isiPhone()?.50:.78):h,scale=Math.min(1,(isiPhone()?1600:1280)/cw);
+ const crop=isiPhone()?phase!==0:phase===0;
+ const cw=crop?w*(smallCode?.76:.88):w,ch=crop?h*(isiPhone()?(smallCode?.40:.50):.78):h,scale=Math.min(1,(isiPhone()?1600:1280)/cw);
  const canvas=snapshotCanvas||(snapshotCanvas=document.createElement('canvas'));
  canvas.width=Math.max(1,Math.round(cw*scale));canvas.height=Math.max(1,Math.round(ch*scale));
  const ctx=canvas.getContext('2d');if(!ctx)return '';
@@ -558,7 +558,17 @@ async function startCamera(token,preserveStatus=false){
    await instance.start({facingMode:'environment'},{fps:10,disableFlip:true},onFound,()=>{});
   }
   if(!activeSession(token)){await disposeReader(instance);return}
-  if(isiPhone()){await listLenses(token);if(!activeSession(token)){await disposeReader(instance);return}}
+  if(isiPhone()){
+   const devices=await listLenses(token);if(!activeSession(token)){await disposeReader(instance);return}
+   const track=overlay?.querySelector('#nav-scan-camera video')?.srcObject?.getVideoTracks?.()[0],preferred=mainLens(devices||[]);
+   if(!lensChoice&&preferred&&/(ultra|tele|0[.,]5)/i.test(track?.label||'')&&track?.getSettings?.()?.deviceId!==preferred.deviceId){
+    await disposeReader(instance);if(!activeSession(token))return;
+    instance=createBarcodeReader('nav-scan-camera',supported);reader=instance;
+    try{await instance.start({deviceId:{exact:preferred.deviceId}},{fps:12,disableFlip:true,videoConstraints:{deviceId:{exact:preferred.deviceId},width:{ideal:1920},height:{ideal:1080}}},onFound,()=>{});lensChoice=preferred.deviceId;}
+    catch(e){await disposeReader(instance);if(!activeSession(token))return;instance=createBarcodeReader('nav-scan-camera',supported);reader=instance;await instance.start({facingMode:'environment'},{fps:10,disableFlip:true},onFound,()=>{});}
+   }
+  }
+  if(!activeSession(token)){await disposeReader(instance);return}
   setupCameraControls();showDiagnostic();void startAlternative(token);
   if(!preserveStatus)setStatus(inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':isiPhone()?'Escáner iPhone listo. Empieza a unos 15–25 cm; usa Código pequeño si hace falta.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
  }catch(err){
