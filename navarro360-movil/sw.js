@@ -42,7 +42,8 @@ async function prepareScanner(force=false){
  return scannerPreparing;
 }
 async function scannerFetch(request){
- const cache=await caches.open(SCANNER_CACHE),saved=await cache.match(request.url);if(saved)return saved;
+ const cache=await caches.open(SCANNER_CACHE),group=SCANNER_GROUPS.find(g=>g.includes(request.url))||[request.url];
+ for(const url of [request.url,...group.filter(u=>u!==request.url)]){const saved=await cache.match(url);if(saved)return saved;}
  try{return await scannerResource(request.url)}catch{return Response.error()}
 }
 const offlineClients=new Set();
