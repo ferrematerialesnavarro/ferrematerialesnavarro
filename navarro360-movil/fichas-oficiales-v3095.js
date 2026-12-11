@@ -8,7 +8,7 @@ const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{retu
 function creds(){
  const p=read('navarro360_print_bridge_pair_v1'),d=read('navarro-inventario-device-v22');
  const i=window.NAVARRO_INVENTARIO_V22?.estado?.();
- if(!i?.reconocido||!['COMPUTADORA','PABLO','DIANA','GOLI'].includes(i.caja)||!p||!d||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)||!(/^[a-f0-9]{64}$/.test(p.token))||!(/^[a-f0-9-]{36}$/i.test(d.deviceId))||!(/^[a-f0-9]{64}$/.test(d.deviceToken)))return null;
+ if(!i?.reconocido||!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(i.caja)||!p||!d||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)||!(/^[a-f0-9]{64}$/.test(p.token))||!(/^[a-f0-9-]{36}$/i.test(d.deviceId))||!(/^[a-f0-9]{64}$/.test(d.deviceToken)))return null;
  return {p,d};
 }
 function valid(x){
