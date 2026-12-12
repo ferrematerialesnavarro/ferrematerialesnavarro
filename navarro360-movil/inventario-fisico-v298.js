@@ -46,10 +46,10 @@ const activeBox=()=>{const a=window.NAVARRO_CENTRO_AMPLIADO_V27?.estado?.(),i=ap
 const key=b=>'navarro360-conteo-fisico-v298-'+b;
 const el=(tag,txt,parent)=>{const x=document.createElement(tag);if(txt!==undefined)x.textContent=txt;if(parent)parent.append(x);return x};
 const btn=(txt,parent,fn)=>{const b=el('button',txt,parent);b.type='button';b.className='nv27-btn';b.addEventListener('click',fn);return b};
-let doc=null,box=null,busy=false,ready=false,selected=null,editing=null,listLimit=50;
+let doc=null,box=null,busy=false,ready=false,selected=null,editing=null,listLimit=50,storedRaw=null;
 function say(s){status.textContent=s}
-function read(b){const raw=localStorage.getItem(key(b));if(raw===null)return {id:crypto.randomUUID(),at:new Date().toISOString(),rows:{}};const d=JSON.parse(raw);if(!d||!d.rows||typeof d.rows!=='object'||Array.isArray(d.rows))throw Error('Borrador inválido; se conservó sin cambios');return d;}
-function store(next){if(!box||activeBox()!==box)throw Error('Caja no autorizada');const raw=JSON.stringify(next);localStorage.setItem(key(box),raw);if(localStorage.getItem(key(box))!==raw)throw Error('No se confirmó el guardado');doc=next;}
+function read(b){const raw=localStorage.getItem(key(b));storedRaw=raw;if(raw===null)return {id:crypto.randomUUID(),at:new Date().toISOString(),rows:{}};const d=JSON.parse(raw);if(!d||!d.rows||typeof d.rows!=='object'||Array.isArray(d.rows))throw Error('Borrador inválido; se conservó sin cambios');return d;}
+function store(next){if(!box||activeBox()!==box)throw Error('Caja no autorizada');if(localStorage.getItem(key(box))!==storedRaw)throw Error('El borrador cambió en otra ventana. Cierra y vuelve a abrir el inventario sin perder los cambios guardados.');const raw=JSON.stringify(next);localStorage.setItem(key(box),raw);if(localStorage.getItem(key(box))!==raw)throw Error('No se confirmó el guardado');storedRaw=raw;doc=next;}
 function product(raw){
  const code=String(raw||'').trim().replace(/[\s-]/g,'');
  if(!/^\d{5,30}$/.test(code)||['00000','7777000010'].includes(code))return null;
@@ -134,11 +134,13 @@ const status=el('p','Abre para cargar el conteo.',panel);status.setAttribute('ro
 const controls=el('div',undefined,panel);controls.hidden=true;
 const form=el('form',undefined,controls);form.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:8px 0';
 const field=el('input',undefined,form);field.type='text';field.inputMode='search';field.autocomplete='off';field.placeholder='Nombre, medida o código';field.className='nv27-input';field.style.cssText='flex:1 1 140px;min-width:0;width:auto';field.setAttribute('aria-label','Buscar material para conteo por nombre o código');
-const camera=btn('📷 Escáner',form,()=>{
+const camera=btn('📷 Inventario continuo',form,()=>{
  if(!active()){say('Abre el conteo en una caja autorizada.');return}
  if(typeof window.NAVARRO_ESCANER_CONTEO!=='function'){say('No se cargó el escáner. Recarga la página con conexión.');return}
- window.NAVARRO_ESCANER_CONTEO();
+ if(editing){say('Guarda o cancela la cantidad antes de abrir la cámara.');return}
+ window.NAVARRO_ESCANER_CONTEO_CONTINUO?.();
 });
+const unitCamera=btn('Escanear de 1 en 1',form,()=>{if(active()&&!editing)window.NAVARRO_ESCANER_CONTEO?.()});unitCamera.style.cssText='min-height:44px;flex:1 0 100%';
 camera.id='nv298-camera';camera.style.cssText='flex:0 0 auto;background:#205e40;color:#fff;min-height:48px;min-width:100px;border:0;font-size:14px;white-space:nowrap';camera.setAttribute('aria-label','Abrir cámara del inventario físico');
 const submit=el('button','Buscar / sumar código',form);submit.type='submit';submit.className='nv27-btn';submit.style.cssText='flex:1 0 100%';
 const suggestions=el('div',undefined,controls);suggestions.setAttribute('aria-label','Coincidencias de materiales');suggestions.style.cssText='max-height:320px;overflow:auto';
@@ -190,13 +192,56 @@ let entered=false;
 function syncEntry(){
  const b=activeBox(),visible=!!b&&area.dataset.v27Active==='yes'&&!$('nv26-sheet')?.hidden;
  panel.hidden=!b;
- if(box&&b&&b!==box){ready=false;doc=null;box=null;closeQuantity();clearLookup();panel.open=false;entered=false;render()}
+ if(box&&b&&b!==box){ready=false;doc=null;box=null;storedRaw=null;closeQuantity();clearLookup();panel.open=false;entered=false;render()}
  if(!visible){entered=false;return}
  if(!entered){entered=true;panel.open=true;if(!ready)start();else render();}
 }
 $('nv27-navigation')?.addEventListener('click',()=>setTimeout(syncEntry,0));
 setInterval(syncEntry,350);
 setTimeout(syncEntry,0);
-window.NAVARRO_CONTEO_FISICO=Object.freeze({activo:active,buscar:product,sumar:code=>record(code,1,'sum')});
+// El modo continuo no suma unidades: captura el total físico del SKU elegido.
+function continuousContext(code){
+ if(!active()||editing)throw Error('Abre el inventario en una caja autorizada y termina cualquier edición.');
+ const p=product(code);if(!p)throw Error('Código no registrado.');
+ const row=doc.rows[p.code];
+ return {code:p.code,name:p.name,box,docId:doc.id,qty:row?.qty??null,done:!!row?.done,pending:!!api().ajustePendiente?.(p.code),reference:api().referenciaConteo(p.code)};
+}
+function checkContinuous(s){
+ if(!s||!active()||editing||s.box!==box||s.docId!==doc.id)throw Error('Cambió el conteo o la caja. Vuelve a abrir el inventario.');
+ const p=product(s.code);if(!p||doc.rows[s.code]?.done)throw Error('Este material ya está confirmado o no existe.');
+ if(api().ajustePendiente?.(s.code))throw Error('Ajuste anterior por verificar en el borrador. No repitas el conteo.');
+ return p;
+}
+async function continuousReference(s){
+ checkContinuous(s);
+ const ref=await api().prepararConteo(s.code);
+ checkContinuous(s);
+ return ref;
+}
+function validContinuousQty(qty){if(!core.valid(qty))throw Error('Cantidad inválida. Usa cero o hasta tres decimales.')}
+function saveContinuous(s,qty){
+ validContinuousQty(qty);const p=checkContinuous(s);
+ return record(p.code,qty,'set');
+}
+async function confirmContinuous(s,qty,ref){
+ validContinuousQty(qty);const p=checkContinuous(s);
+ if(!ref||typeof ref.known!=='boolean'||ref.known&&(!ref.confirmed||typeof ref.version!=='string'))throw Error('Consulta primero la existencia en Windows.');
+ // Primero persiste la cantidad, para que una pérdida de conexión no borre el trabajo.
+ saveContinuous(s,qty);
+ const currentRow=doc.rows[p.code];
+ store({...doc,rows:{...doc.rows,[p.code]:{...currentRow,reference:ref}}});
+ busy=true;render();say('Confirmando '+p.name+' en Windows…');
+ const originalBox=box,originalDoc=doc.id;
+ try{
+  const result=await api().aplicarConteo(p.code,qty,ref,p.name);
+  if(!result?.ok)throw Error('Windows no confirmó el ajuste.');
+  if(box!==originalBox||doc?.id!==originalDoc||activeBox()!==originalBox)throw Error('Ajuste recibido, pero cambió la caja. Revisa el borrador original.');
+  store({...doc,rows:{...doc.rows,[p.code]:{...doc.rows[p.code],done:true,appliedAt:new Date().toISOString(),box:result.box}}});
+  say('✓ '+p.name+' · Stock confirmado: '+qty);
+  return {ok:true,unchanged:!!result.unchanged};
+ }catch(e){say(e.message||'Ajuste no confirmado. Cantidad guardada.');throw e}
+ finally{busy=false;render()}
+}
+window.NAVARRO_CONTEO_FISICO=Object.freeze({activo:active,buscar:product,sumar:code=>record(code,1,'sum'),abrirContinuo:continuousContext,consultarContinuo:continuousReference,guardarContinuo:saveContinuous,confirmarContinuo:confirmContinuous});
 render();
 })();
