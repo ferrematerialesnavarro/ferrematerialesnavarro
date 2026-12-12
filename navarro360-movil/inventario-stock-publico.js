@@ -205,10 +205,11 @@
    const p=read(el.dataset.inventoryCode);
    const value=p.stock===null?'Por confirmar':p.stock.toLocaleString('es-MX',{maximumFractionDigits:6});
    const date=p.stock===null?'':p.at&&Number.isFinite(Date.parse(p.at))?new Date(p.at).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City'}):STOCK_DATE;
-   const label=p.stock===null?'Existencia':Number(pending[el.dataset.inventoryCode]||0)>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
-   const state=p.stock===null||!p.confirmed||p.negative||Number(pending[el.dataset.inventoryCode]||0)>0?'verify':p.stock===0?'empty':'available';
+   let draft=null;try{draft=eligible?getDraft(el.dataset.inventoryCode):null}catch{}
+   const label=draft?'Existencia registrada · ajuste local pendiente':p.stock===null?'Existencia':Number(pending[el.dataset.inventoryCode]||0)>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
+   const state=draft||p.stock===null||!p.confirmed||p.negative||Number(pending[el.dataset.inventoryCode]||0)>0?'verify':p.stock===0?'empty':'available';
    const localQty=Number(pending[el.dataset.inventoryCode]||0);
-   const detail=date+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows':'');
+   const detail=date+(draft?' · '+({set:'Total físico',add:'Entrada',subtract:'Salida'}[draft.mode])+' '+stockFmt(draft.qty)+' guardado en este teléfono'+(draftPreview(draft)!==null?' · estimado: '+stockFmt(draftPreview(draft)):''):'')+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows':'');
    const signature=JSON.stringify([label,value,detail,state]);
    if(el.dataset.nvStockSignature===signature&&el.querySelector('.nv-stock-quantity'))return;
    const heading=document.createElement('span');heading.className='nv-stock-heading';heading.textContent=label+':';
@@ -370,9 +371,33 @@
  }
 
  // V3136: ajuste de existencias con tres operaciones, sobre el protocolo versionado V22.
+ const DRAFT_PREFIX='navarro-v3154-stock-borrador:';
+ function draftIdentity(){
+  const p=printer(),d=readCache(DEVICE_KEY),v=readCache('navarro-ventas-equipo'),done=readCache('navarro-v3070-caja-confirmada');
+  if(!p||!uuidRE.test(d?.deviceId||'')||!hexRE.test(d?.deviceToken||'')||!BOXES.includes(v?.caja)||v.url!==p.url||!hexRE.test(v.token||'')||localStorage.getItem('navarro360_codigo_caja_v1')!==v.caja)return null;
+  if(!(verified&&box===v.caja&&verifiedUrl===p.url)&&!(done?.box===v.caja&&done.deviceId===d.deviceId&&done.url===p.url))return null;
+  return {box:v.caja,deviceId:d.deviceId,url:p.url};
+ }
+ function draftKey(code,id=draftIdentity()){return id?DRAFT_PREFIX+id.deviceId+':'+id.box+':'+code:null}
+ function validDraft(d,id,code){return d&&d.box===id.box&&d.deviceId===id.deviceId&&d.url===id.url&&d.code===code&&codeRE.test(code)&&!['00000','7777000010'].includes(code)&&Number.isFinite(d.qty)&&d.qty>=0&&d.qty<=100000000&&Math.abs(d.qty*1000-Math.round(d.qty*1000))<1e-5&&['set','add','subtract'].includes(d.mode)&&typeof d.name==='string'&&typeof d.at==='string'}
+ function getDraft(code){const id=draftIdentity(),k=draftKey(code,id);if(!k)return null;const raw=localStorage.getItem(k);if(raw===null)return null;const d=JSON.parse(raw);if(!validDraft(d,id,code))throw Error('Borrador de stock inválido; se conserva sin cambios.');return d}
+ function stockDrafts(){const id=draftIdentity();if(!id)return [];const prefix=DRAFT_PREFIX+id.deviceId+':'+id.box+':';return Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>getDraft(k.slice(prefix.length))).filter(Boolean).sort((a,b)=>a.at.localeCompare(b.at))}
+ function saveDraft(code,name,mode,qty,ref){
+  const id=draftIdentity(),k=draftKey(code,id);if(!k)throw Error('Vincula primero esta caja con Windows.');
+  if(pendingCount(code))throw Error('Existe un ajuste enviado sin acuse. No se puede sustituir por otro.');
+  if(getDraft(code))throw Error('Ya hay un ajuste local para este producto. Revisa o descarta el anterior primero.');
+  if(stockDrafts().length>=500)throw Error('Hay 500 ajustes pendientes. Revisa antes de continuar.');
+  const d={...id,code,name:String(name||code).slice(0,200),mode,qty,base:Number.isFinite(ref?.stock)?ref.stock:null,at:new Date().toISOString()};
+  if(!validDraft(d,id,code))throw Error('Cantidad inválida.');
+  const raw=JSON.stringify(d);localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se confirmó el guardado local.');
+  schedulePaint();return d;
+ }
+ function removeDraft(code,expected){const k=draftKey(code);if(!k||JSON.stringify(getDraft(code))!==JSON.stringify(expected))throw Error('Cambió el ajuste local. Revisa de nuevo.');localStorage.removeItem(k);schedulePaint()}
+ function draftPreview(d){if(d.mode==='set')return d.qty;if(!Number.isFinite(d.base))return null;const n=Math.round((d.base+(d.mode==='add'?d.qty:-d.qty))*1000)/1000;return n>=0&&n<=100000000?n:null}
+ function localRef(code){const s=stockReader()(code);return {stock:s.stock,source:s.source,known:false,confirmed:false,version:null,negative:s.negative}}
  const quickMask=document.createElement('div');quickMask.id='nv3136-stock-mask';quickMask.hidden=true;
  quickMask.setAttribute('role','dialog');quickMask.setAttribute('aria-modal','true');quickMask.setAttribute('aria-labelledby','nv3136-stock-title');
- quickMask.innerHTML='<section id="nv3136-stock-panel"><div class="nv3136-head"><h2 id="nv3136-stock-title">Ajustar existencia</h2><button type="button" data-close aria-label="Cerrar">×</button></div><strong data-name></strong><small data-code></small><div class="nv3136-current"><small data-current-label>Existencia actual</small><strong data-current>Consultando…</strong></div><div data-modes class="nv3136-modes"><button type="button" data-mode="add">＋ Agregar mercancía</button><button type="button" data-mode="subtract">− Restar mercancía</button><button type="button" data-mode="set">Establecer existencia exacta</button></div><form data-entry hidden><label><span data-quantity-label>Cantidad</span><input name="qty" inputmode="decimal" autocomplete="off" placeholder="0"></label><div class="nv3136-result"><small>Existencia resultante</small><strong data-result>—</strong></div><button type="submit" data-save>Confirmar ajuste</button><button type="button" data-back>Regresar</button></form><p data-status role="status" aria-live="polite"></p><button type="button" data-retry hidden>Actualizar existencia</button></section>';
+ quickMask.innerHTML='<section id="nv3136-stock-panel"><div class="nv3136-head"><h2 id="nv3136-stock-title">Ajustar existencia</h2><button type="button" data-close aria-label="Cerrar">×</button></div><strong data-name></strong><small data-code></small><div class="nv3136-current"><small data-current-label>Existencia actual</small><strong data-current>Consultando…</strong></div><div data-modes class="nv3136-modes"><button type="button" data-mode="add">＋ Agregar mercancía</button><button type="button" data-mode="subtract">− Restar mercancía</button><button type="button" data-mode="set">Establecer existencia exacta</button></div><form data-entry hidden><label><span data-quantity-label>Cantidad</span><input name="qty" inputmode="decimal" autocomplete="off" placeholder="0"></label><div class="nv3136-result"><small>Existencia resultante</small><strong data-result>—</strong></div><button type="submit" data-save>Confirmar ajuste</button><button type="button" data-back>Regresar</button></form><p data-status role="status" aria-live="polite"></p><button type="button" data-retry hidden>Actualizar existencia</button><button type="button" data-review hidden>Revisar ajuste local</button><button type="button" data-discard hidden>Descartar ajuste local</button></section>';
  document.body.append(quickMask);
  const quickStyle=document.createElement('style');
  quickStyle.textContent='#nv3136-stock-mask[hidden],#nv3136-stock-mask [hidden]{display:none!important}#nv3136-stock-mask{position:fixed;inset:0;z-index:2147483646;background:#0a221bcc;display:grid;place-items:center;padding:12px;box-sizing:border-box}#nv3136-stock-panel{box-sizing:border-box;width:min(100%,430px);max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;background:#fff;color:#173b2b;border-radius:17px;padding:18px;font:15px/1.35 system-ui}#nv3136-stock-panel h2{font:800 20px system-ui;margin:0}#nv3136-stock-panel .nv3136-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}#nv3136-stock-panel [data-close]{width:42px;min-height:42px;padding:0;flex-shrink:0;font-size:24px}#nv3136-stock-panel [data-name]{display:block;font-size:16px;overflow-wrap:anywhere}#nv3136-stock-panel [data-code]{display:block;color:#63786b;margin:5px 0}#nv3136-stock-panel .nv3136-current,#nv3136-stock-panel .nv3136-result{padding:12px;border-radius:11px;background:#edf7f0;text-align:center;margin:12px 0}#nv3136-stock-panel .nv3136-current strong,#nv3136-stock-panel .nv3136-result strong{display:block;font-size:30px;color:#176a45}#nv3136-stock-panel .nv3136-modes,#nv3136-stock-panel form{display:grid;gap:9px}#nv3136-stock-panel button{border:1px solid #afd0bc;border-radius:10px;min-height:50px;padding:10px;color:#205e40;background:#f0f7f2;font:750 15px system-ui;cursor:pointer}#nv3136-stock-panel [data-mode="add"],#nv3136-stock-panel [data-save]{background:#176a45;color:white;border:0}#nv3136-stock-panel button:disabled{opacity:.5;cursor:default}#nv3136-stock-panel label{display:grid;gap:7px;font-weight:750}#nv3136-stock-panel input{box-sizing:border-box;width:100%;min-height:58px;border:1px solid #a8c9b4;border-radius:10px;font:800 26px system-ui;text-align:center;color:#173b2b;background:white}#nv3136-stock-panel p{font:13px/1.4 system-ui;margin:10px 0 0;min-height:18px;color:#526857}#nv3136-stock-panel [data-retry]{width:100%;margin-top:8px}[data-inventory-code][data-nv3136-editable="1"]{cursor:pointer;touch-action:manipulation}';
@@ -395,72 +420,106 @@
   if(result>100000000)throw Error('La existencia resultante supera el límite.');
   return result;
  }
+ function draftAmount(raw){const s=String(raw??'').trim().replace(',','.');if(!/^\d+(?:\.\d{1,3})?$/.test(s))throw Error('Escribe una cantidad válida, hasta tres decimales.');const n=Number(s);if(!Number.isFinite(n)||n>100000000)throw Error('Cantidad fuera de rango.');return n}
  function paintQuick(){
   if(!quick)return;
-  const ref=quick.ref,relative=relativeAllowed(ref);
-  qk('[data-current]').textContent=ref?stockFmt(ref.stock):'Consultando…';
-  qk('[data-current-label]').textContent=ref&&!relative?'Última existencia registrada · orientativa':'Existencia actual en Windows';
-  for(const btn of quickMask.querySelectorAll('[data-mode]'))btn.disabled=quickBusy||!ref||quick.uncertain||btn.dataset.mode!=='set'&&!relative;
+  const ref=quick.ref,relative=relativeAllowed(ref),local=!quick.live,authorized=local?!!draftIdentity():quickAuthorized();
+  const draft=quick.draft;
+  qk('[data-current]').textContent=stockFmt(ref?.stock);
+  qk('[data-current-label]').textContent=local?'Última existencia registrada · orientativa':relative?'Existencia actual en Windows':'Referencia orientativa · sin registro privado';
+  for(const btn of quickMask.querySelectorAll('[data-mode]'))btn.disabled=quickBusy||!authorized||!!draft||quick.uncertain||(!local&&btn.dataset.mode!=='set'&&!relative);
   qk('[data-close]').disabled=quickBusy;qk('[data-back]').disabled=quickBusy;quickInput.disabled=quickBusy;
-  qk('[data-retry]').hidden=!quick.uncertain;qk('[data-retry]').disabled=quickBusy;
-  quickForm.hidden=!quick.mode;
-  qk('[data-modes]').hidden=!!quick.mode;
-  let target=null;try{if(quick.mode)target=quickTarget(quick.mode,quickInput.value,ref)}catch{}
-  qk('[data-result]').textContent=target===null?'—':stockFmt(target);
-  quickSave.disabled=quickBusy||quick.uncertain||target===null;
+  qk('[data-retry]').hidden=quick.live&&!quick.uncertain&&!quick.querying;qk('[data-retry]').disabled=quickBusy||quick.querying;
+  qk('[data-review]').hidden=!draft||!quick.live||quick.uncertain;qk('[data-review]').disabled=quickBusy;
+  qk('[data-discard]').hidden=!draft||quick.uncertain||!!draft.submitted;qk('[data-discard]').disabled=quickBusy;
+  quickForm.hidden=!quick.mode;qk('[data-modes]').hidden=!!quick.mode||!!draft;
+  let target=null,valid=false;try{if(quick.mode){if(local){const n=draftAmount(quickInput.value);valid=quick.mode==='set'||n>0;target=valid?draftPreview({mode:quick.mode,qty:n,base:ref?.stock}):null}else{target=quickTarget(quick.mode,quickInput.value,ref);valid=true}}}catch{}
+  qk('[data-result]').textContent=target===null?'—':stockFmt(target)+(local?' (estimado)':'');
+  quickSave.textContent=local?'Guardar ajuste en este teléfono':'Confirmar ajuste';
+  quickSave.disabled=quickBusy||quick.uncertain||!authorized||!valid||!!draft;
  }
  async function refreshQuick(){
   const session=quick,epoch=++quickEpoch;if(!session)return;
-  quickBusy=true;session.ref=null;session.uncertain=false;quickStatus('Consultando existencia en Windows…');paintQuick();
-  try{
-   await refresh();
-   if(quick!==session||epoch!==quickEpoch)return;
-   if(!quickAuthorized())throw Error('Caja sin autorización.');
-   session.box=box;session.url=printer()?.url;session.ref=writableReference(session.code);
+  session.querying=true;paintQuick();
+  const current=()=>quick===session&&epoch===quickEpoch;
+  let timeout;try{
+   await Promise.race([refresh(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Windows no está disponible ahora.')),3500)})]);
+   if(!current()||!quickAuthorized())return;
+   // Never replace the reference under an in-progress quantity entry.
+   if(session.mode&&!session.live)return;
+   session.live=true;session.box=box;session.url=printer()?.url;session.ref=writableReference(session.code);session.uncertain=false;
    if(pendingCount(session.code)){
-    const review=await reconcileCount(session.code);session.ref=writableReference(session.code);
-    if(!review.applied){session.uncertain=true;quickStatus('Ajuste anterior sin acuse. Windows muestra '+stockFmt(review.stock)+'. Revisa físicamente antes de resolverlo.');return;}
-    session.mode='';quickInput.value='';quickStatus('✓ Ajuste anterior confirmado en Windows. No se repitió.');return;
-   }
-   quickStatus(relativeAllowed(session.ref)?'Elige cómo quieres ajustar la existencia.':'Aún no hay existencia privada confirmada. Establece el conteo físico exacto primero.');
-  }catch(e){if(quick===session){session.uncertain=true;quickStatus(e.message||'No se pudo consultar Windows.');}}
-  finally{if(quick===session){quickBusy=false;paintQuick()}}
+    session.uncertain=true;
+    quickStatus('Ajuste anterior enviado sin acuse. Pulsa Actualizar existencia para verificarlo.');
+   }else if(session.draft)quickStatus('Ajuste local guardado. Revisa la existencia actual antes de aplicarlo.');
+   else quickStatus('Elige cómo quieres ajustar la existencia.');
+  }catch(e){if(current()&&!session.live)quickStatus(session.draft?'Ajuste local conservado. Revisa cuando Windows esté disponible.':'Windows no disponible. Puedes guardar un ajuste local sin esperar.')}
+  finally{clearTimeout(timeout);if(current()){session.querying=false;paintQuick()}}
  }
  function openQuick(code,name){
-  if(quickBusy||quick||counting||!printer()||!codeRE.test(code)||code==='00000'||code==='7777000010')return false;
-  quick={code,name:String(name||code),ref:null,mode:'',uncertain:false};quickMask.hidden=false;
-  qk('[data-name]').textContent=quick.name;qk('[data-code]').textContent='Código '+code;
-  void refreshQuick();return true;
+  if(quickBusy||quick||counting||!printer()||!codeRE.test(code)||['00000','7777000010'].includes(code))return false;
+  let draft=null,uncertain=false;try{draft=getDraft(code);uncertain=!!pendingCount(code)}catch{uncertain=true}
+  const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
+  const live=!!(t?.confirmado&&quickAuthorized()&&!windowsFailed&&windowsAt&&Date.now()-Date.parse(windowsAt)<120000);
+  quick={code,name:String(name||code),ref:live?writableReference(code):localRef(code),live,mode:'',uncertain,draft,querying:false,box,url:printer()?.url};quickMask.hidden=false;
+  quickInput.value='';qk('[data-name]').textContent=quick.name;qk('[data-code]').textContent='Código '+code;
+  quickStatus(uncertain?'Ajuste anterior por verificar.':draft?'Ajuste local pendiente: '+({set:'total físico',add:'entrada',subtract:'salida'}[draft.mode])+' '+stockFmt(draft.qty):live?'Elige cómo quieres ajustar la existencia.':draftIdentity()?'Puedes guardar cambios en este teléfono aunque Windows esté apagado.':'Conecta Windows una vez para reconocer la caja.');
+  paintQuick();if(!live)void refreshQuick();return true;
  }
- function closeQuick(){if(quickBusy)return;quickEpoch++;quick=null;quickMask.hidden=true;}
+ function closeQuick(){if(quickBusy)return;if(quick?.mode&&quickInput.value.trim()&&!confirm('¿Cerrar sin guardar esta cantidad?'))return;quickEpoch++;quick=null;quickMask.hidden=true;}
  qk('[data-close]').addEventListener('click',closeQuick);
  quickMask.addEventListener('click',e=>{if(e.target===quickMask)closeQuick()});
- qk('[data-back]').addEventListener('click',()=>{if(!quick||quickBusy)return;quick.mode='';quickInput.value='';quickStatus('Elige cómo quieres ajustar la existencia.');paintQuick()});
- qk('[data-retry]').addEventListener('click',async()=>{if(!quick||quickBusy)return;const session=quick;if(pendingCount(session.code)){quickBusy=true;paintQuick();try{await ensure();if(!quickAuthorized())throw Error('Caja sin autorización');const review=await reconcileCount(session.code);if(review&&!review.applied){if(!confirm('Windows muestra '+stockFmt(review.stock)+'. ¿Ya verificaste físicamente el producto y quieres cerrar la revisión anterior? No se modificará stock.'))return;clearPendingCount(session.code)}session.mode='';quickInput.value='';}catch(e){quickStatus(e.message);return}finally{quickBusy=false;paintQuick()}}if(quick===session)void refreshQuick()});
+ qk('[data-back]').addEventListener('click',()=>{if(!quick||quickBusy)return;quick.mode='';quickInput.value='';quickStatus(quick.live?'Elige cómo quieres ajustar la existencia.':'Guarda un ajuste local sin esperar a Windows.');paintQuick()});
+ qk('[data-retry]').addEventListener('click',async()=>{
+  if(!quick||quickBusy||quick.querying)return;const s=quick;
+  if(s.uncertain&&pendingCount(s.code)){
+   quickBusy=true;paintQuick();try{await ensure();if(!quickAuthorized())throw Error('Caja sin autorización');const review=await reconcileCount(s.code);
+    if(review?.applied){if(s.draft?.submitted&&s.draft.target===review.stock){removeDraft(s.code,s.draft);s.draft=null}s.mode='';quickInput.value='';s.uncertain=false;quickStatus('Ajuste anterior confirmado sin repetirlo.')}
+    else if(confirm('Windows muestra '+stockFmt(review?.stock)+'. Verifica físicamente el producto. ¿Cerrar la revisión anterior sin modificar stock?')){clearPendingCount(s.code);s.uncertain=false;}
+   }catch(e){quickStatus(e.message);return}finally{quickBusy=false;paintQuick()}
+  }
+  if(quick===s){if(s.mode&&!s.live){quickStatus('Guarda la cantidad local primero o regresa antes de actualizar.');return}void refreshQuick()}
+ });
+ qk('[data-discard]').addEventListener('click',()=>{const s=quick;if(!s||quickBusy||s.uncertain||!s.draft||s.draft.submitted)return;if(!confirm('¿Descartar solo el ajuste guardado en este teléfono? No cambia el stock de Windows.'))return;try{removeDraft(s.code,s.draft);s.draft=null;quickStatus('Borrador descartado.');paintQuick()}catch(e){quickStatus(e.message)}});
+ qk('[data-review]').addEventListener('click',async()=>{
+  const s=quick;if(!s||quickBusy||counting||!s.draft||!s.live||s.uncertain)return;
+  quickBusy=true;counting=true;paintQuick();
+  try{
+   await refresh();if(!quickAuthorized()||quick!==s)throw Error('Caja sin autorización.');
+   const d=getDraft(s.code);if(JSON.stringify(d)!==JSON.stringify(s.draft))throw Error('Cambió el borrador.');
+   const ref=writableReference(s.code);
+   if(Number(window.NAVARRO_PRINT_SILENCIOSA?.productosPendientes?.()?.[s.code]||0)>0)throw Error('Sincroniza primero las ventas pendientes de este material.');
+   if(d.submitted)throw Error('Este ajuste ya se intentó enviar. Verifica físicamente el stock y resuelve el acuse antes de aplicar otro.');
+   const qty=d.mode==='set'?d.qty:quickTarget(d.mode,String(d.qty),ref);
+   if(!confirm('Existencia actual: '+stockFmt(ref.stock)+'\nAjuste local: '+({set:'Total físico',add:'Entrada',subtract:'Salida'}[d.mode])+' '+stockFmt(d.qty)+'\nResultado: '+stockFmt(qty)+'\nVerifica que no se haya contado o registrado dos veces. ¿Aplicar ahora?'))return;
+   // Persistir el intento antes de cualquier escritura; nunca recalcular un movimiento enviado.
+   const marked={...d,submitted:true,target:qty};const k=draftKey(s.code),raw=JSON.stringify(marked);localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se guardó el intento.');s.draft=marked;
+   await confirmVersionedCount(s.code,qty,ref,s.name);
+   removeDraft(s.code,marked);s.draft=null;s.ref=writableReference(s.code);quickStatus('✓ Ajuste local confirmado en Windows.');void refreshPublic();
+  }catch(e){s.uncertain=!!pendingCount(s.code);quickStatus(e.message||'No se confirmó el ajuste; se conserva.')}
+  finally{quickBusy=false;counting=false;paintQuick()}
+ });
  for(const btn of quickMask.querySelectorAll('[data-mode]'))btn.addEventListener('click',()=>{
   if(!quick||quickBusy||btn.disabled)return;quick.mode=btn.dataset.mode;quickInput.value='';
   qk('[data-quantity-label]').textContent=quick.mode==='add'?'Cantidad que entra':quick.mode==='subtract'?'Cantidad que sale':'Existencia física total';
-  quickStatus('');paintQuick();try{quickInput.focus({preventScroll:true})}catch{quickInput.focus()}
+  quickStatus(quick.live?'':'Se guardará localmente, pendiente de revisar en Windows.');paintQuick();try{quickInput.focus({preventScroll:true})}catch{quickInput.focus()}
  });
- quickInput.addEventListener('input',()=>{if(!quick||quickBusy)return;try{quickTarget(quick.mode,quickInput.value,quick.ref);quickStatus('')}catch(e){quickStatus(quickInput.value.trim()?e.message:'')}paintQuick()});
+ quickInput.addEventListener('input',()=>paintQuick());
  quickForm.addEventListener('submit',async e=>{
-  e.preventDefault();if(!quick||quickBusy||counting||quick.uncertain)return;
-  const session=quick;let qty;try{qty=quickTarget(session.mode,quickInput.value,session.ref)}catch(err){quickStatus(err.message);return}
+  e.preventDefault();if(!quick||quickBusy||counting||quick.uncertain||quick.draft)return;
+  const s=quick;let qty,amount;try{amount=draftAmount(quickInput.value);if(s.mode!=='set'&&amount<=0)throw Error('La cantidad debe ser mayor que cero.');if(s.live)qty=quickTarget(s.mode,quickInput.value,s.ref)}catch(err){quickStatus(err.message);return}
+  if(!s.live){try{s.draft=saveDraft(s.code,s.name,s.mode,amount,s.ref);s.mode='';quickInput.value='';quickStatus('✓ Ajuste guardado en este teléfono. Pendiente de revisar cuando Windows esté encendido.');paintQuick();if(!s.querying)void refreshQuick()}catch(e){quickStatus(e.message)}return}
   quickBusy=true;counting=true;quickStatus('Confirmando existencia con Windows…');paintQuick();
   let writeStarted=false;
   try{
-   if(!session.ref?.known||windowsFailed||!windowsAt||Date.now()-Date.parse(windowsAt)>120000)await refresh();
-   if(!quickAuthorized()||session.box!==box||session.url!==printer()?.url)throw Error('Cambió la caja o vinculación. Vuelve a consultar.');
-   const current=writableReference(session.code);
-   if(!sameReference(session.ref,current)){
-    session.ref=current;session.uncertain=true;quickStatus('Otra caja modificó la existencia. Se conserva tu cantidad; actualiza y revisa el resultado antes de confirmar.');return;
-   }
-   writeStarted=true;
-   const outcome=await confirmVersionedCount(session.code,qty,current,session.name);
-   session.ref=writableReference(session.code);session.mode='';quickInput.value='';quickStatus(outcome.unchanged?'✓ La existencia ya coincide en Windows.':'✓ Existencia guardada en Windows.');
-   // No mantener bloqueada la ventana por una descarga completa después de la confirmación.
-   void refreshPublic();
-  }catch(err){session.uncertain=true;if(writeStarted){/* conservar cantidad y operación para revisar */}quickStatus((err.message||'No se pudo confirmar el ajuste.')+(writeStarted?' Consulta la existencia antes de repetir; no se reenviará automáticamente.':' No se envió el ajuste. Actualiza la existencia para continuar.'));}
+   if(!s.ref?.known||windowsFailed||!windowsAt||Date.now()-Date.parse(windowsAt)>120000)await refresh();
+   if(!quickAuthorized()||s.box!==box||s.url!==printer()?.url)throw Error('Cambió la vinculación.');
+   if(Number(window.NAVARRO_PRINT_SILENCIOSA?.productosPendientes?.()?.[s.code]||0)>0)throw Error('Sincroniza primero las ventas pendientes de este material.');
+   const current=writableReference(s.code);
+   if(!sameReference(s.ref,current)){s.ref=current;quickStatus('Otra caja modificó la existencia. Revisa el resultado antes de confirmar.');return;}
+   writeStarted=true;const outcome=await confirmVersionedCount(s.code,qty,current,s.name);
+   s.ref=writableReference(s.code);s.mode='';quickInput.value='';quickStatus(outcome.unchanged?'✓ La existencia ya coincide.':'✓ Existencia guardada en Windows.');void refreshPublic();
+  }catch(err){s.uncertain=!!pendingCount(s.code);if(!s.uncertain&&(windowsFailed||!window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.()?.confirmado)){s.live=false;s.ref=localRef(s.code);quickStatus('Windows no disponible. Tu cantidad se conserva; puedes guardar el ajuste localmente.')}else quickStatus(err.message+(writeStarted?' · Revisa antes de repetir.':''))}
   finally{counting=false;quickBusy=false;paintQuick()}
  });
  document.addEventListener('keydown',e=>{
@@ -515,6 +574,13 @@
  let previousRoute='';window.addEventListener('navarro:puente-estado',()=>{const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();if(t?.confirmado&&t.modo!==previousRoute){previousRoute=t.modo;reconnectStock()}else if(t?.estado==='sin-respuesta')previousRoute=''});
  navigator.connection?.addEventListener?.('change',reconnectStock);
  window.addEventListener('offline',()=>{windowsFailed=true;publicFailed=true;nextPrivate=0;nextPublic=0;paint();notifyStock()});
+ const draftNotice=document.createElement('section');draftNotice.style.cssText='margin:8px 0;padding:10px;border:1px solid #c8dbcd;border-radius:10px;background:#f4f8f5;color:#20543b;font:13px system-ui';draftNotice.hidden=true;
+ const draftTitle=document.createElement('button');draftTitle.type='button';draftTitle.style.cssText='width:100%;min-height:42px;font-weight:800;color:#205e40;background:white;border:1px solid #b7d9c8;border-radius:8px';draftNotice.append(draftTitle);
+ const draftList=document.createElement('div');draftList.hidden=true;draftNotice.append(draftList);(document.getElementById('filters')||document.body.firstElementChild)?.after(draftNotice);
+ draftTitle.onclick=()=>{draftList.hidden=!draftList.hidden;paintDraftNotice()};
+ function paintDraftNotice(){let rows=[];try{rows=stockDrafts()}catch{draftNotice.hidden=false;draftTitle.textContent='Ajustes locales por revisar';return}draftNotice.hidden=!rows.length;draftTitle.textContent='Ajustes de stock pendientes: '+rows.length;if(draftList.hidden)return;draftList.replaceChildren();for(const d of rows){const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;min-height:44px;margin:5px 0;text-align:left';b.textContent=d.name+' · '+({set:'Total',add:'Entrada',subtract:'Salida'}[d.mode])+' '+stockFmt(d.qty);b.onclick=()=>openQuick(d.code,d.name);draftList.append(b)}}
+ window.addEventListener('storage',e=>{if(e.key?.startsWith(DRAFT_PREFIX)){schedulePaint();paintDraftNotice()}});
+ setInterval(paintDraftNotice,2000);paintDraftNotice();
  paint();automaticStock();
  setInterval(()=>{automaticStock();if(!document.hidden)paint();},15000);
  window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,consultarAjustePendiente:reconcileCount,ajustePendiente:code=>{try{return pendingCount(code)}catch{return null}},resolverAjustePendiente:async code=>{await ensure();verifyCountBox();const review=await reconcileCount(code);if(review&&!review.applied){if(!confirm('Windows muestra '+review.stock+'. ¿Has verificado físicamente el producto y quieres cerrar la revisión del ajuste anterior? Esto no modifica stock.'))return false;clearPendingCount(code)}return true},prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
