@@ -379,7 +379,7 @@
   return {box:v.caja,deviceId:d.deviceId,url:p.url};
  }
  function draftKey(code,id=draftIdentity()){return id?DRAFT_PREFIX+id.deviceId+':'+id.box+':'+code:null}
- function validDraft(d,id,code){return d&&d.box===id.box&&d.deviceId===id.deviceId&&d.url===id.url&&d.code===code&&codeRE.test(code)&&!['00000','7777000010'].includes(code)&&Number.isFinite(d.qty)&&d.qty>=0&&d.qty<=100000000&&Math.abs(d.qty*1000-Math.round(d.qty*1000))<1e-5&&['set','add','subtract'].includes(d.mode)&&typeof d.name==='string'&&typeof d.at==='string'}
+ function validDraft(d,id,code){return d&&d.box===id.box&&d.deviceId===id.deviceId&&d.url===id.url&&d.code===code&&codeRE.test(code)&&!['00000','7777000010'].includes(code)&&Number.isFinite(d.qty)&&d.qty>=0&&d.qty<=100000000&&Math.abs(d.qty*1000-Math.round(d.qty*1000))<1e-5&&['set','add','subtract'].includes(d.mode)&&(d.mode==='set'||d.qty>0)&&typeof d.name==='string'&&typeof d.at==='string'}
  function getDraft(code){const id=draftIdentity(),k=draftKey(code,id);if(!k)return null;const raw=localStorage.getItem(k);if(raw===null)return null;const d=JSON.parse(raw);if(!validDraft(d,id,code))throw Error('Borrador de stock inválido; se conserva sin cambios.');return d}
  function stockDrafts(){const id=draftIdentity();if(!id)return [];const prefix=DRAFT_PREFIX+id.deviceId+':'+id.box+':';return Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>getDraft(k.slice(prefix.length))).filter(Boolean).sort((a,b)=>a.at.localeCompare(b.at))}
  function saveDraft(code,name,mode,qty,ref){
@@ -390,9 +390,9 @@
   const d={...id,code,name:String(name||code).slice(0,200),mode,qty,base:Number.isFinite(ref?.stock)?ref.stock:null,at:new Date().toISOString()};
   if(!validDraft(d,id,code))throw Error('Cantidad inválida.');
   const raw=JSON.stringify(d);localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se confirmó el guardado local.');
-  schedulePaint();return d;
+  schedulePaint();paintDraftNotice();return d;
  }
- function removeDraft(code,expected){const k=draftKey(code);if(!k||JSON.stringify(getDraft(code))!==JSON.stringify(expected))throw Error('Cambió el ajuste local. Revisa de nuevo.');localStorage.removeItem(k);schedulePaint()}
+ function removeDraft(code,expected){const k=draftKey(code);if(!k||JSON.stringify(getDraft(code))!==JSON.stringify(expected))throw Error('Cambió el ajuste local. Revisa de nuevo.');localStorage.removeItem(k);schedulePaint();paintDraftNotice()}
  function draftPreview(d){if(d.mode==='set')return d.qty;if(!Number.isFinite(d.base))return null;const n=Math.round((d.base+(d.mode==='add'?d.qty:-d.qty))*1000)/1000;return n>=0&&n<=100000000?n:null}
  function localRef(code){const s=stockReader()(code);return {stock:s.stock,source:s.source,known:false,confirmed:false,version:null,negative:s.negative}}
  const quickMask=document.createElement('div');quickMask.id='nv3136-stock-mask';quickMask.hidden=true;
@@ -430,8 +430,8 @@
   for(const btn of quickMask.querySelectorAll('[data-mode]'))btn.disabled=quickBusy||!authorized||!!draft||quick.uncertain||(!local&&btn.dataset.mode!=='set'&&!relative);
   qk('[data-close]').disabled=quickBusy;qk('[data-back]').disabled=quickBusy;quickInput.disabled=quickBusy;
   qk('[data-retry]').hidden=quick.live&&!quick.uncertain&&!quick.querying;qk('[data-retry]').disabled=quickBusy||quick.querying;
-  qk('[data-review]').hidden=!draft||!quick.live||quick.uncertain;qk('[data-review]').disabled=quickBusy;
-  qk('[data-discard]').hidden=!draft||quick.uncertain||!!draft.submitted;qk('[data-discard]').disabled=quickBusy;
+  qk('[data-review]').hidden=!draft||!quick.live||quick.uncertain||!!draft.submitted;qk('[data-review]').disabled=quickBusy;
+  qk('[data-discard]').hidden=!draft||quick.uncertain||!!draft.submitted&&!quick.live;qk('[data-discard]').textContent=draft?.submitted?'Cerrar revisión del ajuste':'Descartar ajuste local';qk('[data-discard]').disabled=quickBusy;
   quickForm.hidden=!quick.mode;qk('[data-modes]').hidden=!!quick.mode||!!draft;
   let target=null,valid=false;try{if(quick.mode){if(local){const n=draftAmount(quickInput.value);valid=quick.mode==='set'||n>0;target=valid?draftPreview({mode:quick.mode,qty:n,base:ref?.stock}):null}else{target=quickTarget(quick.mode,quickInput.value,ref);valid=true}}}catch{}
   qk('[data-result]').textContent=target===null?'—':stockFmt(target)+(local?' (estimado)':'');
@@ -444,14 +444,14 @@
   const current=()=>quick===session&&epoch===quickEpoch;
   let timeout;try{
    await Promise.race([refresh(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Windows no está disponible ahora.')),3500)})]);
-   if(!current()||!quickAuthorized())return;
+   if(!current())return;if(!quickAuthorized())throw Error('Caja sin autorización.');
    // Never replace the reference under an in-progress quantity entry.
    if(session.mode&&!session.live)return;
    session.live=true;session.box=box;session.url=printer()?.url;session.ref=writableReference(session.code);session.uncertain=false;
    if(pendingCount(session.code)){
     session.uncertain=true;
     quickStatus('Ajuste anterior enviado sin acuse. Pulsa Actualizar existencia para verificarlo.');
-   }else if(session.draft)quickStatus('Ajuste local guardado. Revisa la existencia actual antes de aplicarlo.');
+   }else if(session.draft)quickStatus(session.draft.submitted?'Ajuste con intento anterior. Verifica el stock físico y cierra la revisión; no se repetirá.':'Ajuste local guardado. Revisa la existencia actual antes de aplicarlo.');
    else quickStatus('Elige cómo quieres ajustar la existencia.');
   }catch(e){if(current()&&!session.live)quickStatus(session.draft?'Ajuste local conservado. Revisa cuando Windows esté disponible.':'Windows no disponible. Puedes guardar un ajuste local sin esperar.')}
   finally{clearTimeout(timeout);if(current()){session.querying=false;paintQuick()}}
@@ -464,7 +464,7 @@
   quick={code,name:String(name||code),ref:live?writableReference(code):localRef(code),live,mode:'',uncertain,draft,querying:false,box,url:printer()?.url};quickMask.hidden=false;
   quickInput.value='';qk('[data-name]').textContent=quick.name;qk('[data-code]').textContent='Código '+code;
   quickStatus(uncertain?'Ajuste anterior por verificar.':draft?'Ajuste local pendiente: '+({set:'total físico',add:'entrada',subtract:'salida'}[draft.mode])+' '+stockFmt(draft.qty):live?'Elige cómo quieres ajustar la existencia.':draftIdentity()?'Puedes guardar cambios en este teléfono aunque Windows esté apagado.':'Conecta Windows una vez para reconocer la caja.');
-  paintQuick();if(!live)void refreshQuick();return true;
+  paintQuick();if(!live||draft||uncertain)void refreshQuick();return true;
  }
  function closeQuick(){if(quickBusy)return;if(quick?.mode&&quickInput.value.trim()&&!confirm('¿Cerrar sin guardar esta cantidad?'))return;quickEpoch++;quick=null;quickMask.hidden=true;}
  qk('[data-close]').addEventListener('click',closeQuick);
@@ -480,7 +480,7 @@
   }
   if(quick===s){if(s.mode&&!s.live){quickStatus('Guarda la cantidad local primero o regresa antes de actualizar.');return}void refreshQuick()}
  });
- qk('[data-discard]').addEventListener('click',()=>{const s=quick;if(!s||quickBusy||s.uncertain||!s.draft||s.draft.submitted)return;if(!confirm('¿Descartar solo el ajuste guardado en este teléfono? No cambia el stock de Windows.'))return;try{removeDraft(s.code,s.draft);s.draft=null;quickStatus('Borrador descartado.');paintQuick()}catch(e){quickStatus(e.message)}});
+ qk('[data-discard]').addEventListener('click',()=>{const s=quick;if(!s||quickBusy||s.uncertain||!s.draft||s.draft.submitted&&!s.live)return;if(!confirm(s.draft.submitted?'¿Ya verificaste físicamente el producto y su existencia en Windows? Cerrar esta revisión no enviará ni repetirá ningún ajuste.':'¿Descartar solo el ajuste guardado en este teléfono? No cambia el stock de Windows.'))return;try{removeDraft(s.code,s.draft);s.draft=null;quickStatus('Borrador descartado.');paintQuick()}catch(e){quickStatus(e.message)}});
  qk('[data-review]').addEventListener('click',async()=>{
   const s=quick;if(!s||quickBusy||counting||!s.draft||!s.live||s.uncertain)return;
   quickBusy=true;counting=true;paintQuick();
