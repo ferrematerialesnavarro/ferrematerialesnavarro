@@ -306,6 +306,7 @@
   }
   const current=writableReference(code);
   if(!sameReference(reference,current))throw Error('La existencia cambió. Actualiza la referencia antes de guardar.');
+  if(current.known&&current.stock===qty)return {ok:true,unchanged:true,box,stock:qty};
   const version=crypto.randomUUID();
   savePendingCount(code,{version,qty,previous:reference.version,at:new Date().toISOString()});
   let result;
@@ -417,6 +418,7 @@
    if(pendingCount(session.code)){
     const review=await reconcileCount(session.code);session.ref=writableReference(session.code);
     if(!review.applied){session.uncertain=true;quickStatus('Ajuste anterior sin acuse. Windows muestra '+stockFmt(review.stock)+'. Revisa físicamente antes de resolverlo.');return;}
+    session.mode='';quickInput.value='';quickStatus('✓ Ajuste anterior confirmado en Windows. No se repitió.');return;
    }
    quickStatus(relativeAllowed(session.ref)?'Elige cómo quieres ajustar la existencia.':'Aún no hay existencia privada confirmada. Establece el conteo físico exacto primero.');
   }catch(e){if(quick===session){session.uncertain=true;quickStatus(e.message||'No se pudo consultar Windows.');}}
@@ -432,7 +434,7 @@
  qk('[data-close]').addEventListener('click',closeQuick);
  quickMask.addEventListener('click',e=>{if(e.target===quickMask)closeQuick()});
  qk('[data-back]').addEventListener('click',()=>{if(!quick||quickBusy)return;quick.mode='';quickInput.value='';quickStatus('Elige cómo quieres ajustar la existencia.');paintQuick()});
- qk('[data-retry]').addEventListener('click',()=>{if(quick&&!quickBusy)void refreshQuick()});
+ qk('[data-retry]').addEventListener('click',async()=>{if(!quick||quickBusy)return;const session=quick;if(pendingCount(session.code)){quickBusy=true;paintQuick();try{await ensure();if(!quickAuthorized())throw Error('Caja sin autorización');const review=await reconcileCount(session.code);if(review&&!review.applied){if(!confirm('Windows muestra '+stockFmt(review.stock)+'. ¿Ya verificaste físicamente el producto y quieres cerrar la revisión anterior? No se modificará stock.'))return;clearPendingCount(session.code)}session.mode='';quickInput.value='';}catch(e){quickStatus(e.message);return}finally{quickBusy=false;paintQuick()}}if(quick===session)void refreshQuick()});
  for(const btn of quickMask.querySelectorAll('[data-mode]'))btn.addEventListener('click',()=>{
   if(!quick||quickBusy||btn.disabled)return;quick.mode=btn.dataset.mode;quickInput.value='';
   qk('[data-quantity-label]').textContent=quick.mode==='add'?'Cantidad que entra':quick.mode==='subtract'?'Cantidad que sale':'Existencia física total';
