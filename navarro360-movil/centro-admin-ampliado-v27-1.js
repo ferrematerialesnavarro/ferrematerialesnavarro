@@ -15,7 +15,7 @@ const ORIGINAL=new Map(DB.filter(r=>Array.isArray(r)&&/^\d{5,30}$/.test(String(r
 const DRAFT_KEY='navarro360-admin-propuestas-v27';
 const PAIR_KEY='navarro360_print_bridge_pair_v1';
 const DEVICE_KEY='navarro-inventario-device-v22';
-const NAMES=new Set(['COMPUTADORA','PABLO','DIANA','GOLI']);
+const NAMES=new Set(['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS']);
 const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').replace(/\s+/g,' ').trim();
 const value=x=>Number.isFinite(Number(x))?Number(x):null;
 let allowed=false,box='',reason='',tab='resumen',term='',filter='all',external=[],lastPublic=null,editCode='',busy=false;
@@ -107,7 +107,7 @@ async function authorize(){
   const res=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.p.url.replace(/\/$/,'')+'/inventario',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,action:'check'}),signal:AbortSignal.timeout(12000)});
   const data=await res.json();
   const name=String(data.box||'').toUpperCase();
-  if(!res.ok||data.ok!==true||!NAMES.has(name))throw Error(res.status===403?'El servidor no reconoce este teléfono entre las cuatro cajas.':data.error||'No se pudo validar la caja.');
+  if(!res.ok||data.ok!==true||!NAMES.has(name))throw Error(res.status===403?'El servidor no reconoce este teléfono entre las cajas autorizadas.':data.error||'No se pudo validar la caja.');
   allowed=true;box=name;reason='Caja confirmada por Inventario V22 de Windows. Los cambios del catálogo original siguen en modo propuesta.';
  }catch(e){reason='Sin autorización: '+String(e.message||'No se pudo contactar Windows').slice(0,220);}
  renderPermissions();renderCatalog();return allowed;
