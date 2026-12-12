@@ -10,7 +10,7 @@
  if(window.NAVARRO_ACCESO_ADMIN_V272)return;
  const DEST='./administracion.html?v=272';
  const STORAGE='navarro360_print_bridge_pair_v1';
- const NAMES=new Set(['COMPUTADORA','PABLO','DIANA','GOLI']);
+ const NAMES=new Set(['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS']);
  const RE_TOKEN=/^[a-f0-9]{64}$/;
  const RE_URL=/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/;
  let listLink=null,menuLink=null,lastMode='';
