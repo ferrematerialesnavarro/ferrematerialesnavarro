@@ -279,27 +279,58 @@
   if(!admin?.autorizado||String(admin.caja).toUpperCase()!==String(box).toUpperCase()||!BOXES.includes(box))throw Error('Caja sin autorización');
  }
  async function preparePhysical(code){
-  if(!codeRE.test(code)||code==='00000')throw Error('Código no válido');
+  if(!codeRE.test(code)||['00000','7777000010'].includes(code))throw Error('Código no válido');
   await refresh();verifyCountBox();
   return writableReference(code);
+ }
+ // La versión de referencia es comprobada por Windows en la escritura (CAS).
+ // No descargar otra vez el catálogo completo si ya existe una referencia privada vigente.
+ const countPendingPrefix='navarro-v3152-conteo-pendiente:';
+ function pendingKey(code){const p=printer(),d=device();return countPendingPrefix+p?.url+':'+d.deviceId+':'+code}
+ function pendingCount(code){const raw=localStorage.getItem(pendingKey(code));return raw?JSON.parse(raw):null}
+ function savePendingCount(code,entry){const k=pendingKey(code),raw=JSON.stringify(entry);localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se guardó la protección del ajuste. No se envió nada.')}
+ function clearPendingCount(code){localStorage.removeItem(pendingKey(code))}
+ function validateCountAck(result,code,qty,version){const r=result?.row;if(!Array.isArray(r)||r[0]!==code||r[1]!==qty||r[2]!==version)throw Error('Windows no devolvió el comprobante exacto del ajuste. Consulta antes de repetir.')}
+ async function reconcileCount(code){
+  const pending=pendingCount(code);if(!pending)return null;
+  await refresh();const current=writableReference(code);
+  if(current.version===pending.version&&current.stock===pending.qty){clearPendingCount(code);return {applied:true,stock:current.stock,box,version:current.version}}
+  // No repetir ni desechar automáticamente un ajuste de resultado incierto.
+  return {applied:false,stock:current.stock,version:current.version,expected:pending.qty};
+ }
+ async function confirmVersionedCount(code,qty,reference,name){
+  if(pendingCount(code)){
+   const review=await reconcileCount(code);
+   if(review?.applied&&review.stock===qty)return {ok:true,stock:qty,box,recovered:true};
+   throw Error('Hay un ajuste anterior por verificar. Consulta la existencia y resuelve ese ajuste antes de continuar.');
+  }
+  const current=writableReference(code);
+  if(!sameReference(reference,current))throw Error('La existencia cambió. Actualiza la referencia antes de guardar.');
+  const version=crypto.randomUUID();
+  savePendingCount(code,{version,qty,previous:reference.version,at:new Date().toISOString()});
+  let result;
+  try{result=await post({action:'count',code,qty,previous:reference.version,version});validateCountAck(result,code,qty,version)}
+  catch(e){
+   // 409 significa que Windows rechazó esta versión; no se aplicó el ajuste.
+   if(e.status===409)clearPendingCount(code);
+   throw e;
+  }
+  acceptedCount(code,qty,version);
+  clearPendingCount(code);
+  window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name:String(name||code),before:reference.stock,after:qty,box,eventId:version}}));
+  void refresh().catch(()=>{});
+  return {ok:true,box,stock:qty};
  }
  let counting=false;
  async function applyPhysical(code,qty,reference,name){
   if(counting)throw Error('Hay otro ajuste en curso');
-  if(!codeRE.test(code)||code==='00000'||typeof qty!=='number'||!Number.isFinite(qty)||qty<0||qty>100000000||Math.abs(qty*1000-Math.round(qty*1000))>1e-5)throw Error('Cantidad de conteo inválida');
+  if(!codeRE.test(code)||['00000','7777000010'].includes(code)||typeof qty!=='number'||!Number.isFinite(qty)||qty<0||qty>100000000||Math.abs(qty*1000-Math.round(qty*1000))>1e-5)throw Error('Cantidad de conteo inválida');
   counting=true;
   try{
-   const current=await preparePhysical(code);
-   if(!sameReference(reference,current))throw Error('La existencia cambió durante la confirmación. Pulsa Confirmar ajuste nuevamente para revisar el valor actual. Tu cantidad sigue guardada.');
-   if(current.known&&current.stock===qty)return {ok:true,unchanged:true,box,stock:qty};
-   const version=crypto.randomUUID();
-   try{await post({action:'count',code,qty,previous:current.version,version});}
-   catch(e){if(!e.status)throw Error('No se confirmó el ajuste. Consulta el stock antes de repetir; el conteo se conserva.');throw e;}
-   // Actualizar la ficha inmediatamente tras la respuesta exitosa de Windows.
-   acceptedCount(code,qty,version);
-   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name:String(name||code),before:current.stock,after:qty,box,eventId:version}}));
-   try{await refresh()}catch{}
-   return {ok:true,box,stock:qty};
+   await ensure();verifyCountBox();
+   if(!reference||!reference.known||windowsFailed||!windowsAt||Date.now()-Date.parse(windowsAt)>120000)await refresh();
+   verifyCountBox();
+   return await confirmVersionedCount(code,qty,reference,name);
   }finally{counting=false;}
  }
 
@@ -377,12 +408,16 @@
  }
  async function refreshQuick(){
   const session=quick,epoch=++quickEpoch;if(!session)return;
-  quickBusy=true;session.ref=null;session.mode='';session.uncertain=false;quickInput.value='';quickStatus('Consultando existencia en Windows…');paintQuick();
+  quickBusy=true;session.ref=null;session.uncertain=false;quickStatus('Consultando existencia en Windows…');paintQuick();
   try{
-   await ensure();await refresh();
+   await refresh();
    if(quick!==session||epoch!==quickEpoch)return;
    if(!quickAuthorized())throw Error('Caja sin autorización.');
    session.box=box;session.url=printer()?.url;session.ref=writableReference(session.code);
+   if(pendingCount(session.code)){
+    const review=await reconcileCount(session.code);session.ref=writableReference(session.code);
+    if(!review.applied){session.uncertain=true;quickStatus('Ajuste anterior sin acuse. Windows muestra '+stockFmt(review.stock)+'. Revisa físicamente antes de resolverlo.');return;}
+   }
    quickStatus(relativeAllowed(session.ref)?'Elige cómo quieres ajustar la existencia.':'Aún no hay existencia privada confirmada. Establece el conteo físico exacto primero.');
   }catch(e){if(quick===session){session.uncertain=true;quickStatus(e.message||'No se pudo consultar Windows.');}}
   finally{if(quick===session){quickBusy=false;paintQuick()}}
@@ -410,22 +445,19 @@
   quickBusy=true;counting=true;quickStatus('Confirmando existencia con Windows…');paintQuick();
   let writeStarted=false;
   try{
-   await refresh();
+   if(!session.ref?.known||windowsFailed||!windowsAt||Date.now()-Date.parse(windowsAt)>120000)await refresh();
    if(!quickAuthorized()||session.box!==box||session.url!==printer()?.url)throw Error('Cambió la caja o vinculación. Vuelve a consultar.');
    const current=writableReference(session.code);
    if(!sameReference(session.ref,current)){
-    session.ref=current;session.mode='';quickInput.value='';quickStatus('Otra caja modificó la existencia. Revisa el nuevo valor y elige la operación otra vez.');return;
+    session.ref=current;session.uncertain=true;quickStatus('Otra caja modificó la existencia. Se conserva tu cantidad; actualiza y revisa el resultado antes de confirmar.');return;
    }
    if(current.known&&current.stock===qty){session.mode='';quickInput.value='';quickStatus('La existencia ya coincide. No se realizó otro ajuste.');return;}
-   const version=crypto.randomUUID();
    writeStarted=true;
-   await post({action:'count',code:session.code,qty,previous:current.version,version});
-   acceptedCount(session.code,qty,version);
-   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code:session.code,name:session.name,before:current.stock,after:qty,box,eventId:version}}));
+   await confirmVersionedCount(session.code,qty,current,session.name);
    session.ref=writableReference(session.code);session.mode='';quickInput.value='';quickStatus('✓ Existencia guardada en Windows.');
    // No mantener bloqueada la ventana por una descarga completa después de la confirmación.
-   void refresh().catch(()=>{});void refreshPublic();
-  }catch(err){session.uncertain=true;if(writeStarted){session.mode='';quickInput.value='';}quickStatus((err.message||'No se pudo confirmar el ajuste.')+(writeStarted?' Consulta la existencia antes de repetir; no se reenviará automáticamente.':' No se envió el ajuste. Actualiza la existencia para continuar.'));}
+   void refreshPublic();
+  }catch(err){session.uncertain=true;if(writeStarted){/* conservar cantidad y operación para revisar */}quickStatus((err.message||'No se pudo confirmar el ajuste.')+(writeStarted?' Consulta la existencia antes de repetir; no se reenviará automáticamente.':' No se envió el ajuste. Actualiza la existencia para continuar.'));}
   finally{counting=false;quickBusy=false;paintQuick()}
  });
  document.addEventListener('keydown',e=>{
@@ -482,5 +514,5 @@
  window.addEventListener('offline',()=>{windowsFailed=true;publicFailed=true;nextPrivate=0;nextPublic=0;paint();notifyStock()});
  paint();automaticStock();
  setInterval(()=>{automaticStock();if(!document.hidden)paint();},15000);
- window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
+ window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,consultarAjustePendiente:reconcileCount,ajustePendiente:code=>{try{return pendingCount(code)}catch{return null}},resolverAjustePendiente:async code=>{await ensure();verifyCountBox();const review=await reconcileCount(code);if(review&&!review.applied){if(!confirm('Windows muestra '+review.stock+'. ¿Has verificado físicamente el producto y quieres cerrar la revisión del ajuste anterior? Esto no modifica stock.'))return false;clearPendingCount(code)}return true},prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
 })();
