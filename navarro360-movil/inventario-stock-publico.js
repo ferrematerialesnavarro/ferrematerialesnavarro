@@ -304,18 +304,20 @@
    if(review?.applied&&review.stock===qty)return {ok:true,stock:qty,box,recovered:true};
    throw Error('Hay un ajuste anterior por verificar. Consulta la existencia y resuelve ese ajuste antes de continuar.');
   }
-  const current=writableReference(code);
+  let current=writableReference(code);
+  if(current.known&&current.stock===qty){await refresh();current=writableReference(code)}
   if(!sameReference(reference,current))throw Error('La existencia cambió. Actualiza la referencia antes de guardar.');
   if(current.known&&current.stock===qty)return {ok:true,unchanged:true,box,stock:qty};
-  const version=crypto.randomUUID();
+  const identity=pendingKey(code),originalBox=box,version=crypto.randomUUID();
   savePendingCount(code,{version,qty,previous:reference.version,at:new Date().toISOString()});
   let result;
   try{result=await post({action:'count',code,qty,previous:reference.version,version});validateCountAck(result,code,qty,version)}
   catch(e){
    // 409 significa que Windows rechazó esta versión; no se aplicó el ajuste.
-   if(e.status===409)clearPendingCount(code);
+   if(e.status===409&&identity===pendingKey(code))clearPendingCount(code);
    throw e;
   }
+  if(identity!==pendingKey(code)||originalBox!==box)throw Error('La caja cambió durante el ajuste. Se conservó el comprobante pendiente en la caja original.');
   acceptedCount(code,qty,version);
   clearPendingCount(code);
   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name:String(name||code),before:reference.stock,after:qty,box,eventId:version}}));
@@ -453,10 +455,9 @@
    if(!sameReference(session.ref,current)){
     session.ref=current;session.uncertain=true;quickStatus('Otra caja modificó la existencia. Se conserva tu cantidad; actualiza y revisa el resultado antes de confirmar.');return;
    }
-   if(current.known&&current.stock===qty){session.mode='';quickInput.value='';quickStatus('La existencia ya coincide. No se realizó otro ajuste.');return;}
    writeStarted=true;
-   await confirmVersionedCount(session.code,qty,current,session.name);
-   session.ref=writableReference(session.code);session.mode='';quickInput.value='';quickStatus('✓ Existencia guardada en Windows.');
+   const outcome=await confirmVersionedCount(session.code,qty,current,session.name);
+   session.ref=writableReference(session.code);session.mode='';quickInput.value='';quickStatus(outcome.unchanged?'✓ La existencia ya coincide en Windows.':'✓ Existencia guardada en Windows.');
    // No mantener bloqueada la ventana por una descarga completa después de la confirmación.
    void refreshPublic();
   }catch(err){session.uncertain=true;if(writeStarted){/* conservar cantidad y operación para revisar */}quickStatus((err.message||'No se pudo confirmar el ajuste.')+(writeStarted?' Consulta la existencia antes de repetir; no se reenviará automáticamente.':' No se envió el ajuste. Actualiza la existencia para continuar.'));}
