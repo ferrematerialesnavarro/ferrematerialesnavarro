@@ -132,7 +132,7 @@ function ensureOverlay(){
  countEl('draft').addEventListener('click',()=>void commitCount(false));
  countEl('cancel').addEventListener('click',()=>void skipCount());
  countEl('retry').addEventListener('click',()=>void queryCount());
- countEl('qty').addEventListener('input',paintCount);
+ countEl('qty').addEventListener('input',()=>{if(countSelection)countSelection.persisted=false;paintCount()});
  overlay.querySelector('#nav-scan-close').addEventListener('click',()=>void close());
  overlay.querySelector('#nav-scan-repeat').addEventListener('click',()=>void repeatLast());
  overlay.querySelector('#nv3115-scan-pay').addEventListener('click',async()=>{
@@ -323,7 +323,7 @@ function selectCount(p){
  void queryCount();
 }
 async function queryCount(){
- const s=countSelection,token=session,epoch=++countLookup;if(!s||countWorking||s.pending||s.querying)return;
+ const s=countSelection,token=session;if(!s||countWorking||s.pending||s.querying)return;const epoch=++countLookup;
  s.ref=null;s.querying=true;s.note='';paintCount();
  try{
   const ref=await inventoryTarget().consultarContinuo(s.context);
@@ -338,7 +338,7 @@ function finishCount(msg){
  countEl('qty').blur();countEl('count').hidden=true;overlay.classList.remove('nv3153-capturing');
  overlay.querySelector('#nav-scan-close').disabled=false;
  nextAllowedAt=Date.now()+MIN_BETWEEN_PRODUCTS_MS;
- updateProgress();setStatus(msg);playSuccessSound();
+ updateProgress();setStatus(msg);playSuccessSound();if(isiPhone())void recoverCamera();
 }
 function skipCount(){
  const s=countSelection;if(!s||countWorking)return;
@@ -621,6 +621,7 @@ async function open(mode=false){
  countSelection=null;countWorking=false;countLookup++;countConfirmed=0;countDrafts=0;countEl('count').hidden=true;overlay.classList.remove('nv3153-capturing');
  overlay.style.zIndex=inventoryMode?'2147483646':'';
  overlay.querySelector('.nav-scan-head strong').textContent=continuousMode()?'📷 INVENTARIO CONTINUO':inventoryMode==='receipt'?'📷 Recibir mercancía · Solo borrador':inventoryMode?'📷 Inventario físico · Solo conteo':'📷 Escáner rápido V3151';
+ overlay.querySelector('#nav-scan-manual button').textContent=continuousMode()?'Buscar código':'Agregar y seguir';
  overlay.querySelector('.nav-scan-help').textContent=continuousMode()?'Escanea, captura el total físico, confirma en Windows o guarda borrador. Continúa sin cerrar la cámara.':inventoryMode==='receipt'?'Escanea para sumar unidades recibidas. Pulsa +1 para repetir el mismo código. No se actualiza el stock hasta confirmar.':inventoryMode?'Cada código distinto suma una unidad al borrador. Para repetir el mismo producto, pulsa +1. No se modifica el carrito ni las existencias.':'Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.';
  var token=++session;
  opening=true;closed=false;lastCode='';lastProduct=null;sessionUnits=0;sessionCodes=new Set();
