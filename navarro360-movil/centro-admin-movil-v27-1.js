@@ -11,7 +11,7 @@
  const DEVICE_KEY='navarro-inventario-device-v22';
  const VALID_TOKEN=/^[0-9a-f]{64}$/;
  const VALID_ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
- const BOXES=new Set(['COMPUTADORA','PABLO','DIANA','GOLI']);
+ const BOXES=new Set(['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS']);
  const PUBLIC_URL='./altas-publicas-v25/catalogo.json';
  const MAX_PAGES=35,MAX_RECORDS=1400;
  const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
@@ -155,7 +155,7 @@
    $('nv26-find').disabled=false;$('nv26-pending').disabled=true;
    const reason=!credentials()?'No hay identidad de inventario V22 en este navegador. Abre desde la aplicación que tiene vinculada la impresora para activar ediciones.':
     e.status===404?'El módulo Inventario V22 aún no responde desde Windows.':
-    e.status===403?'Windows no ha reconocido este equipo entre las cuatro cajas.':
+    e.status===403?'Windows no ha reconocido este equipo entre las cajas autorizadas.':
     'Windows no confirmó la identidad de esta caja: '+String(e.message||'Sin conexión').slice(0,180);
    authError=reason;
    note.hidden=false;
