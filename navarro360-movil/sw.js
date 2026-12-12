@@ -1,9 +1,9 @@
-/* NAVARRO V3152: copia completa del catálogo, sin autorizar escrituras offline. */
+/* NAVARRO V3153: copia completa del catálogo, sin autorizar escrituras offline. */
 'use strict';
-const PREFIX='navarro360-fullstore-',VERSION=PREFIX+'v3152-catalogo',EXTRAS=VERSION+'-extras';
+const PREFIX='navarro360-fullstore-',VERSION=PREFIX+'v3153-catalogo',EXTRAS=VERSION+'-extras';
 const BASE=new URL('./',self.location.href),INDEX=new URL('index.html',BASE).href,OFFLINE=new URL('offline.html',BASE).href;
 const PUBLIC=new URL('altas-publicas-v25/catalogo.json',BASE).href;
-const REQUIRED=["./catalogo-navarro-v71.js","./tienda-estilos-v71.css?v=72-scroll-cart","./manifest.webmanifest","./electricidad.css?v=6","./puente-transporte-v3104.js?v=3147-red-automatica","./navarro-v40-mejoras.js?v=3148-carlos","./lector-usb-v42.js?v=3133-alta-automatica","./fotos-plomeria-carrito-v47.js?v=47","./truper-fotos-catalogo-v53.js?v=53","./truper-fotos-integracion-v48.js?v=52","./carrito-fotos-v44.js?v=3141-fotos-compartidas","./buscar-foto-v57.js?v=3032-stock","./fotos-centradas-v58.css?v=58","./fotos-centradas-v58.js?v=58","./tarjetas-movil-v59.css?v=59","./tarjetas-boceto-v60.css?v=60","./carrito-scroll-v3021.css?v=3073-fluido","./mostrador-v3084.css?v=3084-dock2","./stock-visible-v3022.css?v=3032","./catalogo-navarro-v71.js?v=3072","./actualizacion-catalogo-20261123.js?v=3072","./existencias-completas-20261123.js?v=3072","./destacados-navarro-v71.js?v=3075-materiales","./plomeria-base-v71.js?v=3037-valvulas-hidraulico","./genericos-verificados-v71.js?v=3072","./atlas-fotos-v71.js","./electricidad-nav.js?v=7","./buscador-completo.js?v=3139-nombres-comerciales","./tienda-app-v25.js?v=3148-carlos","./altas-publicas-v25.js?v=3144-copia-local","./cobro-rapido-v3079.js?v=3089-cursor","./mostrador-v3080.js?v=3137-fraccion-universal","./carrito-seguro.js?v=3138-estabilidad","./ticket-directo-v1.js?v=3067-folios","./cobranza-entrega-v1.js?v=3109-domicilios-locales","./historial-tickets-v1.js?v=3145-folio-local","./caja-identidad-v1.js?v=13-ocultar-caja-activa","./impresion-automatica-v1.js?v=3149-recuperacion","./caja-expres-v3.js?v=3142-ticket-domicilio-unificado","./corte-caja-v1.js?v=2-metodos-pago","./arqueo-efectivo-v1.js?v=299-abonos","./reportes-diarios-v1.js?v=1-comparativos-caja","./respaldo-datos-v1.js?v=1-resguardar-recuperar","./fotos-recuperadas.js?v=3107c","./escaner-barras.js?v=3151-iphone","./inventario-stock-publico.js?v=3152-stock-movil","./altas-inteligentes-v3082.js?v=3132-duplicar","./agregar-productos-v28-4.js?v=3148-carlos","./escaneo-altas-v28-3.js?v=3120-alta-pasos","./editar-productos-v25.js?v=3143-recuperar-fotos","./centro-admin-movil-v27-1.js?v=3152-stock-movil","./centro-admin-ampliado-v27-1.js?v=3152-stock-movil","./acceso-admin-v27-2.js?v=3152-stock-movil","./inventario-integral-v29.js?v=3063-auditoria","./ventas-espera-v1.js?v=3148-carlos","./inventario-fisico-v298.js?v=3152-stock-movil","./clientes-creditos-v299.js?v=3148-carlos","./precios-oficiales-v3039.js?v=3148-carlos","./fichas-oficiales-v3095.js?v=3148-carlos","./compras-control-v3042.js?v=3082-altas","./recepcion-mercancia-v3050.js?v=3095-fichas","./ordenes-compra-v3052.js?v=3095-fichas","./cuentas-proveedores-v3053.js?v=3053","./repartos-v3054.js?v=3054","./rentabilidad-v3055.js?v=3055","./frecuentes-v3060.js?v=3060","./notificaciones-v3061.js?v=3066-cierre","./complementos-v3065.js?v=stock-persistente-1","./vincular-caja-v3070.js?v=3148-carlos","./notificaciones-v3059.js?v=3059","./atajos-movil-v3103.js?v=3137-fraccion-universal","./cotizador-inteligente-v3101.js?v=3101","./diagnostico-v3106.js?v=3140-red-remota","./cobranza-movil-v3114.js?v=3115-express"].map(x=>new URL(x,BASE).href);
+const REQUIRED=["./catalogo-navarro-v71.js","./tienda-estilos-v71.css?v=72-scroll-cart","./manifest.webmanifest","./electricidad.css?v=6","./puente-transporte-v3104.js?v=3147-red-automatica","./navarro-v40-mejoras.js?v=3148-carlos","./lector-usb-v42.js?v=3133-alta-automatica","./fotos-plomeria-carrito-v47.js?v=47","./truper-fotos-catalogo-v53.js?v=53","./truper-fotos-integracion-v48.js?v=52","./carrito-fotos-v44.js?v=3141-fotos-compartidas","./buscar-foto-v57.js?v=3032-stock","./fotos-centradas-v58.css?v=58","./fotos-centradas-v58.js?v=58","./tarjetas-movil-v59.css?v=59","./tarjetas-boceto-v60.css?v=60","./carrito-scroll-v3021.css?v=3073-fluido","./mostrador-v3084.css?v=3084-dock2","./stock-visible-v3022.css?v=3032","./catalogo-navarro-v71.js?v=3072","./actualizacion-catalogo-20261123.js?v=3072","./existencias-completas-20261123.js?v=3072","./destacados-navarro-v71.js?v=3075-materiales","./plomeria-base-v71.js?v=3037-valvulas-hidraulico","./genericos-verificados-v71.js?v=3072","./atlas-fotos-v71.js","./electricidad-nav.js?v=7","./buscador-completo.js?v=3139-nombres-comerciales","./tienda-app-v25.js?v=3148-carlos","./altas-publicas-v25.js?v=3144-copia-local","./cobro-rapido-v3079.js?v=3089-cursor","./mostrador-v3080.js?v=3137-fraccion-universal","./carrito-seguro.js?v=3138-estabilidad","./ticket-directo-v1.js?v=3067-folios","./cobranza-entrega-v1.js?v=3109-domicilios-locales","./historial-tickets-v1.js?v=3145-folio-local","./caja-identidad-v1.js?v=13-ocultar-caja-activa","./impresion-automatica-v1.js?v=3149-recuperacion","./caja-expres-v3.js?v=3142-ticket-domicilio-unificado","./corte-caja-v1.js?v=2-metodos-pago","./arqueo-efectivo-v1.js?v=299-abonos","./reportes-diarios-v1.js?v=1-comparativos-caja","./respaldo-datos-v1.js?v=1-resguardar-recuperar","./fotos-recuperadas.js?v=3107c","./escaner-barras.js?v=3153-inventario-continuo","./inventario-stock-publico.js?v=3152-stock-movil","./altas-inteligentes-v3082.js?v=3132-duplicar","./agregar-productos-v28-4.js?v=3148-carlos","./escaneo-altas-v28-3.js?v=3120-alta-pasos","./editar-productos-v25.js?v=3143-recuperar-fotos","./centro-admin-movil-v27-1.js?v=3152-stock-movil","./centro-admin-ampliado-v27-1.js?v=3152-stock-movil","./acceso-admin-v27-2.js?v=3152-stock-movil","./inventario-integral-v29.js?v=3063-auditoria","./ventas-espera-v1.js?v=3148-carlos","./inventario-fisico-v298.js?v=3153-inventario-continuo","./clientes-creditos-v299.js?v=3148-carlos","./precios-oficiales-v3039.js?v=3148-carlos","./fichas-oficiales-v3095.js?v=3148-carlos","./compras-control-v3042.js?v=3082-altas","./recepcion-mercancia-v3050.js?v=3095-fichas","./ordenes-compra-v3052.js?v=3095-fichas","./cuentas-proveedores-v3053.js?v=3053","./repartos-v3054.js?v=3054","./rentabilidad-v3055.js?v=3055","./frecuentes-v3060.js?v=3060","./notificaciones-v3061.js?v=3066-cierre","./complementos-v3065.js?v=stock-persistente-1","./vincular-caja-v3070.js?v=3148-carlos","./notificaciones-v3059.js?v=3059","./atajos-movil-v3103.js?v=3137-fraccion-universal","./cotizador-inteligente-v3101.js?v=3101","./diagnostico-v3106.js?v=3140-red-remota","./cobranza-movil-v3114.js?v=3115-express"].map(x=>new URL(x,BASE).href);
 const SHELL=[INDEX,OFFLINE,...REQUIRED];
 const REQUIRED_SET=new Set(SHELL);
 const MAX_TOTAL=90*1024*1024,MAX_FILE=24*1024*1024;
@@ -62,7 +62,7 @@ async function requiredResponse(url){
  return {res,size:bytes.byteLength};
 }
 function offlineHTML(html,at){
- const marker='<script>window.NAVARRO_OFFLINE_SNAPSHOT={build:3152,at:'+JSON.stringify(at)+'};<\/script>';
+ const marker='<script>window.NAVARRO_OFFLINE_SNAPSHOT={build:3153,at:'+JSON.stringify(at)+'};<\/script>';
  return html.replace(/<head\b[^>]*>/i,m=>m+marker);
 }
 function validPublic(data){
@@ -77,7 +77,7 @@ async function prepare(){
  const cache=await caches.open(VERSION);
  const entry=await requiredResponse(INDEX);
  const html=await entry.res.text();
- if(!html.includes('name="navarro-offline-build" content="3152"'))throw Error('Publicación aún no coincide con V3152');
+ if(!html.includes('name="navarro-offline-build" content="3153"'))throw Error('Publicación aún no coincide con V3153');
  const at=new Date().toISOString();let size=entry.size;
  // Conserva una versión coherente: no se activa hasta que estén todos los archivos.
  for(let i=0;i<REQUIRED.length;i+=4){
@@ -90,11 +90,11 @@ async function prepare(){
  if(!validPublic(data))throw Error('Catálogo de altas inválido');
  await cache.put(PUBLIC,pub.res);
  await cache.put(INDEX,new Response(offlineHTML(html,at),{headers:{'content-type':'text/html; charset=utf-8','X-Navarro-Offline-Snapshot':'1'}}));
- await cache.put(new URL('__navarro_offline_ready__',BASE).href,new Response(JSON.stringify({build:3152,at,files:REQUIRED.length+3,bytes:size+off.size+pub.size}),{headers:{'content-type':'application/json'}}));
+ await cache.put(new URL('__navarro_offline_ready__',BASE).href,new Response(JSON.stringify({build:3153,at,files:REQUIRED.length+3,bytes:size+off.size+pub.size}),{headers:{'content-type':'application/json'}}));
 }
 async function readiness(){
  const cache=await caches.open(VERSION),r=await cache.match(new URL('__navarro_offline_ready__',BASE).href);
- if(!r)return {ready:false,build:3152};
+ if(!r)return {ready:false,build:3153};
  const checks=await Promise.all([...SHELL,PUBLIC].map(url=>cache.match(url)));
  return {...await r.json(),ready:checks.every(Boolean),...await scannerStatus()};
 }
@@ -104,7 +104,7 @@ self.addEventListener('activate',e=>e.waitUntil((async()=>{
  await self.clients.claim();
  const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&![VERSION,EXTRAS].includes(k)).map(k=>caches.delete(k)));
 })()));
-self.addEventListener('message',e=>{if(e.data?.type==='NAVARRO_OFFLINE_STATUS')e.waitUntil((async()=>{try{const x=await readiness();e.ports[0]?.postMessage(x);if(x.ready&&!x.scannerReady&&self.navigator?.onLine!==false)await prepareScanner()}catch{e.ports[0]?.postMessage({ready:false,build:3152})}})())});
+self.addEventListener('message',e=>{if(e.data?.type==='NAVARRO_OFFLINE_STATUS')e.waitUntil((async()=>{try{const x=await readiness();e.ports[0]?.postMessage(x);if(x.ready&&!x.scannerReady&&self.navigator?.onLine!==false)await prepareScanner()}catch{e.ports[0]?.postMessage({ready:false,build:3153})}})())});
 async function extra(request,response){if(!response.ok||response.type!=='basic')return;const length=Number(response.headers.get('content-length'));if(!Number.isFinite(length)||length<=0||length>600000)return;const c=await caches.open(EXTRAS);await c.put(request,response);const keys=await c.keys();for(const k of keys.slice(0,Math.max(0,keys.length-160)))await c.delete(k)}
 self.addEventListener('fetch',e=>{
  const request=e.request;if(request.method!=='GET')return;
