@@ -35,7 +35,7 @@
  }
  restoreWindows(savedWindows);
  function keepWindows(rows,url,at){
-  const data={url,at,rows:Array.from(rows.values(),r=>[r[0],r[1],null,r[3]||at])};
+  const data={url,at,rows:Array.from(rows.values(),r=>[r[0],r[1],typeof r[2]==='string'?r[2]:null,r[3]||at])};
   writeCache(WINDOWS_CACHE,data);
   savedWindows=data;restoreWindows(data);
  }
@@ -281,7 +281,9 @@
  }
  async function preparePhysical(code){
   if(!codeRE.test(code)||['00000','7777000010'].includes(code))throw Error('Código no válido');
+  if(getDraft(code))throw Error('Este producto tiene un ajuste local pendiente. Espera su sincronización o revisa el ajuste desde la tarjeta.');
   await refresh();verifyCountBox();
+  if(getDraft(code))throw Error('Este producto tiene un ajuste local pendiente.');
   return writableReference(code);
  }
  // La versión de referencia es comprobada por Windows en la escritura (CAS).
@@ -334,6 +336,7 @@
    await ensure();verifyCountBox();
    if(!reference||!reference.known||windowsFailed||!windowsAt||Date.now()-Date.parse(windowsAt)>120000)await refresh();
    verifyCountBox();
+   if(getDraft(code))throw Error('Este producto tiene un ajuste local pendiente.');
    return await confirmVersionedCount(code,qty,reference,name);
   }finally{counting=false;}
  }
@@ -387,14 +390,14 @@
   if(pendingCount(code))throw Error('Existe un ajuste enviado sin acuse. No se puede sustituir por otro.');
   if(getDraft(code))throw Error('Ya hay un ajuste local para este producto. Revisa o descarta el anterior primero.');
   if(stockDrafts().length>=500)throw Error('Hay 500 ajustes pendientes. Revisa antes de continuar.');
-  const d={...id,code,name:String(name||code).slice(0,200),mode,qty,base:Number.isFinite(ref?.stock)?ref.stock:null,at:new Date().toISOString()};
+  const d={...id,code,name:String(name||code).slice(0,200),mode,qty,base:Number.isFinite(ref?.stock)?ref.stock:null,baseVersion:ref?.source==='windows'&&uuidRE.test(ref?.version||'')?ref.version:null,at:new Date().toISOString()};
   if(!validDraft(d,id,code))throw Error('Cantidad inválida.');
   const raw=JSON.stringify(d);localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se confirmó el guardado local.');
-  schedulePaint();paintDraftNotice();return d;
+  schedulePaint();paintDraftNotice();scheduleDraftSync();return d;
  }
  function removeDraft(code,expected){const k=draftKey(code);if(!k||JSON.stringify(getDraft(code))!==JSON.stringify(expected))throw Error('Cambió el ajuste local. Revisa de nuevo.');localStorage.removeItem(k);schedulePaint();paintDraftNotice()}
  function draftPreview(d){if(d.mode==='set')return d.qty;if(!Number.isFinite(d.base))return null;const n=Math.round((d.base+(d.mode==='add'?d.qty:-d.qty))*1000)/1000;return n>=0&&n<=100000000?n:null}
- function localRef(code){const s=stockReader()(code);return {stock:s.stock,source:s.source,known:false,confirmed:false,version:null,negative:s.negative}}
+ function localRef(code){const s=stockReader()(code),p=printer();const row=s.source==='windows'?(p&&windowsUrl===p.url?overrides.get(code):null)||(p&&savedWindows?.url===p.url?savedRows.get(code):null):null;return {stock:s.stock,source:s.source,known:false,confirmed:false,version:row?.[1]===s.stock&&uuidRE.test(row?.[2]||'')?row[2]:null,negative:s.negative}}
  const quickMask=document.createElement('div');quickMask.id='nv3136-stock-mask';quickMask.hidden=true;
  quickMask.setAttribute('role','dialog');quickMask.setAttribute('aria-modal','true');quickMask.setAttribute('aria-labelledby','nv3136-stock-title');
  quickMask.innerHTML='<section id="nv3136-stock-panel"><div class="nv3136-head"><h2 id="nv3136-stock-title">Ajustar existencia</h2><button type="button" data-close aria-label="Cerrar">×</button></div><strong data-name></strong><small data-code></small><div class="nv3136-current"><small data-current-label>Existencia actual</small><strong data-current>Consultando…</strong></div><div data-modes class="nv3136-modes"><button type="button" data-mode="add">＋ Agregar mercancía</button><button type="button" data-mode="subtract">− Restar mercancía</button><button type="button" data-mode="set">Establecer existencia exacta</button></div><form data-entry hidden><label><span data-quantity-label>Cantidad</span><input name="qty" inputmode="decimal" autocomplete="off" placeholder="0"></label><div class="nv3136-result"><small>Existencia resultante</small><strong data-result>—</strong></div><button type="submit" data-save>Confirmar ajuste</button><button type="button" data-back>Regresar</button></form><p data-status role="status" aria-live="polite"></p><button type="button" data-retry hidden>Actualizar existencia</button><button type="button" data-review hidden>Revisar ajuste local</button><button type="button" data-discard hidden>Descartar ajuste local</button></section>';
@@ -430,8 +433,8 @@
   for(const btn of quickMask.querySelectorAll('[data-mode]'))btn.disabled=quickBusy||!authorized||!!draft||quick.uncertain||(!local&&btn.dataset.mode!=='set'&&!relative);
   qk('[data-close]').disabled=quickBusy;qk('[data-back]').disabled=quickBusy;quickInput.disabled=quickBusy;
   qk('[data-retry]').hidden=quick.live&&!quick.uncertain&&!quick.querying;qk('[data-retry]').disabled=quickBusy||quick.querying;
-  qk('[data-review]').hidden=!draft||!quick.live||quick.uncertain||!!draft.submitted;qk('[data-review]').disabled=quickBusy;
-  qk('[data-discard]').hidden=!draft||quick.uncertain||!!draft.submitted&&!quick.live;qk('[data-discard]').textContent=draft?.submitted?'Cerrar revisión del ajuste':'Descartar ajuste local';qk('[data-discard]').disabled=quickBusy;
+  qk('[data-review]').hidden=!draft||!quick.live||quick.uncertain||!!draft.submitted||(!draft.autoReview&&!!navigator.locks?.request);qk('[data-review]').disabled=quickBusy||draftSyncBusy;
+  qk('[data-discard]').hidden=!draft||quick.uncertain||!!draft.submitted&&(!quick.live||!!draft.autoAttempt&&!draft.autoReview);qk('[data-discard]').textContent=draft?.submitted?'Cerrar revisión del ajuste':'Descartar ajuste local';qk('[data-discard]').disabled=quickBusy||draftSyncBusy;
   quickForm.hidden=!quick.mode;qk('[data-modes]').hidden=!!quick.mode||!!draft;
   let target=null,valid=false;try{if(quick.mode){if(local){const n=draftAmount(quickInput.value);valid=quick.mode==='set'||n>0;target=valid?draftPreview({mode:quick.mode,qty:n,base:ref?.stock}):null}else{target=quickTarget(quick.mode,quickInput.value,ref);valid=true}}}catch{}
   qk('[data-result]').textContent=target===null?'—':stockFmt(target)+(local?' (estimado)':'');
@@ -451,7 +454,7 @@
    if(pendingCount(session.code)){
     session.uncertain=true;
     quickStatus('Ajuste anterior enviado sin acuse. Pulsa Actualizar existencia para verificarlo.');
-   }else if(session.draft)quickStatus(session.draft.submitted?'Ajuste con intento anterior. Verifica el stock físico y cierra la revisión; no se repetirá.':'Ajuste local guardado. Revisa la existencia actual antes de aplicarlo.');
+   }else if(session.draft)quickStatus(session.draft.autoReview||(!navigator.locks?.request?'Este navegador no admite el bloqueo automático. Revisa el ajuste.':session.draft.submitted&&!session.draft.autoAttempt?'Ajuste anterior sin comprobante; verifica físicamente.':'Ajuste local guardado. Se sincronizará automáticamente.'));
    else quickStatus('Elige cómo quieres ajustar la existencia.');
   }catch(e){if(current()&&!session.live)quickStatus(session.draft?'Ajuste local conservado. Revisa cuando Windows esté disponible.':'Windows no disponible. Puedes guardar un ajuste local sin esperar.')}
   finally{clearTimeout(timeout);if(current()){session.querying=false;paintQuick()}}
@@ -480,9 +483,9 @@
   }
   if(quick===s){if(s.mode&&!s.live){quickStatus('Guarda la cantidad local primero o regresa antes de actualizar.');return}void refreshQuick()}
  });
- qk('[data-discard]').addEventListener('click',()=>{const s=quick;if(!s||quickBusy||s.uncertain||!s.draft||s.draft.submitted&&!s.live)return;if(!confirm(s.draft.submitted?'¿Ya verificaste físicamente el producto y su existencia en Windows? Cerrar esta revisión no enviará ni repetirá ningún ajuste.':'¿Descartar solo el ajuste guardado en este teléfono? No cambia el stock de Windows.'))return;try{removeDraft(s.code,s.draft);s.draft=null;quickStatus('Borrador descartado.');paintQuick()}catch(e){quickStatus(e.message)}});
+ qk('[data-discard]').addEventListener('click',()=>{const s=quick;if(!s||quickBusy||draftSyncBusy||s.uncertain||!s.draft||s.draft.submitted&&(!s.live||s.draft.autoAttempt&&!s.draft.autoReview))return;if(!confirm(s.draft.submitted?'¿Ya verificaste físicamente el producto y su existencia en Windows? Cerrar esta revisión no enviará ni repetirá ningún ajuste.':'¿Descartar solo el ajuste guardado en este teléfono? No cambia el stock de Windows.'))return;try{removeDraft(s.code,s.draft);s.draft=null;quickStatus('Borrador descartado.');paintQuick()}catch(e){quickStatus(e.message)}});
  qk('[data-review]').addEventListener('click',async()=>{
-  const s=quick;if(!s||quickBusy||counting||!s.draft||!s.live||s.uncertain)return;
+  const s=quick;if(!s||quickBusy||counting||draftSyncBusy||!s.draft||!s.live||s.uncertain||!s.draft.autoReview&&navigator.locks?.request)return;
   quickBusy=true;counting=true;paintQuick();
   try{
    await refresh();if(!quickAuthorized()||quick!==s)throw Error('Caja sin autorización.');
@@ -508,7 +511,7 @@
  quickForm.addEventListener('submit',async e=>{
   e.preventDefault();if(!quick||quickBusy||counting||quick.uncertain||quick.draft)return;
   const s=quick;let qty,amount;try{amount=draftAmount(quickInput.value);if(s.mode!=='set'&&amount<=0)throw Error('La cantidad debe ser mayor que cero.');if(s.live)qty=quickTarget(s.mode,quickInput.value,s.ref)}catch(err){quickStatus(err.message);return}
-  if(!s.live){try{s.draft=saveDraft(s.code,s.name,s.mode,amount,s.ref);s.mode='';quickInput.value='';quickStatus('✓ Ajuste guardado en este teléfono. Pendiente de revisar cuando Windows esté encendido.');paintQuick();if(!s.querying)void refreshQuick()}catch(e){quickStatus(e.message)}return}
+  if(!s.live){try{s.draft=saveDraft(s.code,s.name,s.mode,amount,s.ref);s.mode='';quickInput.value='';quickStatus('✓ Ajuste guardado. Se sincronizará automáticamente al recuperar Windows.');paintQuick();if(!s.querying)void refreshQuick()}catch(e){quickStatus(e.message)}return}
   quickBusy=true;counting=true;quickStatus('Confirmando existencia con Windows…');paintQuick();
   let writeStarted=false;
   try{
@@ -574,13 +577,120 @@
  let previousRoute='';window.addEventListener('navarro:puente-estado',()=>{const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();if(t?.confirmado&&t.modo!==previousRoute){previousRoute=t.modo;reconnectStock()}else if(t?.estado==='sin-respuesta')previousRoute=''});
  navigator.connection?.addEventListener?.('change',reconnectStock);
  window.addEventListener('offline',()=>{windowsFailed=true;publicFailed=true;nextPrivate=0;nextPublic=0;paint();notifyStock()});
+ // V3155: cola automática de ajustes. La versión enviada se guarda ANTES del POST.
+ // Solo se repite la misma operación CAS, jamás se recalcula un intento incierto.
+ let draftSyncBusy=false,draftSyncTimer=0,draftSyncNext=0,draftSyncCursor='',draftSyncLast='',draftSyncError='';
+ const draftSalePending=code=>{
+  const sale=window.NAVARRO_PRINT_SILENCIOSA;
+  if(!sale||sale.offline?.()?.error||Number(sale.productosPendientes?.()?.[code]||0)>0)return true;
+  for(const key of Object.keys(localStorage)){
+   if(!/^(navarro-report-pending:|navarro-revision-pendiente:)/.test(key))continue;
+   try{const s=JSON.parse(localStorage.getItem(key));if(!Array.isArray(s?.rows)||s.rows.some(row=>String(row.id)===code))return true}catch{return true}
+  }
+  return false;
+ };
+ function draftAutoTarget(d,ref){
+  if(!relativeAllowed(ref)||!uuidRE.test(ref.version))return {review:'Sin referencia privada válida. Verifica el conteo físico.'};
+  if(d.mode==='set'){
+   if(ref.stock===d.qty)return {target:d.qty,unchanged:true};
+   if(!Number.isFinite(d.base)||d.base!==ref.stock||(d.baseVersion&&d.baseVersion!==ref.version))return {review:'La existencia cambió desde el conteo físico. Revisa antes de sobrescribir.'};
+   return {target:d.qty};
+  }
+  try{return {target:quickTarget(d.mode,String(d.qty),ref)}}catch(e){return {review:e.message}}
+ }
+ function replaceDraft(d,next){
+  const k=draftKey(d.code);if(!k||JSON.stringify(getDraft(d.code))!==JSON.stringify(d))throw Error('El ajuste cambió en otra ventana.');
+  const raw=JSON.stringify(next);localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se guardó el identificador del ajuste.');
+  return next;
+ }
+ function flagDraft(d,message){return replaceDraft(d,{...d,autoReview:String(message).slice(0,240)})}
+ function updateDraftModal(code,message){
+  if(!quick||quick.code!==code||quickBusy||quick.mode)return;
+  try{quick.draft=getDraft(code);quick.live=quickAuthorized()&&!windowsFailed;quick.ref=quick.live?writableReference(code):localRef(code);quick.uncertain=!!pendingCount(code);quickStatus(message);paintQuick()}catch{}
+ }
+ function finishDraft(d,ref,version){
+  if(!draftIdentity()||draftIdentity().box!==d.box||draftIdentity().deviceId!==d.deviceId||draftIdentity().url!==d.url)throw Error('Cambió la vinculación; se conserva el ajuste.');
+  removeDraft(d.code,d);draftSyncLast=d.name+' · '+stockFmt(ref.stock);draftSyncError='';
+  updateDraftModal(d.code,'✓ Ajuste sincronizado automáticamente en Windows.');
+  if(version)try{window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Ajuste local sincronizado',code:d.code,name:d.name,before:d.autoAttempt?.before??d.base,after:ref.stock,box:d.box,eventId:version}}))}catch{}
+ }
+ async function processDraft(d,ref){
+  if(d.autoReview)return 'review';
+  if(pendingCount(d.code)){flagDraft(d,'Ajuste anterior sin acuse. Verifica antes de continuar.');return 'review'}
+  let attempt=d.autoAttempt;
+  if(attempt){
+   if(!d.submitted||!uuidRE.test(attempt.version||'')||!uuidRE.test(attempt.previous||'')||!Number.isFinite(attempt.target)||attempt.target<0||attempt.target>100000000||Math.abs(attempt.target*1000-Math.round(attempt.target*1000))>1e-5||!Number.isFinite(attempt.before)){flagDraft(d,'Identificador de ajuste inválido. Revisión necesaria.');return 'review'}
+   if(ref.known&&ref.version===attempt.version&&ref.stock===attempt.target){finishDraft(d,ref,attempt.version);return 'done'}
+   if(!ref.known||ref.version!==attempt.previous||ref.stock!==attempt.before){flagDraft(d,'Windows cambió después del intento anterior. No se repetirá el movimiento.');return 'review'}
+  }else{
+   if(d.submitted){flagDraft(d,'Intento anterior sin identificador verificable. No se repetirá.');return 'review'}
+   if(draftSalePending(d.code))return 'wait';
+   const plan=draftAutoTarget(d,ref);
+   if(plan.review){flagDraft(d,plan.review);return 'review'}
+   if(plan.unchanged){finishDraft(d,ref,null);return 'done'}
+   attempt={version:crypto.randomUUID(),previous:ref.version,target:plan.target,before:ref.stock};
+   d=replaceDraft(d,{...d,submitted:true,target:attempt.target,autoAttempt:attempt});
+  }
+  // A sales journal could have changed while the initial reference was loading.
+  if(draftSalePending(d.code))return 'wait';
+  if(document.hidden||!quickAuthorized()||draftIdentity()?.box!==d.box||draftIdentity()?.deviceId!==d.deviceId||draftIdentity()?.url!==d.url||JSON.stringify(getDraft(d.code))!==JSON.stringify(d))return 'wait';
+  try{
+   const result=await post({action:'count',code:d.code,qty:attempt.target,previous:attempt.previous,version:attempt.version});
+   validateCountAck(result,d.code,attempt.target,attempt.version);
+  }catch(e){
+   if(e.status===409){flagDraft(d,'Windows rechazó la versión. Se conserva el ajuste sin repetirlo.');return 'review'}
+   throw e;
+  }
+  if(draftIdentity()?.box!==d.box||draftIdentity()?.deviceId!==d.deviceId||draftIdentity()?.url!==d.url||!quickAuthorized())throw Error('Cambió la caja durante la sincronización.');
+  acceptedCount(d.code,attempt.target,attempt.version);
+  finishDraft(d,{stock:attempt.target},attempt.version);
+  return 'done';
+ }
+ function scheduleDraftSync(delay=700){clearTimeout(draftSyncTimer);draftSyncTimer=setTimeout(()=>void syncDrafts(),delay)}
+ async function syncDrafts(){
+  if(draftSyncBusy||quickBusy||counting||document.hidden||Date.now()<draftSyncNext||!navigator.locks?.request)return;
+  const id=draftIdentity(),transport=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
+  if(!id||!transport?.confirmado||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.())return;
+  let rows;try{rows=stockDrafts().filter(d=>!d.autoReview&&(!quick||quick.code!==d.code||!quick.mode&&!quick.querying))}catch(e){draftSyncError=e.message;paintDraftNotice();return}
+  if(!rows.length)return;
+  draftSyncBusy=true;counting=true;paintDraftNotice();paintQuick();
+  let advanced=false;
+  try{
+   await navigator.locks.request('navarro-stock-auto:'+id.deviceId,{ifAvailable:true},async lock=>{
+    if(!lock)return;
+    // Consultar identidad sin reinscribir el dispositivo ni cambiar el nombre de la caja.
+    const auth=await post({action:'check'});if(auth.box!==id.box||JSON.stringify(draftIdentity())!==JSON.stringify(id))throw Error('Windows no reconoce la caja original.');
+    box=auth.box;verified=true;verifiedUrl=id.url;
+    await refresh();
+    if(document.hidden||JSON.stringify(draftIdentity())!==JSON.stringify(id)||!quickAuthorized())return;
+    const list=stockDrafts().filter(d=>!d.autoReview&&(!quick||quick.code!==d.code||!quick.mode&&!quick.querying));
+    const offset=list.findIndex(d=>d.code===draftSyncCursor),start=offset<0?0:(offset+1)%list.length;
+    for(const entry of list.slice(start).concat(list.slice(0,start)).slice(0,3)){
+     if(document.hidden||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||JSON.stringify(draftIdentity())!==JSON.stringify(id))break;
+     draftSyncCursor=entry.code;
+     if(draftSalePending(entry.code)&&!entry.autoAttempt)continue;
+     try{
+      const result=await processDraft(entry,writableReference(entry.code));
+      if(result==='done')advanced=true;
+      if(result==='review')updateDraftModal(entry.code,getDraft(entry.code)?.autoReview||'Revisión necesaria.');
+     }catch(e){draftSyncError=e.message||'Sin acuse; ajuste conservado.';break}
+    }
+   });
+  }catch(e){draftSyncError=e.message||'No se pudo sincronizar.'}
+  finally{counting=false;draftSyncBusy=false;draftSyncNext=Date.now()+(advanced?1800:12000);schedulePaint();paintDraftNotice();paintQuick();if(advanced){void refreshPublic();scheduleDraftSync(2200)}}
+ }
  const draftNotice=document.createElement('section');draftNotice.style.cssText='margin:8px 0;padding:10px;border:1px solid #c8dbcd;border-radius:10px;background:#f4f8f5;color:#20543b;font:13px system-ui';draftNotice.hidden=true;
  const draftTitle=document.createElement('button');draftTitle.type='button';draftTitle.style.cssText='width:100%;min-height:42px;font-weight:800;color:#205e40;background:white;border:1px solid #b7d9c8;border-radius:8px';draftNotice.append(draftTitle);
  const draftList=document.createElement('div');draftList.hidden=true;draftNotice.append(draftList);(document.getElementById('filters')||document.body.firstElementChild)?.after(draftNotice);
  draftTitle.onclick=()=>{draftList.hidden=!draftList.hidden;paintDraftNotice()};
- function paintDraftNotice(){let rows=[];try{rows=stockDrafts()}catch{draftNotice.hidden=false;draftTitle.textContent='Ajustes locales por revisar';return}draftNotice.hidden=!rows.length;draftTitle.textContent='Ajustes de stock pendientes: '+rows.length;if(draftList.hidden)return;draftList.replaceChildren();for(const d of rows){const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;min-height:44px;margin:5px 0;text-align:left';b.textContent=d.name+' · '+({set:'Total',add:'Entrada',subtract:'Salida'}[d.mode])+' '+stockFmt(d.qty);b.onclick=()=>openQuick(d.code,d.name);draftList.append(b)}}
+ function paintDraftNotice(){let rows=[];try{rows=stockDrafts()}catch{draftNotice.hidden=false;draftTitle.textContent='Ajustes locales por revisar';return}const review=rows.filter(d=>d.autoReview).length;draftNotice.hidden=!rows.length&&!draftSyncLast;draftTitle.textContent=draftSyncBusy?'Sincronizando ajustes de stock…':rows.length?'Ajustes pendientes: '+rows.length+(review?' · '+review+' por revisar':' · sincronización automática'):'✓ Ajustes sincronizados · '+draftSyncLast;if(draftList.hidden)return;draftList.replaceChildren();for(const d of rows){const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;min-height:44px;margin:5px 0;text-align:left';b.textContent=d.name+' · '+({set:'Total',add:'Entrada',subtract:'Salida'}[d.mode])+' '+stockFmt(d.qty)+(d.autoReview?' · '+d.autoReview:d.submitted?' · Verificando acuse':' · Pendiente automático');b.onclick=()=>openQuick(d.code,d.name);draftList.append(b)}}
  window.addEventListener('storage',e=>{if(e.key?.startsWith(DRAFT_PREFIX)){schedulePaint();paintDraftNotice()}});
  setInterval(paintDraftNotice,2000);paintDraftNotice();
+ setInterval(()=>void syncDrafts(),12000);
+ window.addEventListener('navarro:puente-estado',()=>{if(window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.()?.confirmado&&!draftSyncBusy)scheduleDraftSync()});
+ window.addEventListener('navarro:ventas-locales-cambio',()=>scheduleDraftSync());
+ window.addEventListener('online',()=>scheduleDraftSync());window.addEventListener('pageshow',()=>scheduleDraftSync());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleDraftSync()});scheduleDraftSync();
  paint();automaticStock();
  setInterval(()=>{automaticStock();if(!document.hidden)paint();},15000);
  window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,consultarAjustePendiente:reconcileCount,ajustePendiente:code=>{try{return pendingCount(code)}catch{return null}},resolverAjustePendiente:async code=>{await ensure();verifyCountBox();const review=await reconcileCount(code);if(review&&!review.applied){if(!confirm('Windows muestra '+review.stock+'. ¿Has verificado físicamente el producto y quieres cerrar la revisión del ajuste anterior? Esto no modifica stock.'))return false;clearPendingCount(code)}return true},prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
