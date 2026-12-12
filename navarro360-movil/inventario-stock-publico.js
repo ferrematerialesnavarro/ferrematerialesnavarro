@@ -439,7 +439,7 @@
   let target=null,valid=false;try{if(quick.mode){if(local){const n=draftAmount(quickInput.value);valid=quick.mode==='set'||n>0;target=valid?draftPreview({mode:quick.mode,qty:n,base:ref?.stock}):null}else{target=quickTarget(quick.mode,quickInput.value,ref);valid=true}}}catch{}
   qk('[data-result]').textContent=target===null?'—':stockFmt(target)+(local?' (estimado)':'');
   quickSave.textContent=local?'Guardar ajuste en este teléfono':'Confirmar ajuste';
-  quickSave.disabled=quickBusy||quick.uncertain||!authorized||!valid||!!draft;
+  quickSave.disabled=quickBusy||quick.uncertain||!authorized||!valid||!!draft||(quick.live&&draftSyncBusy);
  }
  async function refreshQuick(){
   const session=quick,epoch=++quickEpoch;if(!session)return;
@@ -460,7 +460,7 @@
   finally{clearTimeout(timeout);if(current()){session.querying=false;paintQuick()}}
  }
  function openQuick(code,name){
-  if(quickBusy||quick||counting||!printer()||!codeRE.test(code)||['00000','7777000010'].includes(code))return false;
+  if(quickBusy||quick||(counting&&!draftSyncBusy)||!printer()||!codeRE.test(code)||['00000','7777000010'].includes(code))return false;
   let draft=null,uncertain=false;try{draft=getDraft(code);uncertain=!!pendingCount(code)}catch{uncertain=true}
   const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
   const live=!!(t?.confirmado&&quickAuthorized()&&!windowsFailed&&windowsAt&&Date.now()-Date.parse(windowsAt)<120000);
@@ -509,7 +509,7 @@
  });
  quickInput.addEventListener('input',()=>paintQuick());
  quickForm.addEventListener('submit',async e=>{
-  e.preventDefault();if(!quick||quickBusy||counting||quick.uncertain||quick.draft)return;
+  e.preventDefault();if(!quick||quickBusy||(counting&&quick.live)||quick.uncertain||quick.draft)return;
   const s=quick;let qty,amount;try{amount=draftAmount(quickInput.value);if(s.mode!=='set'&&amount<=0)throw Error('La cantidad debe ser mayor que cero.');if(s.live)qty=quickTarget(s.mode,quickInput.value,s.ref)}catch(err){quickStatus(err.message);return}
   if(!s.live){try{s.draft=saveDraft(s.code,s.name,s.mode,amount,s.ref);s.mode='';quickInput.value='';quickStatus('✓ Ajuste guardado. Se sincronizará automáticamente al recuperar Windows.');paintQuick();if(!s.querying)void refreshQuick()}catch(e){quickStatus(e.message)}return}
   quickBusy=true;counting=true;quickStatus('Confirmando existencia con Windows…');paintQuick();
@@ -633,7 +633,7 @@
   }
   // A sales journal could have changed while the initial reference was loading.
   if(draftSalePending(d.code))return 'wait';
-  if(document.hidden||!quickAuthorized()||draftIdentity()?.box!==d.box||draftIdentity()?.deviceId!==d.deviceId||draftIdentity()?.url!==d.url||JSON.stringify(getDraft(d.code))!==JSON.stringify(d))return 'wait';
+  if(document.hidden||(quick?.code===d.code&&(quick.mode||quick.querying))||!quickAuthorized()||draftIdentity()?.box!==d.box||draftIdentity()?.deviceId!==d.deviceId||draftIdentity()?.url!==d.url||JSON.stringify(getDraft(d.code))!==JSON.stringify(d))return 'wait';
   try{
    const result=await post({action:'count',code:d.code,qty:attempt.target,previous:attempt.previous,version:attempt.version});
    validateCountAck(result,d.code,attempt.target,attempt.version);
@@ -667,6 +667,7 @@
     const offset=list.findIndex(d=>d.code===draftSyncCursor),start=offset<0?0:(offset+1)%list.length;
     for(const entry of list.slice(start).concat(list.slice(0,start)).slice(0,3)){
      if(document.hidden||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||JSON.stringify(draftIdentity())!==JSON.stringify(id))break;
+     if(quick?.code===entry.code&&(quick.mode||quick.querying))continue;
      draftSyncCursor=entry.code;
      if(draftSalePending(entry.code)&&!entry.autoAttempt)continue;
      try{
@@ -683,7 +684,7 @@
  const draftTitle=document.createElement('button');draftTitle.type='button';draftTitle.style.cssText='width:100%;min-height:42px;font-weight:800;color:#205e40;background:white;border:1px solid #b7d9c8;border-radius:8px';draftNotice.append(draftTitle);
  const draftList=document.createElement('div');draftList.hidden=true;draftNotice.append(draftList);(document.getElementById('filters')||document.body.firstElementChild)?.after(draftNotice);
  draftTitle.onclick=()=>{draftList.hidden=!draftList.hidden;paintDraftNotice()};
- function paintDraftNotice(){let rows=[];try{rows=stockDrafts()}catch{draftNotice.hidden=false;draftTitle.textContent='Ajustes locales por revisar';return}const review=rows.filter(d=>d.autoReview).length;draftNotice.hidden=!rows.length&&!draftSyncLast;draftTitle.textContent=draftSyncBusy?'Sincronizando ajustes de stock…':rows.length?'Ajustes pendientes: '+rows.length+(review?' · '+review+' por revisar':' · sincronización automática'):'✓ Ajustes sincronizados · '+draftSyncLast;if(draftList.hidden)return;draftList.replaceChildren();for(const d of rows){const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;min-height:44px;margin:5px 0;text-align:left';b.textContent=d.name+' · '+({set:'Total',add:'Entrada',subtract:'Salida'}[d.mode])+' '+stockFmt(d.qty)+(d.autoReview?' · '+d.autoReview:d.submitted?' · Verificando acuse':' · Pendiente automático');b.onclick=()=>openQuick(d.code,d.name);draftList.append(b)}}
+ function paintDraftNotice(){let rows=[];try{rows=stockDrafts()}catch{draftNotice.hidden=false;draftTitle.textContent='Ajustes locales por revisar';return}const review=rows.filter(d=>d.autoReview).length;draftNotice.hidden=!rows.length&&!draftSyncLast;draftTitle.textContent=draftSyncBusy?'Sincronizando ajustes de stock…':rows.length?'Ajustes pendientes: '+rows.length+(review?' · '+review+' por revisar':draftSyncError?' · reintento automático':' · sincronización automática'):'✓ Ajustes sincronizados · '+draftSyncLast;if(draftList.hidden)return;draftList.replaceChildren();for(const d of rows){const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;min-height:44px;margin:5px 0;text-align:left';b.textContent=d.name+' · '+({set:'Total',add:'Entrada',subtract:'Salida'}[d.mode])+' '+stockFmt(d.qty)+(d.autoReview?' · '+d.autoReview:d.submitted?' · Verificando acuse':' · Pendiente automático');b.onclick=()=>openQuick(d.code,d.name);draftList.append(b)}}
  window.addEventListener('storage',e=>{if(e.key?.startsWith(DRAFT_PREFIX)){schedulePaint();paintDraftNotice()}});
  setInterval(paintDraftNotice,2000);paintDraftNotice();
  setInterval(()=>void syncDrafts(),12000);
