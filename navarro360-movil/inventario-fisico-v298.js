@@ -136,7 +136,7 @@ const form=el('form',undefined,controls);form.style.cssText='display:flex;flex-w
 const field=el('input',undefined,form);field.type='text';field.inputMode='search';field.autocomplete='off';field.placeholder='Nombre, medida o código';field.className='nv27-input';field.style.cssText='flex:1 1 140px;min-width:0;width:auto';field.setAttribute('aria-label','Buscar material para conteo por nombre o código');
 const camera=btn('📷 Inventario continuo',form,()=>{
  if(!active()){say('Abre el conteo en una caja autorizada.');return}
- if(typeof window.NAVARRO_ESCANER_CONTEO!=='function'){say('No se cargó el escáner. Recarga la página con conexión.');return}
+ if(typeof window.NAVARRO_ESCANER_CONTEO_CONTINUO!=='function'){say('No se cargó el escáner continuo. Recarga la página con conexión.');return}
  if(editing){say('Guarda o cancela la cantidad antes de abrir la cámara.');return}
  window.NAVARRO_ESCANER_CONTEO_CONTINUO?.();
 });
@@ -212,10 +212,11 @@ function checkContinuous(s){
  if(api().ajustePendiente?.(s.code))throw Error('Ajuste anterior por verificar en el borrador. No repitas el conteo.');
  return p;
 }
+function checkPendingSales(code){if(Number(window.NAVARRO_PRINT_SILENCIOSA?.productosPendientes?.()?.[code]||0)>0)throw Error('Hay ventas de este material pendientes de sincronizar en esta caja. Sincroniza y vuelve a contar antes de confirmar.');}
 async function continuousReference(s){
- checkContinuous(s);
+ checkContinuous(s);checkPendingSales(s.code);
  const ref=await api().prepararConteo(s.code);
- checkContinuous(s);
+ checkContinuous(s);checkPendingSales(s.code);
  return ref;
 }
 function validContinuousQty(qty){if(!core.valid(qty))throw Error('Cantidad inválida. Usa cero o hasta tres decimales.')}
@@ -228,6 +229,7 @@ async function confirmContinuous(s,qty,ref){
  if(!ref||typeof ref.known!=='boolean'||ref.known&&(!ref.confirmed||typeof ref.version!=='string'))throw Error('Consulta primero la existencia en Windows.');
  // Primero persiste la cantidad, para que una pérdida de conexión no borre el trabajo.
  saveContinuous(s,qty);
+ checkPendingSales(p.code);
  const currentRow=doc.rows[p.code];
  store({...doc,rows:{...doc.rows,[p.code]:{...currentRow,reference:ref}}});
  busy=true;render();say('Confirmando '+p.name+' en Windows…');
