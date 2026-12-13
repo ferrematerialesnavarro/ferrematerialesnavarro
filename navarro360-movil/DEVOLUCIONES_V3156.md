@@ -1,5 +1,5 @@
 # NAVARRO V3156 · Devoluciones directas (borrador)
-Estado: núcleo calculado y pantalla de simulación; no activar en index.html ni service worker hasta integrar el puente real. La interfaz usa el catálogo base, no precios ni stock en vivo. No emite folios ni tickets reales.
+Estado: núcleo calculado y pantalla de simulación accesible desde la barra móvil de cajas vinculadas. No activar escrituras ni cambiar el service worker hasta integrar el puente real. El simulador se abre en un diálogo sin modificar el carrito; la compra actual es únicamente una referencia. La interfaz usa el catálogo base, no precios ni stock en vivo. No emite folios ni tickets reales.
 
 ## Integración pendiente
 - Autorización real en servidor con credencial de caja vinculada, incluyendo CARLOS; nunca confiar en caja declarada en el cuerpo. Invitados no tienen acceso.
