@@ -10,12 +10,28 @@ function read(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch{re
 function creds(){const p=read('navarro360_print_bridge_pair_v1'),d=read('navarro-inventario-device-v22'),i=window.NAVARRO_INVENTARIO_V22?.estado?.();if(!p||!d||!i?.reconocido||!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(i.caja)||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)\/?$/.test(p.url)||!/^[a-f0-9]{64}$/.test(p.token||'')||!/^[a-f0-9-]{36}$/i.test(d.deviceId||'')||!/^[a-f0-9]{64}$/.test(d.deviceToken||''))return null;return {p,d,box:i.caja}}
 function valid(x){return !!(x&&x.version===3039&&Number.isSafeInteger(x.revision)&&x.revision>=0&&Array.isArray(x.rows)&&x.rows.length<=30000&&new Set(x.rows.map(r=>r[0])).size===x.rows.length&&x.rows.every(r=>Array.isArray(r)&&codeOK(r[0])&&Number.isSafeInteger(r[1])&&r[1]>0&&r[1]<=99999999&&Number.isSafeInteger(r[2])&&r[2]>0&&r[2]<=x.revision))}
 let latest=read(CACHE);if(!valid(latest))latest={version:3039,revision:0,rows:[]};
-let applied=-1,reading=false,working=false,shownKey='',remoteOK=false,mirrorRevision=-1;
+let applied=-1,reading=false,working=false,shownKey='',remoteOK=false,localReadOK=false,mirrorRevision=-1;
 const cartEmpty=()=>!Object.keys(window.NAVARRO_CARRITO_EN_VIVO_V66?.snapshot?.()||{}).length;
 function accept(x){if(!valid(x)||x.revision<latest.revision)return false;if(x.revision===latest.revision&&JSON.stringify(x.rows)!==JSON.stringify(latest.rows))return false;latest={version:x.version,revision:x.revision,rows:x.rows};try{localStorage.setItem(CACHE,JSON.stringify(latest))}catch{}return true}
 function apply(force=false){if(!api()||(!force&&!cartEmpty())||applied===latest.revision)return;api().apply(latest.rows);applied=latest.revision;}
 async function get(url){const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(url,{cache:'no-store',credentials:'omit',redirect:'error',headers:url.startsWith('https:')?{'ngrok-skip-browser-warning':'true'}:{},signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error('Sin conexión');return r.json()}
-async function refresh(){if(reading)return;reading=true;try{const c=creds(),url=c?c.p.url.replace(/\/$/,'')+'/precios-v3039':PUBLIC;const [a,b]=await Promise.allSettled([get(url),get('./precios-oficiales-v3039.json?v='+Date.now())]);remoteOK=a.status==='fulfilled'&&valid(a.value);if(remoteOK)accept(a.value);if(b.status==='fulfilled'&&valid(b.value)){mirrorRevision=b.value.revision;accept(b.value)}apply();}finally{reading=false;buttons();showNext()}}
+const LAN_PRICES='https://local.ferrematerialesnavarro.bid:8767';
+function hasLocalPair(){const p=read('navarro360_print_bridge_pair_v1');return !!p&&/^[a-f0-9]{64}$/i.test(p.token||'')&&['https://attentive-mystified-trustee.ngrok-free.dev','https://api.ferrematerialesnavarro.bid'].includes(String(p.url||'').replace(/\/$/,''));}
+async function localPrices(){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
+ const options={method:'GET',mode:'cors',cache:'no-store',credentials:'omit',redirect:'error',signal:controller.signal};
+ try{
+  const health=await window.fetch(LAN_PRICES+'/health',options);if(!health.ok)throw Error('HTTPS LAN no disponible');
+  const h=await health.json();if(h?.ok!==true||h.ready!==true||h.service!=='NAVARRO360-LAN-PRUEBA'||h.version!==1)throw Error('Identidad LAN incorrecta');
+  const r=await window.fetch(LAN_PRICES+'/precios-v3039',{...options,headers:{'ngrok-skip-browser-warning':'true'}});if(!r.ok)throw Error('Precios LAN no disponibles');
+  const p=await r.json();if(!valid(p))throw Error('Precios LAN invalidos');return p;
+ }finally{clearTimeout(timer)}
+}
+async function officialRead(url){
+ try{const p=await get(url);if(!valid(p))throw Error('Precios no validos');return {source:'internet',data:p};}
+ catch(error){if(!hasLocalPair())throw error;return {source:'lan',data:await localPrices()};}
+}
+async function refresh(){if(reading)return;reading=true;try{const c=creds(),url=c?c.p.url.replace(/\/$/,'')+'/precios-v3039':PUBLIC;const [a,b]=await Promise.allSettled([officialRead(url),get('./precios-oficiales-v3039.json?v='+Date.now())]);remoteOK=false;localReadOK=false;if(a.status==='fulfilled'&&accept(a.value.data)){remoteOK=a.value.source==='internet';localReadOK=a.value.source==='lan';}if(b.status==='fulfilled'&&valid(b.value)){mirrorRevision=b.value.revision;accept(b.value)}apply();}finally{reading=false;buttons();showNext()}}
 async function post(c,body){const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.p.url.replace(/\/$/,'')+'/precios-v3039',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,...body}),signal:AbortSignal.timeout(12000)});let x;try{x=await r.json()}catch{}if(!r.ok||x?.ok!==true||x.box!==c.box||!valid(x))throw Object.assign(Error(x?.error||'No se confirmó el precio. Instala el módulo V30.3.9 y reinicia el puente.'),{status:r.status});const now=creds();if(!now||now.box!==c.box||now.d.deviceId!==c.d.deviceId||now.p.token!==c.p.token)throw Error('Cambió la caja.');return x}
 const version=id=>latest.rows.find(r=>r[0]===id)?.[2]||0;
 const current=id=>latest.rows.find(r=>r[0]===id)?.[1]??api()?.get(id)?.cents;
@@ -105,6 +121,6 @@ function activatePrice(e){
 document.addEventListener('click',activatePrice,true);
 document.addEventListener('keydown',activatePrice,true);
 const root=$('products');if(root)new MutationObserver(buttons).observe(root,{childList:true});
-window.NAVARRO_PRECIOS_OFICIALES=Object.freeze({afterSale,refresh,estado:()=>({revision:latest.revision,puente:remoteOK,publicado:mirrorRevision>=latest.revision})});
+window.NAVARRO_PRECIOS_OFICIALES=Object.freeze({afterSale,refresh,estado:()=>({revision:latest.revision,puente:remoteOK,lecturaLAN:localReadOK,publicado:mirrorRevision>=latest.revision})});
 apply(true);buttons();void refresh();setInterval(()=>{if(!document.hidden){apply();buttons();showNext()}},1500);setInterval(()=>{if(!document.hidden)void refresh()},20000);window.addEventListener('online',refresh);window.addEventListener('pageshow',refresh);
 })();
