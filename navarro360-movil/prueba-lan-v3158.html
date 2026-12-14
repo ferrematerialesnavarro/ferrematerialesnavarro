@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>NAVARRO | Validación LAN V3158</title><style>
+body{font:16px/1.5 system-ui,sans-serif;background:#f1f5f2;color:#173f2c;margin:0;padding:20px}main{max-width:480px;margin:auto;background:#fff;border:1px solid #ceded3;border-radius:16px;padding:20px}h1{font-size:24px;margin:0 0 8px}button{border:0;background:#176a45;color:white;font:700 16px system-ui;width:100%;padding:16px;border-radius:10px}button:disabled{opacity:.65}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#edf4ef;padding:12px;border-radius:10px;font:15px/1.5 system-ui}a{color:#176a45}</style></head><body><main><h1>NAVARRO · Prueba LAN V3158</h1><p>Conéctate al Wi-Fi del negocio. No necesitas desconectar Internet. Si el navegador solicita permiso de red local, permítelo únicamente para NAVARRO.</p><button id="go">Comprobar conexión y precios</button><pre id="out" role="status" aria-live="polite">Sin comprobar.</pre><p>Solo consulta. No registra ventas, no imprime, no modifica precios ni existencias y no utiliza credenciales.</p><p><a href="./index.html">Volver a NAVARRO 360</a></p></main><script>
+'use strict';
+const LOCAL='https://local.ferrematerialesnavarro.bid:8767',button=document.getElementById('go'),out=document.getElementById('out');
+async function get(route,headers={}){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+ try{
+  const response=await fetch(LOCAL+route,{method:'GET',mode:'cors',cache:'no-store',credentials:'omit',redirect:'error',headers,signal:controller.signal});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  return await response.json();
+ }finally{clearTimeout(timer)}
+}
+function validPrices(p){return p?.version===3039&&Number.isSafeInteger(p.revision)&&p.revision>=0&&Array.isArray(p.rows)&&p.rows.length<=30000&&new Set(p.rows.map(r=>r?.[0])).size===p.rows.length&&p.rows.every(r=>Array.isArray(r)&&typeof r[0]==='string'&&r[0].length>0&&Number.isSafeInteger(r[1])&&r[1]>0&&r[1]<=99999999&&Number.isSafeInteger(r[2])&&r[2]>0&&r[2]<=p.revision)}
+button.addEventListener('click',async()=>{
+ button.disabled=true;const lines=[];let step='HTTPS local';const show=()=>{out.textContent=lines.join('\n')};
+ try{
+  lines.push('Comprobando desde el navegador…');show();
+  const h=await get('/health?navarro=1');
+  if(h?.ok!==true||h.ready!==true||h.service!=='NAVARRO360-LAN-PRUEBA'||h.version!==1)throw Error('Identidad del servidor no confirmada');
+  lines.push('✓ HTTPS y puente Windows confirmados');show();
+  step='lectura de precios';const p=await get('/precios-v3039',{'ngrok-skip-browser-warning':'true'});
+  if(!validPrices(p))throw Error('Formato de precios no reconocido');
+  lines.push('✓ Precios oficiales: lectura LAN correcta','✓ Acceso desde origen web confirmado','RESULTADO: LAN LECTURA OK','Pendiente: rutas de escritura y prueba sin Internet.');
+ }catch(e){lines.push('RESULTADO: ERROR en '+step,'Detalle: '+(e.name==='AbortError'?'Tiempo de espera agotado':e.message),'Verifica Wi-Fi, permiso de red local y servidor encendido. No ignores avisos del certificado.')}
+ finally{show();button.disabled=false}
+});
+</script></body></html>
