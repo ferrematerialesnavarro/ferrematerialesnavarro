@@ -9,19 +9,18 @@ const requireOK=(yes,msg)=>{if(!yes)throw Error(msg)};
 const codeOK=c=>typeof c==='string'&&CODE.test(c)&&!['00000','7777000010'].includes(c);
 const cents=(qty,unit)=>Number((BigInt(qty)*BigInt(unit)+500n)/1000n);
 const validName=n=>typeof n==='string'&&n.trim().length>0&&n.length<=200;
-function returnRows(rows){
+// Reutilizar el cálculo V3156; aquí solo se aplican los límites del puente V3157.
+function returnQuote(rows,gross=null){
  requireOK(Array.isArray(rows)&&rows.length>0&&rows.length<=100,'Agrega de 1 a 100 productos devueltos.');
- return rows.map(r=>{
-  requireOK(r&&codeOK(r.code)&&validName(r.name)&&integer(r.qtyMilli,1,9999000)&&integer(r.unitCents,1,100000000)&&typeof r.restore==='boolean','Producto devuelto inválido.');
-  const amountCents=cents(r.qtyMilli,r.unitCents);
-  requireOK(integer(amountCents,1,100000000)&&r.amountCents===amountCents,'Importe devuelto inválido.');
-  return {code:r.code,name:r.name.trim(),qtyMilli:r.qtyMilli,unitCents:r.unitCents,restore:r.restore,amountCents};
- });
+ for(const r of rows)requireOK(r&&codeOK(r.code)&&validName(r.name)&&integer(r.qtyMilli,1,9999000)&&integer(r.unitCents,1,100000000)&&typeof r.restore==='boolean','Producto devuelto inválido.');
+ const core=typeof module!=='undefined'&&module.exports?require('./devoluciones-core-v3156.js'):root.NAVARRO_DEVOLUCIONES_CORE;
+ requireOK(core?.quote,'No está disponible el motor original de devoluciones.');
+ const q=core.quote(rows,gross===null?'cash':'cart',gross??0);
+ requireOK(q.rows.every((r,i)=>integer(r.amountCents,1,100000000)&&r.amountCents===rows[i].amountCents)&&integer(q.totalCents,1,100000000),'Importe devuelto inválido.');
+ return {rows:q.rows.map(r=>({...r,name:r.name.trim()})),returned:q.totalCents,gross:gross??0,net:q.dueCents,applied:q.appliedCents,refund:q.refundCents};
 }
 function calculate(rows,job){
- const normalized=returnRows(rows),returned=normalized.reduce((n,r)=>n+r.amountCents,0);
- requireOK(integer(returned,1,100000000),'Total de devolución inválido.');
- if(!job)return {rows:normalized,returned,gross:0,net:0,applied:0,refund:returned};
+ if(!job)return returnQuote(rows);
  requireOK(Array.isArray(job.rows)&&job.rows.length>0&&job.rows.length<=100&&[0,5000].includes(job.flete),'Compra inválida.');
  requireOK(!job.address&&!job.phone&&!job.creditClientId&&!job.creditBox&&!job.reference,'Por ahora usa una compra de mostrador sin crédito ni entrega.');
  const saleRows=job.rows.map(r=>{
@@ -33,8 +32,7 @@ function calculate(rows,job){
  });
  const subtotal=saleRows.reduce((n,r)=>n+r.total,0),gross=subtotal+job.flete;
  requireOK(integer(subtotal,1,100000000)&&subtotal===job.subtotal&&integer(gross,1,101000000),'El total de la compra cambió.');
- const applied=Math.min(gross,returned),net=gross-applied,refund=returned-applied;
- return {rows:normalized,returned,gross,net,applied,refund,saleRows,flete:job.flete};
+ return {...returnQuote(rows,gross),saleRows,flete:job.flete};
 }
 function prepare({id,rows,job=null,method='cash',confirmed=false,receivedCents,refundCents}){
  requireOK(UUID.test(id||''),'Identificador inválido.');
