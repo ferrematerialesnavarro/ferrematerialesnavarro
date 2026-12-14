@@ -550,7 +550,7 @@
  window.addEventListener('storage',e=>{if(!e.key||e.key===PAIR_KEY||e.key===DEVICE_KEY)schedulePaint()});
  // Consultas automáticas espaciadas; los ajustes y recepciones siguen consultando sin esperar.
  let nextPublic=0,nextPrivate=0,publicDelay=60000,privateDelay=60000,autoPublic=false,autoPrivate=false;
- function localAvailable(){const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();return t?.confirmado&&t.modo==='local'}
+ function localAvailable(){const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();return (t?.confirmado&&t.modo==='local')||t?.lecturaLAN===true}
  function automaticStock(force=false){
   if(document.hidden||(navigator.onLine===false&&!localAvailable()))return;
   const now=Date.now();
