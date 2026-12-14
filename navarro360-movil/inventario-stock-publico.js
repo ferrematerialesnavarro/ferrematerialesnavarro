@@ -203,13 +203,15 @@
    if(editable){el.dataset.nv3136Editable='1';el.setAttribute('role','button');el.tabIndex=0;el.title='Toca para ajustar existencia';el.setAttribute('aria-label','Ajustar existencia del producto '+el.dataset.inventoryCode)}
    else if(el.dataset.nv3136Editable){delete el.dataset.nv3136Editable;el.removeAttribute('role');el.removeAttribute('tabindex');el.removeAttribute('title');el.removeAttribute('aria-label')}
    const p=read(el.dataset.inventoryCode);
-   const value=p.stock===null?'Por confirmar':p.stock.toLocaleString('es-MX',{maximumFractionDigits:6});
+   let value=p.stock===null?'Por confirmar':p.stock.toLocaleString('es-MX',{maximumFractionDigits:6});
    const date=p.stock===null?'':p.at&&Number.isFinite(Date.parse(p.at))?new Date(p.at).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City'}):STOCK_DATE;
    let draft=null;try{draft=eligible?getDraft(el.dataset.inventoryCode):null}catch{}
-   const label=draft?'Existencia registrada · ajuste local pendiente':p.stock===null?'Existencia':Number(pending[el.dataset.inventoryCode]||0)>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
+   const preview=draft?draftPreview(draft):null;
+   if(draft&&preview!==null)value=stockFmt(preview);
+   const label=draft?(preview!==null?'Existencia estimada · ajuste local pendiente':'Última existencia · ajuste local pendiente'):p.stock===null?'Existencia':Number(pending[el.dataset.inventoryCode]||0)>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
    const state=draft||p.stock===null||!p.confirmed||p.negative||Number(pending[el.dataset.inventoryCode]||0)>0?'verify':p.stock===0?'empty':'available';
    const localQty=Number(pending[el.dataset.inventoryCode]||0);
-   const detail=date+(draft?' · '+({set:'Total físico',add:'Entrada',subtract:'Salida'}[draft.mode])+' '+stockFmt(draft.qty)+' guardado en este teléfono'+(draftPreview(draft)!==null?' · estimado: '+stockFmt(draftPreview(draft)):''):'')+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows':'');
+   const detail=date+(draft?' · '+({set:'Total físico',add:'Entrada',subtract:'Salida'}[draft.mode])+' '+stockFmt(draft.qty)+' guardado en este dispositivo'+(preview!==null?' · pendiente de confirmar en Windows':''):'')+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows':'');
    const signature=JSON.stringify([label,value,detail,state]);
    if(el.dataset.nvStockSignature===signature&&el.querySelector('.nv-stock-quantity'))return;
    const heading=document.createElement('span');heading.className='nv-stock-heading';heading.textContent=label+':';
