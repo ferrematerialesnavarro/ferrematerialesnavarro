@@ -12,6 +12,7 @@ test('Cobro neto, devolución en efectivo y sobrante',()=>{
 });
 test('Rechaza subtotales incorrectos, domicilio e importes especiales',()=>{
  assert.throws(()=>a.calculate(rows,{...job,subtotal:4000}));
+ assert.throws(()=>a.calculate([{...rows[0],amountCents:1}],job));
  assert.throws(()=>a.calculate(rows,{...job,address:'domicilio'}));
  assert.throws(()=>a.calculate(rows,{...job,rows:[{...job.rows[0],special:true}]}));
 });
