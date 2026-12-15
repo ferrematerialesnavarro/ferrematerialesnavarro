@@ -3,7 +3,8 @@
 const OLD='https://attentive-mystified-trustee.ngrok-free.dev', DEST='https://api.ferrematerialesnavarro.bid';
 // Dominio propio, confirmado por el administrador. No depende de Quick Tunnel ni caduca por la prueba.
 const nativeFetch=window.fetch.bind(window),LAN='https://local.ferrematerialesnavarro.bid:8767';
-let lanAt=0,retryAfter=0;
+let lanAt=0,retryAfter=0,failures=0;
+function delayFor(failures){return Math.min(30000,4000*2**(Math.min(5,Math.max(1,failures))-1))}
 const localReady=()=>!!lanAt&&Date.now()-lanAt<30000;
 function lanEligible(value,init,paired){
  if(!paired)return false;
@@ -54,18 +55,18 @@ async function verify(force=false){
  if(!force&&selected&&confirmedAt&&Date.now()-confirmedAt<30000)return selected;
  if(checking)return checking;
  if(!force&&Date.now()<retryAfter)throw Error(lastError||'Internet no confirmado');
- checking=(async()=>{
+ checking=Promise.resolve().then(async()=>{
   healthState='consultando';healthStatus=0;notify();
   try{
    if(navigator.onLine!==false){
-    try{healthStatus=await probe(DEST,4000);selected=DEST;lanAt=0;retryAfter=0;lastLocalError='';confirmedAt=Date.now();lastError='';healthState='conectado';return selected}catch(e){lastError=e.message}
+    try{healthStatus=await probe(DEST,4000);selected=DEST;lanAt=0;retryAfter=0;failures=0;lastLocalError='';confirmedAt=Date.now();lastError='';healthState='conectado';return selected}catch(e){lastError=e.message}
    }
    if(paired()){
     try{await probe(LAN,2000);lanAt=Date.now();lastLocalError=''}catch(e){lanAt=0;lastLocalError=e.message||'No se confirmó HTTPS local'}
    }
-   selected='';confirmedAt=0;retryAfter=Date.now()+10000;healthState='sin-respuesta';lastError=localReady()?'Red local parcial: precios y consulta de existencias. Cobranza LAN no habilitada.':'No se confirmó el puente. Comprueba Wi-Fi y permiso de red local.';throw Error(lastError);
+   selected='';confirmedAt=0;failures=Math.min(5,failures+1);retryAfter=Date.now()+delayFor(failures);healthState='sin-respuesta';lastError=localReady()?'Red local parcial: precios y consulta de existencias. Cobranza LAN no habilitada.':'No se confirmó el puente. Comprueba Wi-Fi y permiso de red local.';throw Error(lastError);
   }finally{lastCheck=Date.now();notify()}
- })();
+ });
  try{return await checking}finally{checking=null}
 }
 function isBridge(value){try{const u=new URL(value);return [OLD,DEST].includes(u.origin)&&!u.username&&!u.password}catch{return false}}
@@ -78,16 +79,16 @@ async function bridgeFetch(input,init){
  if(init?.signal?.aborted)throw new DOMException('Solicitud cancelada','AbortError');
  // No seguir redirecciones con tokens privados; tampoco reintentar escrituras automáticamente.
  const path=new URL(mapped).pathname;
- try{const response=await nativeFetch(mapped,{...init,credentials:'omit',redirect:'error'});routeState(path,response.ok?'respuesta-http-ok':'respuesta-http-error',response.status);if(response.status>=500)confirmedAt=0;notify();return response;}
- catch(e){if(!init?.signal?.aborted){confirmedAt=0;routeState(path,'sin-respuesta',0);notify();}throw e;}
+ try{const response=await nativeFetch(mapped,{...init,credentials:'omit',redirect:'error'});routeState(path,response.ok?'respuesta-http-ok':'respuesta-http-error',response.status);if(response.status>=500){confirmedAt=0;retryAfter=0;if(base===LAN)lanAt=0;}notify();return response;}
+ catch(e){if(!init?.signal?.aborted||init.signal.reason?.name==='TimeoutError'){confirmedAt=0;retryAfter=0;if(base===LAN)lanAt=0;routeState(path,'sin-respuesta',0);notify();}throw e;}
 }
 // Revalidar al cambiar de red o volver a la app. Sin reenviar operaciones de escritura.
 let networkTimer=0;
-function reconnect(){confirmedAt=0;lanAt=0;retryAfter=0;clearTimeout(networkTimer);if(document.hidden)return;networkTimer=setTimeout(()=>{verify(true).catch(()=>{})},350)}
+function reconnect(){confirmedAt=0;lanAt=0;retryAfter=0;failures=0;clearTimeout(networkTimer);if(document.hidden)return;networkTimer=setTimeout(()=>{verify(true).catch(()=>{})},350)}
 window.addEventListener('online',reconnect);window.addEventListener('offline',reconnect);
 window.addEventListener('pageshow',e=>{if(e.persisted)reconnect()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});
 navigator.connection?.addEventListener?.('change',reconnect);
 setInterval(()=>{if(!document.hidden&&paired())verify(true).catch(()=>{})},20000);
-window.NAVARRO_PUENTE_TRANSPORTE_V3104=Object.freeze({version:3162,resolve:validatedUrl,fetch:bridgeFetch,activo:true,comprobar:()=>verify(true),estado:()=>({confirmado:!!confirmedAt&&Date.now()-confirmedAt<30000,permanente:true,vence:null,error:lastError,modo:confirmedAt&&Date.now()-confirmedAt<30000?(selected===LAN?'local':'internet'):'desconectado',errorLocal:lastLocalError,lecturaLAN:paired()&&localReady(),estado:healthState,http:healthStatus,ultimaConsulta:lastCheck?new Date(lastCheck).toISOString():null,servicios:Object.fromEntries(Object.entries(routes).map(([k,v])=>[k,{...v}]))})});
+window.NAVARRO_PUENTE_TRANSPORTE_V3104=Object.freeze({version:3171,resolve:validatedUrl,fetch:bridgeFetch,activo:true,comprobar:()=>verify(true),estado:()=>({confirmado:!!confirmedAt&&Date.now()-confirmedAt<30000,permanente:true,vence:null,error:lastError,modo:confirmedAt&&Date.now()-confirmedAt<30000?(selected===LAN?'local':'internet'):'desconectado',errorLocal:lastLocalError,lecturaLAN:paired()&&localReady(),estado:healthState,http:healthStatus,ultimaConsulta:lastCheck?new Date(lastCheck).toISOString():null,servicios:Object.fromEntries(Object.entries(routes).map(([k,v])=>[k,{...v}]))})});
 })();
