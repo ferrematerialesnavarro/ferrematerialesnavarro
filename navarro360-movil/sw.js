@@ -122,6 +122,7 @@ function extra(request,response){
  };
  extraWrite=extraWrite.then(task,task).catch(()=>{});return extraWrite;
 }
+function shouldFallback(status,type,required){return [502,503,504].includes(status)||(required&&status>=200&&status<300&&/text\/html/i.test(type||''))}
 self.addEventListener('fetch',e=>{
  const request=e.request;if(request.method!=='GET')return;
  const u=new URL(request.url);if(SCANNER_URLS.has(u.href)&&request.destination==='script'&&request.mode==='cors'){e.respondWith(scannerFetch(request));return}if(!within(u))return;
@@ -149,7 +150,17 @@ self.addEventListener('fetch',e=>{
   e.respondWith((async()=>{
    // Al abrir la copia sin Internet, no esperar la red para cada uno de los archivos.
    if(REQUIRED_SET.has(u.href)&&(offlineClients.has(e.clientId)||self.navigator?.onLine===false)){const cached=await (await caches.open(VERSION)).match(request);if(cached)return cached}
-   try{const res=await network(request);if(isExtra(u)){if(res.ok)e.waitUntil(extra(request,res.clone()).catch(()=>{}));else if([502,503,504].includes(res.status)){const cached=await (await caches.open(EXTRAS)).match(request);if(cached)return cached}}return res}
+   try{
+    const res=await network(request);
+    const required=REQUIRED_SET.has(u.href);
+    if(shouldFallback(res.status,res.headers.get('content-type'),required&&/\.(?:js|css)$/i.test(u.pathname))){
+     const saved=await (await caches.open(required?VERSION:EXTRAS)).match(request);
+     if(saved)return saved;
+     if(required&&res.ok)return Response.error();
+    }
+    if(isExtra(u)&&res.ok)e.waitUntil(extra(request,res.clone()).catch(()=>{}));
+    return res;
+   }
    catch{const cache=await caches.open(VERSION);return await cache.match(request)||await (await caches.open(EXTRAS)).match(request)||Response.error()}
   })());
  }
