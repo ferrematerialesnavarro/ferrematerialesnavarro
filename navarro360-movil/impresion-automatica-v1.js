@@ -732,10 +732,124 @@ async function flushOfflineCash(){
   }
  })}catch(e){offLastError='Sincronización pendiente: '+e.message;}finally{offSync=false;offlineChanged();if(advanced&&offlineStatus().count&&bridgeConnected())scheduleOfflineSync(1200)}
 }
+// Adaptador de devoluciones del carrito. Se prepara con la identidad ya vinculada.
+function returnKey(ctx){return 'navarro-devolucion-v3157:'+ctx.deviceId+':'+ctx.box}
+async function returnPost(ctx,body){
+ const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(ctx.url+'/devoluciones-v3157',{
+  method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000),
+  headers:{Authorization:'Bearer '+ctx.token,'content-type':'application/json','ngrok-skip-browser-warning':'true'},
+  body:JSON.stringify({...body,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken})
+ });
+ const ack=await r.json();
+ if(!r.ok||!ack.ok)throw Error(ack.error||'El puente no confirmó la devolución.');
+ if(folioContext()?.deviceId!==ctx.deviceId||folioContext()?.box!==ctx.box)throw Error('Cambió la caja. Reabre la caja original.');
+ return ack;
+}
+function storedReturn(key){
+ const raw=localStorage.getItem(key);
+ if(!raw)return null;
+ const value=JSON.parse(raw);
+ if(!value.id||!Array.isArray(value.rows))throw Error('Revisa el borrador antes de cobrar.');
+ return value;
+}
+function persistReturn(key,value){
+ const raw=JSON.stringify(value);localStorage.setItem(key,raw);
+ if(localStorage.getItem(key)!==raw)throw Error('No se pudo conservar la devolución.');
+}
+async function stageReturn(rows){
+ const ctx=folioContext();if(!ctx)throw Error('Vincula esta caja.');
+ const key=returnKey(ctx),prior=storedReturn(key);
+ if(prior)throw Error('Ya hay una devolución pendiente en esta caja.');
+ const ready=await returnPost(ctx,{action:'check'});
+ if(!ready.cartReady||ready.box!==ctx.box)throw Error('La recepción de devoluciones está desactivada.');
+ buildTicket();
+ persistReturn(key,{id:crypto.randomUUID(),rows,version:saleVersion()});
+ status('Devolución preparada. Finaliza el carrito para confirmar el importe.',false);
+}
+function pendingReturn(){
+ if(!Object.keys(localStorage).some(k=>k.startsWith('navarro-devolucion-v3157:')))return null;
+ const ctx=folioContext();return ctx&&storedReturn(returnKey(ctx));
+}
+async function finishReturn(print){
+ if(!navigator.locks)throw Error('Esta caja requiere un navegador con bloqueo de cobros entre pestañas.');
+ const ctx=folioContext();
+ return navigator.locks.request(returnKey(ctx),{ifAvailable:true},lock=>{
+   if(!lock)throw Error('La devolución se está finalizando en otra pestaña.');
+   return submitReturn(print);
+ });
+}
+async function submitReturn(print){
+ const ctx=folioContext(),key=returnKey(ctx),draft=storedReturn(key);
+ const amount=n=>(n/100).toLocaleString('es-MX',{style:'currency',currency:'MXN'});
+ if(!draft)throw Error('Este borrador ya se cerró en otra pestaña.');
+ if(acceptedPrint()||offSync)throw Error('Resuelve primero el cierre pendiente de la caja.');
+ requireNoOfflineClose();
+ if(!draft.request){
+   if(draft.version!==saleVersion())throw Error('Cambió el carrito. Descarta la devolución y vuelve a prepararla.');
+   window.NAVARRO_CAJA_EXPRES_V3.prepararFinalizacion();
+   const job=buildTicket(),method=window.NAVARRO_CAJA_EXPRES_V3.metodoConfirmado(job);
+   if(job.state!=='pagado'||!['cash','card','transfer'].includes(method)||job.address||job.creditClientId)throw Error('La devolución requiere una compra pagada de mostrador.');
+   const rows=job.rows.map(r=>{
+     const qtyMilli=Math.round(r.qty*1000);
+     if(r.special||Math.abs(qtyMilli-r.qty*1000)>0.000001||Math.round(qtyMilli*r.unit/1000)!==r.total)throw Error('Importe o cantidad incompatible.');
+     return {code:r.id,name:r.name,qtyMilli,unitCents:r.unit};
+   });
+   const gross=job.subtotal+job.flete,total=draft.rows.reduce((sum,r)=>sum+Math.round(r.qtyMilli*r.unitCents/1000),0);
+   const refund=Math.max(0,total-gross),net=Math.max(0,gross-total);
+   if(!window.confirm('Confirma el movimiento en caja. Cobrado: '+amount(net)+'. Devuelto en efectivo: '+amount(refund)+'.'))return;
+   draft.job=job;draft.print=print;
+   draft.request={action:'commit',operation:{id:draft.id,mode:'cart',rows:draft.rows,sale:{method,flete:job.flete,rows,expectedGross:gross,expectedNet:net,expectedRefund:refund,acceptExcess:refund>0}},confirmation:{confirmed:true,receivedCents:net,refundCents:refund}};
+   persistReturn(key,draft);
+ }
+ const ack=await returnPost(ctx,draft.request);
+ if(ack.id!==draft.id||ack.record?.caja!==ctx.box||!ack.folio||ack.ticket?.netCents!==draft.request.confirmation.receivedCents)throw Error('Acuse incompatible. Conserva el carrito.');
+ // Guardar el comprobante antes de limpiar; una reimpresión no crea otra venta.
+ const receiptKey='navarro-comprobante-v3157:'+draft.id;
+ localStorage.setItem(receiptKey,JSON.stringify(ack));
+ if(!localStorage.getItem(receiptKey))throw Error('No se pudo guardar el comprobante.');
+ if(draft.print){
+   const result=await returnPost(ctx,{action:'printReceipt',id:draft.id});
+   if(result.id!==draft.id||!result.queued)throw Error('Venta confirmada; impresión pendiente para el mismo folio.');
+ }
+ resetPrintedSale({...draft.job,folio:ack.folio},draft.version,draft.print);
+ if(saleVersion()===draft.version)throw Error('Devolución confirmada. Revisa el carrito antes de continuar.');
+ localStorage.removeItem(key);
+ status('Devolución confirmada · Folio '+ack.folio+' · Cobrado '+amount(ack.ticket.netCents),false);
+}
+async function cashReturn(rows){
+ const ctx=folioContext();
+ if(!ctx||!navigator.locks)throw Error('Vincula la caja para devolver efectivo.');
+ const key='navarro-efectivo-v3157:'+ctx.deviceId+':'+ctx.box;
+ return navigator.locks.request(key,{ifAvailable:true},async lock=>{
+  if(!lock)throw Error('Otra pestaña está confirmando la devolución.');
+  let request=JSON.parse(localStorage.getItem(key)||'null');
+  if(!request){
+   const state=await returnPost(ctx,{action:'check'});
+   if(!state.cashReady||state.box!==ctx.box)throw Error('La recepción de efectivo está desactivada.');
+   if(!rows.length)throw Error('Agrega al menos un producto.');
+   const total=rows.reduce((n,r)=>n+Math.round(r.qtyMilli*r.unitCents/1000),0);
+   if(!window.confirm('¿Confirmas que devolviste '+(total/100).toLocaleString('es-MX',{style:'currency',currency:'MXN'})+' en efectivo?'))return null;
+   request={action:'commit',operation:{id:crypto.randomUUID(),mode:'cash',rows},confirmation:{confirmed:true,receivedCents:0,refundCents:total}};
+   persistReturn(key,request);
+  }
+  const ack=await returnPost(ctx,request);
+  if(ack.id!==request.operation.id||ack.caja!==ctx.box||ack.refundCents!==request.confirmation.refundCents||!ack.folio)throw Error('Revisa el acuse antes de otra devolución.');
+  localStorage.setItem('navarro-comprobante-v3157:'+ack.id,JSON.stringify(ack));
+  localStorage.removeItem(key);
+  return ack.folio;
+ });
+}
+window.NAVARRO_DEVOLUCION_CARRITO=Object.freeze({
+ preparar:stageReturn,efectivo:cashReturn,
+ async comprobar(){const ctx=folioContext();if(!ctx)throw Error('Vincula esta caja primero.');return returnPost(ctx,{action:'check'});},
+ descartar(){const ctx=folioContext();if(!ctx)return;const key=returnKey(ctx),d=storedReturn(key);if(d?.request)throw Error('Movimiento enviado. Reintenta para recuperar el mismo folio.');localStorage.removeItem(key);}
+});
+
 async function finishWithoutPrint(){
  if(!pair||busy||offSync)return;
  busy=true;
  try{
+  if(pendingReturn()){await finishReturn(false);return;}
   await preflight();
   if(offlineMode()){if(bridgeConnected()&&!localBridge()&&window.NAVARRO_OFFLINE_SNAPSHOT)throw Error('Internet recuperado. Recarga NAVARRO para actualizar el catálogo; el carrito se conserva.');await saveOfflineCash();return;}
   requireNoOfflineClose();requireOnlineSale();
@@ -897,7 +1011,7 @@ async function autoPrint(event){
  if(!pair){event.preventDefault();event.stopImmediatePropagation();return;}
  event.preventDefault();event.stopImmediatePropagation();
  if(busy||offSync)return;
- busy=true;try{await preflight();requireNoOfflineClose();requireOnlineSale()}catch(e){status(e.message,true);return}finally{busy=false}
+ busy=true;try{if(pendingReturn()){await finishReturn(true);return;}await preflight();requireNoOfflineClose();requireOnlineSale()}catch(e){status(e.message,true);return}finally{busy=false}
  const button=$('nv-print-ticket-button');
  let job;
  try{if(typeof window.NAVARRO_CAJA_EXPRES_V3?.prepararFinalizacion!=='function')throw Error('Recarga NAVARRO 360 para preparar el pago.');window.NAVARRO_CAJA_EXPRES_V3.prepararFinalizacion();job=buildTicket()}catch(err){status(err.message||'Carrito no válido',true);return}
