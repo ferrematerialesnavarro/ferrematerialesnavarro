@@ -11,7 +11,16 @@ const KEY='navarro360_arqueo_efectivo_v1';
 const $=id=>document.getElementById(id);
 const money=c=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(c/100);
 const pad=n=>String(n).padStart(2,'0');
-const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const DEN_V3175=[100000,50000,20000,10000,5000,2000,1000,500,200,100,50,20,10,5];
+function countCash(den,counts){if(!Array.isArray(counts)||counts.length!==den.length||counts.some(q=>!Number.isSafeInteger(q)||q<0||q>99999))throw Error('Usa cantidades enteras de 0 a 99,999.');const cents=den.reduce((sum,d,i)=>sum+d*counts[i],0);if(!Number.isSafeInteger(cents)||cents>9999999999)throw Error('Total fuera de rango.');return cents}
+function phaseAt(minutes,record){if(!Number.isInteger(minutes)||minutes<540||minutes>1215)return null;if(record.initial===null)return 'opening';if(minutes>=1200)return record.countsV3175?.final?'':'final';if(minutes>=1070)return record.countsV3175?.partial?'':'partial';return null}
+function withdrawal(counted,keep){if(!Number.isSafeInteger(counted)||!Number.isSafeInteger(keep)||keep<0||counted<keep)throw Error('El fondo para mañana no puede superar el efectivo contado.');return counted-keep}
+function mxClock(){const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return {day:p.year+'-'+p.month+'-'+p.day,minutes:Number(p.hour)*60+Number(p.minute)}}
+function confirmedPC(){try{const d=JSON.parse(localStorage.getItem('navarro-inventario-device-v22')||'null'),v=JSON.parse(localStorage.getItem('navarro-v3070-caja-confirmada')||'null'),p=JSON.parse(localStorage.getItem('navarro360_print_bridge_pair_v1')||'null');return window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true&&v?.box==='COMPUTADORA'&&v.deviceId===d?.deviceId&&!!v.deviceId&&v.url===p?.url&&localStorage.getItem('navarro360_codigo_caja_v1')==='COMPUTADORA'}catch{return false}}
+function canCount(){return window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true}
+function validatedCounts(raw){if(raw===undefined)return {};if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('Desglose de efectivo inválido. Se conserva.');const out={};for(const k of ['opening','partial','final']){if(raw[k]===undefined)continue;const v=raw[k];if(!v||typeof v.at!=='string'||!Number.isFinite(Date.parse(v.at))||typeof v.box!=='string'||countCash(DEN_V3175,v.counts)!==v.cents)throw Error('Desglose de efectivo inválido. Se conserva.');if(k==='final'&&withdrawal(v.cents,v.keep)!==v.withdrawal)throw Error('Retiro propuesto inválido. Se conserva.');out[k]={...v,counts:[...v.counts]}}return out}
+
+const today=()=>mxClock().day;
 function validDay(day){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(day)))return false;
  const [y,m,d]=day.split('-').map(Number);
@@ -35,7 +44,7 @@ function readDb(){
  if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Los datos guardados tienen un formato incorrecto. No se sobrescribirán.');
  return data;
 }
-function defaultDay(){return {initial:null,counted:null,moves:[]}}
+function defaultDay(){return {initial:null,counted:null,moves:[],countsV3175:{}}}
 function getDay(day){
  if(!validDay(day))throw Error('Elige una fecha válida.');
  const raw=readDb()[day];
@@ -50,7 +59,7 @@ function getDay(day){
     !['in','out'].includes(m.kind)||!Number.isSafeInteger(m.cents)||
     m.cents<=0||m.cents>9999999999||typeof m.at!=='string')throw Error('Hay movimientos no válidos. No se modificarán.');
  }
- return {initial:raw.initial,counted:raw.counted,moves:raw.moves.map(m=>({...m}))};
+ return {...raw,initial:raw.initial,counted:raw.counted,moves:raw.moves.map(m=>({...m})),countsV3175:validatedCounts(raw.countsV3175)};
 }
 function saveDay(day,record){
  if(!validDay(day))throw Error('Fecha inválida.');
@@ -81,9 +90,8 @@ function calculate(day){
  for(const m of record.moves){if(m.kind==='in')ins+=m.cents;else outs+=m.cents}
  const credit=window.NAVARRO_CLIENTES_V299?.totalsDay?.(day)||{cash:0};
  ins+=credit.cash;
- const opening=record.initial??0;
- const expected=opening+cash.cents+ins-outs;
- const difference=record.counted===null?null:record.counted-expected;
+ const expected=record.initial===null?null:record.initial+cash.cents+ins-outs;
+ const difference=record.counted===null||expected===null?null:record.counted-expected;
  return {day,initial:record.initial,counted:record.counted,moves:record.moves,
   cash:cash.cents,tickets:cash.count,income:ins,creditCash:credit.cash,expense:outs,expected,difference};
 }
@@ -109,7 +117,7 @@ function render(){
  $('nv-arq-tickets').textContent=money(r.cash)+' · '+r.tickets+' tickets';
  $('nv-arq-ins').textContent=money(r.income)+(r.creditCash?' · Abonos '+money(r.creditCash):'');
  $('nv-arq-outs').textContent=money(r.expense);
- $('nv-arq-expected').textContent=money(r.expected);
+ $('nv-arq-expected').textContent=r.expected===null?'Falta apertura':money(r.expected);
  $('nv-arq-counted-saved').textContent=r.counted===null?'Pendiente de contar':money(r.counted);
  const diff=$('nv-arq-difference');
  diff.textContent=r.difference===null?'Pendiente':(r.difference===0?'Cuadra: $0.00':(r.difference>0?'Sobrante: ':'Faltante: ')+money(Math.abs(r.difference)));
@@ -140,7 +148,7 @@ function saveOpening(){
  try{
   const rec=getDay(day);
   if(rec.initial!==null&&rec.initial!==v&&!window.confirm('¿Cambiar el fondo inicial que ya estaba guardado para este día?'))return;
-  rec.initial=v;saveDay(day,rec);msg('✓ Fondo inicial guardado.');render();
+  if(rec.initial!==v)delete rec.countsV3175.opening;rec.initial=v;saveDay(day,rec);msg('✓ Fondo inicial guardado.');render();
  }catch(e){msg(e.message,true)}
 }
 function saveCounted(){
@@ -149,7 +157,7 @@ function saveCounted(){
  try{
   const rec=getDay(day);
   if(rec.counted!==null&&rec.counted!==v&&!window.confirm('¿Reemplazar el conteo de efectivo que ya guardaste?'))return;
-  rec.counted=v;saveDay(day,rec);msg('✓ Conteo guardado. Comprueba la diferencia.');render();
+  if(rec.counted!==v)delete rec.countsV3175.final;rec.counted=v;saveDay(day,rec);msg('✓ Conteo guardado. Comprueba la diferencia.');render();
  }catch(e){msg(e.message,true)}
 }
 function addMovement(){
@@ -191,7 +199,7 @@ function copySummary(){
    'Fondo inicial: '+(r.initial===null?'No registrado':money(r.initial))+'\n'+
    'Tickets en efectivo (cola Windows): '+money(r.cash)+' · '+r.tickets+'\n'+
    'Entradas de caja: +'+money(r.income)+'\nSalidas de caja: -'+money(r.expense)+'\n'+
-   'Efectivo esperado: '+money(r.expected)+'\n'+
+   'Efectivo esperado local: '+(r.expected===null?'Falta apertura':money(r.expected))+'\n'+
    'Contado físicamente: '+(r.counted===null?'Pendiente':money(r.counted))+'\n'+
    'Diferencia: '+(r.difference===null?'Pendiente':money(r.difference))+'\n'+
    'Estimación local, no certifica ventas ni pagos.';
@@ -199,12 +207,21 @@ function copySummary(){
   navigator.clipboard.writeText(summary).then(()=>msg('✓ Resumen copiado, puedes pegarlo en WhatsApp.'),()=>msg('No se pudo copiar el resumen.',true));
  }catch(e){msg(e.message,true)}
 }
+let activePhase='opening',tabDay='',autoAfter=0;
+const phaseNames={opening:'Inicio del día',partial:'Arqueo de las 5:50 p. m.',final:'Conteo final y retiro previsto'};
+function tabInputs(){return [...modal.querySelectorAll('[data-nv3175-den]')]}
+function tabTotal(){return countCash(DEN_V3175,tabInputs().map(e=>{const v=e.value.trim();if(v==='')return 0;if(!/^\d{1,5}$/.test(v))throw Error('Cuenta piezas enteras.');return Number(v)}))}
+function updateTab(){try{const cents=tabTotal();for(const e of tabInputs())e.parentElement.nextElementSibling.textContent=money(Number(e.dataset.nv3175Den)*Number(e.value||0));$('nv3175-total').textContent=money(cents);const keep=parsePesos($('nv3175-keep').value);$('nv3175-withdraw').textContent=activePhase==='final'?(keep===null?'Indica el fondo para mañana':money(withdrawal(cents,keep))):'';$('nv3175-save').disabled=!canCount()}catch(e){$('nv3175-withdraw').textContent=e.message;$('nv3175-save').disabled=true}}
+function selectPhase(phase){activePhase=phase;tabDay=$('nv-arq-day').value;const rec=getDay(tabDay),saved=rec.countsV3175[phase];$('nv3175-phase').value=phase;$('nv3175-heading').textContent=phaseNames[phase];$('nv3175-final').hidden=phase!=='final';$('nv3175-keep').value=saved?.keep===undefined?'':pesosInput(saved.keep);tabInputs().forEach((e,i)=>e.value=saved?String(saved.counts[i]):'');$('nv3175-last').textContent=saved?'Guardado en este equipo · '+new Date(saved.at).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}):'Pendiente de registrar';updateTab()}
+function storeTab(){try{if(!canCount()||tabDay!==$('nv-arq-day').value)throw Error('Verifica caja y fecha.');const cents=tabTotal(),rec=getDay(tabDay),counts=tabInputs().map(e=>Number(e.value||0));const keep=activePhase==='final'?parsePesos($('nv3175-keep').value):null;if(activePhase==='final'&&keep===null)throw Error('Indica cuánto dinero dejarás para mañana.');const v={at:new Date().toISOString(),box:window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||'SIN_CONFIRMAR',counts,cents,...(activePhase==='final'?{keep,withdrawal:withdrawal(cents,keep)}:{})};if(cents===0&&!confirm('¿Confirmas que no hay efectivo?'))return;if((rec.countsV3175[activePhase]||activePhase==='opening'&&rec.initial!==null||activePhase==='final'&&rec.counted!==null)&&!confirm('¿Reemplazar el conteo anterior de esta fecha?'))return;rec.countsV3175[activePhase]=v;if(activePhase==='opening')rec.initial=cents;if(activePhase==='final')rec.counted=cents;saveDay(tabDay,rec);$('nv-arq-initial').value=pesosInput(rec.initial);$('nv-arq-counted').value=pesosInput(rec.counted);render();selectPhase(activePhase);msg('✓ Conteo local guardado. No es cierre global ni registra un retiro realizado.')}catch(e){msg(e.message,true)}}
+function autoPrompt(){if(!confirmedPC()||document.hidden||!modal||!modal.hidden||Date.now()<autoAfter||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||document.querySelector('dialog[open],#drawer.open,.nv3079-modal'))return;const other=[...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')].some(x=>x.getClientRects().length&&!x.closest('[hidden]')&&x.getAttribute('aria-hidden')!=='true'&&getComputedStyle(x).visibility!=='hidden');if(other)return;try{const c=mxClock(),p=phaseAt(c.minutes,getDay(c.day));if(!p)return;autoAfter=Date.now()+5*60000;$('nv-arq-day').value=c.day;loadedDay='';modal.hidden=false;render();selectPhase(p);$('nv3175-heading').scrollIntoView({block:'start'});msg('Aviso de '+phaseNames[p]+'. Conteo de prueba local; no cierra ventas.')}catch(e){console.warn('Arqueo: '+e.message)}}
+
 function mount(){
  if($('nv-arq-open'))return true;
  const corte=$('nv-corte-open');
  if(!corte||!corte.parentElement)return false;
  const button=document.createElement('button');button.id='nv-arq-open';button.type='button';
- button.textContent='💵 Arqueo de efectivo';button.className='nv-arq-open';
+ button.textContent='💵 Inicio y cierre de caja';button.className='nv-arq-open';
  corte.parentElement.insertBefore(button,corte.nextSibling);
  modal=document.createElement('div');modal.id='nv-arq-overlay';modal.hidden=true;
  modal.innerHTML=
@@ -212,6 +229,10 @@ function mount(){
   '<div class="nv-arq-heading"><h2 id="nv-arq-title">💵 Arqueo de efectivo</h2><button type="button" id="nv-arq-close" aria-label="Cerrar">✕</button></div>'+
   '<p class="nv-arq-help">Cierre local del cajón: registra el fondo, movimientos de efectivo y cuenta el dinero real. No afecta tickets, pagos ni SIFO.</p>'+
   '<label>Fecha de caja<input type="date" id="nv-arq-day"></label>'+
+  '<section id="nv3175-tab" style="border:1px solid #c4d8ca;border-radius:12px;padding:12px;margin:8px 0">'+
+  '<h3 id="nv3175-heading">Inicio del día</h3><p class="nv-arq-help">Prueba local: no representa todavía las ventas de toda la ferretería.</p><label>Momento del conteo<select id="nv3175-phase"><option value="opening">Apertura · 9:00</option><option value="partial">Arqueo · 17:50</option><option value="final">Cierre · 20:00</option></select></label>'+
+  '<div style="display:grid;grid-template-columns:1fr 78px 1fr;gap:5px;align-items:center"><strong>Valor</strong><strong>Piezas</strong><strong>Importe</strong>'+DEN_V3175.map((den,i)=>'<span>'+money(den)+(i<6?' billete':' moneda')+'</span><label style="margin:0"><input style="margin:0;text-align:center" aria-label="Piezas de '+money(den)+'" type="text" inputmode="numeric" maxlength="5" data-nv3175-den="'+den+'" placeholder="0"></label><strong>$0.00</strong>').join('')+'</div>'+
+  '<div class="nv-arq-balance"><span>Total contado</span><strong id="nv3175-total">$0.00</strong></div><div id="nv3175-final" hidden><label>Fondo para mañana ($)<input id="nv3175-keep" type="text" inputmode="decimal" maxlength="12"></label><div class="nv-arq-balance"><span>Retiro previsto (no registrado como salida)</span><strong id="nv3175-withdraw">—</strong></div></div><button type="button" id="nv3175-save" style="width:100%;margin-top:8px">Guardar conteo</button><p id="nv3175-last" class="nv-arq-help"></p></section>'+
   '<div class="nv-arq-stats">'+
    '<div><small>Fondo inicial</small><strong id="nv-arq-opening">—</strong></div>'+
    '<div><small>Tickets en efectivo</small><strong id="nv-arq-tickets">—</strong></div>'+
@@ -259,11 +280,13 @@ function mount(){
  '@media(max-width:375px){.nv-arq-edit{grid-template-columns:1fr}.nv-arq-edit button{margin-bottom:0}}';
  document.head.appendChild(css);
  $('nv-arq-day').value=today();
- button.addEventListener('click',()=>{loadedDay='';modal.hidden=false;msg('');render()});
+ button.addEventListener('click',()=>{loadedDay='';modal.hidden=false;msg('');render();try{selectPhase(phaseAt(mxClock().minutes,getDay($('nv-arq-day').value))||'opening')}catch(e){msg(e.message,true)}});
  $('nv-arq-close').addEventListener('click',()=>{modal.hidden=true});
  modal.addEventListener('click',e=>{if(e.target===modal)modal.hidden=true});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden)modal.hidden=true});
- $('nv-arq-day').addEventListener('change',()=>{loadedDay='';msg('');render()});
+ $('nv-arq-day').addEventListener('change',()=>{loadedDay='';msg('');render();try{selectPhase(activePhase)}catch(e){msg(e.message,true)}});
+ $('nv3175-phase').addEventListener('change',e=>{try{selectPhase(e.target.value)}catch(err){msg(err.message,true)}});tabInputs().forEach(e=>e.addEventListener('input',updateTab));$('nv3175-keep').addEventListener('input',updateTab);$('nv3175-save').addEventListener('click',storeTab);
+ window.addEventListener('pageshow',autoPrompt);setInterval(autoPrompt,15000);setTimeout(autoPrompt,2000);
  $('nv-arq-save-initial').addEventListener('click',saveOpening);
  $('nv-arq-save-counted').addEventListener('click',saveCounted);
  $('nv-arq-add').addEventListener('click',addMovement);
@@ -276,6 +299,6 @@ function init(){
  let attempts=0;
  const timer=setInterval(()=>{if(mount()||++attempts>=20)clearInterval(timer)},300);
 }
-window.NAVARRO_ARQUEO_EFECTIVO_V1=Object.freeze({version:2,calcular:calculate,leerDia:getDay,leerMonto:parsePesos,fechaHoy:today});
+window.NAVARRO_ARQUEO_EFECTIVO_V1=Object.freeze({version:3175,calcular:calculate,leerDia:getDay,leerMonto:parsePesos,fechaHoy:today});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
