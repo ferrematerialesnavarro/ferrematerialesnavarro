@@ -24,6 +24,7 @@ function init(){
  const area=el('textarea','nv3173-add',null,d);area.maxLength=MAX;area.style.minHeight='90px';area.style.height='100px';area.placeholder='Spray negro\nBroca metal';area.setAttribute('aria-label','Nuevos faltantes');
  const status=el('p','nv3172-status','',d);status.setAttribute('role','status');
  const add=el('button',null,'Agregar a la lista',d);add.type='button';
+ const exportBtn=el('button','nv3182-export','Copiar pedido Truper (código y cantidad)',d);exportBtn.type='button';exportBtn.style.display='block';exportBtn.style.width='100%';exportBtn.style.marginTop='8px';const exportNote=el('p',null,'Solo productos con código Truper verificado. Las demás anotaciones se conservan.',d);
  const wa=el('a','nv3172-wa','Compartir por WhatsApp',d);wa.target='_blank';wa.rel='noopener noreferrer';wa.setAttribute('aria-disabled','true');
  const clear=el('button','nv3172-clear','Vaciar lista compartida',d);clear.type='button';
  const imp=el('button',null,'Recuperar nota anterior de este equipo',d);imp.type='button';imp.style.marginTop='8px';
@@ -39,6 +40,7 @@ function init(){
   const url=remote?.text?shareUrl(remote.text):'';
   if(online&&clean&&url&&url.length<=12000){wa.href=url;wa.setAttribute('aria-disabled','false')}else{wa.removeAttribute('href');wa.setAttribute('aria-disabled','true')}
   clear.disabled=!online||!clean||!remote?.text||busy||shareRev!==remote.rev;
+  let order=null;try{order=window.NAVARRO_PROVEEDOR_V3182?.aggregate(remote?.text||'')}catch{}exportBtn.disabled=!online||!clean||busy||!order?.rows.length;exportNote.textContent=order?order.rows.length+' códigos Truper · '+order.manual+' otras anotaciones · '+order.unverified+' sin verificar. Copiar pedido no vacía el bloc.':'Códigos de proveedor no disponibles.';
   add.disabled=!local||!area.value.trim()||conflict||!!local.clear;
   area.disabled=!local||conflict||!!local.clear;
   imp.hidden=!(localStorage.getItem(LEGACY)||'').trim();imp.disabled=!local||conflict||!!local.clear;
@@ -64,6 +66,8 @@ function init(){
  }
  function show(){if(!linked()||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||d.open||document.querySelector('dialog[open],#drawer.open'))return;const c=credentials();if(!c){alert('Reconoce esta caja para compartir faltantes.');return}try{if(busy&&ctx?.key!==c.key){alert('Hay una sincronización en curso.');return}if(ctx?.key!==c.key){ctx=c;remote=null;shareRev=null;online=false}if(!busy)load(c);online=false;render();d.showModal();void sync()}catch(e){alert(e.message)}}
  function dismiss(){if(area.value!==local?.draft){try{save({...local,draft:area.value})}catch(e){msg(e.message,true);return}}if(!enqueue())return;d.close();void sync()}
+ window.NAVARRO_FALTANTES_V3182=Object.freeze({addProduct(text){if(!linked()||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||document.querySelector('dialog[open],#drawer.open'))throw Error('Cierra el carrito o ventana actual antes de agregar faltantes.');if(busy)throw Error('Sincronización en curso. Intenta nuevamente.');const c=credentials();if(!c)throw Error('Caja no vinculada.');if(ctx?.key!==c.key){ctx=c;remote=null;online=false;shareRev=null}load(c);if(local.clear||local.queue.length>=100||conflict)throw Error('Hay operaciones pendientes.');save({...local,queue:[...local.queue,{id:crypto.randomUUID(),text}]});msg('Producto guardado · pendiente de sincronizar');render();d.showModal();void sync()}});
+ exportBtn.onclick=async()=>{if(exportBtn.disabled||credentials()?.key!==ctx?.key)return;try{const order=window.NAVARRO_PROVEEDOR_V3182.aggregate(remote.text),out=order.rows.map(([code,qty])=>code+'\t'+qty).join('\n');if(!out)return;await navigator.clipboard.writeText(out);msg('Pedido Truper copiado. Pégalo en Excel o en tu pedido. El bloc no se ha vaciado.')}catch(e){msg('No se pudo copiar. '+e.message,true)}};
  open.onclick=show;close.onclick=dismiss;d.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
  area.addEventListener('input',()=>{try{save({...local,draft:area.value});msg('Borrador guardado en este dispositivo');render()}catch(e){msg(e.message,true);render()}});
  add.onclick=()=>{if(enqueue())void sync()};
