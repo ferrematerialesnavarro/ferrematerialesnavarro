@@ -38,7 +38,7 @@ function confirmedMethodForTicket(job){
   const method=paymentConfirmation.method;
   const validStatus=pendiente(method)?job.state==='cobrar':job.state==='pagado';
   if(!validStatus||paymentConfirmation.tag!==fingerprint()||
-     Number(job.subtotal)+Number(job.flete)!==quote().total)return null;
+     Number(job.subtotal)+Number(job.flete)!==(quote().gross??quote().total))return null;
   return method;
  }catch(_){return null}
 }
@@ -83,7 +83,7 @@ function quote(){
  if(!Number.isSafeInteger(fee)||![0,5000].includes(fee))throw Error('Flete incorrecto. Revisa tu venta.');
  const entries=Object.entries(read(CART)),db=mapCatalog();
  const cl=read(CLAVOS),im=read(IMPORTES),ov=read(PRECIOS);
- if(!entries.length)return {subtotal:0,flete:0,total:0,count:0};
+ if(!entries.length){window.NAVARRO_DEVOLUCION_CARRITO?.totalesCarrito?.(0);return {subtotal:0,flete:0,total:0,count:0};}
  if(entries.length>100)throw Error('Revisa el carrito: tiene más de 100 productos.');
  const rows=[];
  let subtotal=0,hasFreight=false;
@@ -103,7 +103,9 @@ function quote(){
  if(hasFreight)fee=0;
  const total=subtotal+fee;
  if(!Number.isSafeInteger(total)||total<=0)throw Error('Total de venta no válido.');
- return {subtotal,flete:fee,total,count:entries.length,rows,delivery};
+ const exchange=!esInvitado()?window.NAVARRO_DEVOLUCION_CARRITO?.totalesCarrito?.(total):null;
+ if(exchange&&(fee||delivery.delivery||hasFreight))throw Error('La devolución aplica solo a compras de mostrador, sin flete.');
+ return {subtotal,flete:fee,gross:total,total:exchange?.net??total,count:entries.length,rows,delivery,exchange};
 }
 function enviarDomicilio(method){return ['cash','card','transfer','receivable'].includes(method) && $('nv-cobro-domicilio')?.checked}
 function guestPaymentLabel(delivery){return delivery?'Pagar al recibir':'Pagar en sucursal'}
@@ -258,9 +260,9 @@ function parseMoney(v){
  return Number.isSafeInteger(num)&&num<=999999999?num:null;
 }
 
-function resolvePayment(method,guest,total,raw){
+function resolvePayment(method,guest,total,raw,allowZero=false){
  if(!['cash','card','transfer','credit','receivable'].includes(method))method='cash';
- if(!Number.isSafeInteger(total)||total<=0)throw Error('Agrega productos antes de finalizar.');
+ if(!Number.isSafeInteger(total)||total<0||(!allowZero&&total===0))throw Error('Agrega productos antes de finalizar.');
  let received=null,change=null;
  if(!guest&&method==='cash'){
   received=String(raw??'').trim()===''?total:parseMoney(raw);
@@ -317,7 +319,7 @@ function render(){
  }
  $('nv-ce-v2-total').textContent=money(q.total);
  window.dispatchEvent(new CustomEvent('navarro:quote-v3079',{detail:{total:q.total}}));
- $('nv-ce-v2-split').textContent='Productos '+money(q.subtotal)+' · Envío adicional '+money(q.flete);
+ $('nv-ce-v2-split').textContent=q.exchange?'Compra '+money(q.gross)+' · Descuento por devolución −'+money(q.exchange.applied)+(q.exchange.refund?' · Sobrante a devolver '+money(q.exchange.refund):''):'Productos '+money(q.subtotal)+' · Envío adicional '+money(q.flete);
  const cash=$('nv-ce-v2-cash'),method=view.method.value;
  for(const button of root.querySelectorAll('[data-nv-payment-method]')){
   const active=button.dataset.nvPaymentMethod===method;
@@ -382,7 +384,8 @@ function prepareFinalPayment(){
  const q=quote(),state=$('nv-ticket-status'),cash=$('nv-ce-v2-cash');
  if(!state)throw Error('No se encontró el estado del ticket.');
  const method=view.method.value||'cash';
- const result=resolvePayment(method,esInvitado(),q.total,cashAuto?'':cash.value);
+ if(q.exchange&&!['cash','card','transfer'].includes(method))throw Error('La devolución al carrito requiere efectivo, tarjeta o transferencia de mostrador.');
+ const result=resolvePayment(method,esInvitado(),q.total,cashAuto?'':cash.value,!!q.exchange);
  if(method==='credit'&&!esInvitado()&&typeof window.NAVARRO_CLIENTES_V299?.bindCheckout!=='function')throw Error('El módulo de clientes no está disponible. No se puede finalizar el crédito.');
  window.NAVARRO_CLIENTES_V299?.bindCheckout?.(method);
  if(result.received!==null)cash.value=(result.received/100).toFixed(2);
@@ -622,6 +625,7 @@ function mount(){
  },true);
  window.addEventListener('storage',e=>{if(!e.key||[CART,CLAVOS,IMPORTES,PRECIOS].includes(e.key))syncConfirmCart()});
  window.addEventListener('pageshow',syncConfirmCart);
+ window.addEventListener('navarro:devolucion-carrito',()=>{cashAuto=true;paymentConfirmation=null;syncConfirmCart()});
  let lastSaleSignature='';
  setInterval(()=>{if(details.hidden)return;const now=[...([CART,CLAVOS,IMPORTES,PRECIOS].map(k=>localStorage.getItem(k)||'')),$('nv-cobro-flete')?.checked,$('nv-cobro-domicilio')?.checked,esInvitado()].join('|');if(now!==lastSaleSignature){lastSaleSignature=now;render()}},750);
  return true;

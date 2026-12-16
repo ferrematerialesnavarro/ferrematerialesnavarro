@@ -60,8 +60,25 @@ function render(){const out=$('rows');out.replaceChildren();for(const [i,r] of r
 if(embedded&&window.parent.NAVARRO_DEVOLUCION_CARRITO){
  const adapter=window.parent.NAVARRO_DEVOLUCION_CARRITO;
  const check=document.createElement('button');check.textContent='Comprobar conexión';$('stage').parentElement.prepend(check);
- check.onclick=async()=>{check.disabled=true;try{const r=await adapter.comprobar();if(!r.panelVerified||!r.schemaOK)throw Error('Falta confirmar el acceso del servicio al panel o al inventario.');if(r.cashReady&&r.pilot&&r.box==='COMPUTADORA'){const label=$('return-mode-label');label.textContent='EFECTIVO ACTIVO · SOLO COMPUTADORA';label.parentElement.replaceChildren(label,document.createElement('br'),document.createTextNode('Piloto de 1 kg de cemento gris por $8. No requiere ticket. Confirma solo si ya entregaste el efectivo.'));$('mode').value='cash';$('mode').disabled=true;render();}say('Caja '+r.box+' conectada al panel. Efectivo '+(r.cashReady?'activo':'desactivado')+'. Carrito '+(r.cartReady?'activo':'desactivado')+'.');}catch(e){say(e.message)}finally{check.disabled=false}};
- $('stage').hidden=false;$('discard').hidden=false;$('cashReturn').hidden=false;
+ const label=$('return-mode-label');
+ const cartOption=$('mode').querySelector('option[value="cart"]');
+ function paintAvailability(r){
+   const cash=r.cashReady===true,cart=r.cartReady===true&&r.byProductReady===true;
+   $('cashReturn').hidden=!cash;$('stage').hidden=!cart;$('discard').hidden=!cart;
+   if(cash||cart){
+     label.textContent=cart?'DEVOLUCIONES ACTIVAS · EFECTIVO Y CARRITO':'EFECTIVO ACTIVO · SOLO COMPUTADORA';
+     label.parentElement.replaceChildren(label,document.createElement('br'),document.createTextNode(cart?'Por producto, sin buscar un ticket. El descuento se confirma al terminar la compra nueva.':'Confirma solo si ya entregaste el efectivo.'));
+     cartOption.disabled=!cart;
+     if(!cart)$('mode').value='cash';
+     $('mode').disabled=!cart;render();
+   }
+ }
+ check.onclick=async()=>{check.disabled=true;try{
+   const r=await adapter.comprobar();
+   if(!r.panelVerified||!r.schemaOK)throw Error('Falta confirmar el acceso del servicio al panel o al inventario.');
+   paintAvailability(r);
+   say('Caja '+r.box+' conectada al panel. Efectivo '+(r.cashReady?'activo':'desactivado')+'. Carrito '+(r.cartReady?'activo':'desactivado')+'.');
+ }catch(e){say(e.message)}finally{check.disabled=false}};
  $('cashReturn').onclick=async()=>{try{if($('mode').value!=='cash'||selected)throw Error('Selecciona Devolver dinero y revisa los productos.');const folio=await adapter.efectivo(rows);if(folio){rows=[];render();say('Efectivo confirmado. Folio '+folio);}}catch(e){say(e.message)}};
  $('stage').onclick=async()=>{try{if(!rows.length||selected||$('mode').value!=='cart')throw Error('Selecciona los artículos para aplicar a compra.');await adapter.preparar(rows);finishPreview()}catch(e){say(e.message)}};
  $('discard').onclick=()=>{try{adapter.descartar();say('Borrador descartado.')}catch(e){say(e.message)}};

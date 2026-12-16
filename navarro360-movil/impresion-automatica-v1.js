@@ -499,6 +499,7 @@ async function preflight(){if(!bridgeConnected())try{await window.NAVARRO_PUENTE
 function requireOnlineSale(){if(localBridge())return;if(navigator.onLine===false||window.NAVARRO_OFFLINE_SNAPSHOT||transportState().estado==='sin-respuesta')throw Error('Sin conexión confirmada. Conserva el carrito y utiliza el cierre local en efectivo si está habilitado. Si recuperaste Internet, recarga para actualizar precios.');}
 function requireLocalCash(job,method){if(localBridge()&&(method!=='cash'||job.state!=='pagado'||job.address||job.flete||job.creditClientId||$('nv-cobro-domicilio')?.checked||job.rows.some(r=>r.id==='7777000010')))throw Error('La red local de emergencia admite inicialmente efectivo de mostrador. Otros métodos y domicilios requieren Internet.');}
 async function confirmGuestOrder(method){
+ if(pendingReturn())throw Error('Termina o descarta la devolución del carrito antes de confirmar un pedido.');
  if(localBridge())throw Error('Los pedidos a domicilio requieren Internet. El carrito se conserva.');
  requireNoOfflineClose();requireOnlineSale();
  if(busy||(pair&&!$('nv-cobro-domicilio')?.checked))throw Error('Revisa el pedido antes de confirmar.');
@@ -762,14 +763,27 @@ async function stageReturn(rows){
  const key=returnKey(ctx),prior=storedReturn(key);
  if(prior)throw Error('Ya hay una devolución pendiente en esta caja.');
  const ready=await returnPost(ctx,{action:'check'});
- if(!ready.cartReady||ready.box!==ctx.box)throw Error('La recepción de devoluciones está desactivada.');
+ if(!ready.cartReady||!ready.byProductReady||ready.box!==ctx.box||ctx.box!=='COMPUTADORA')throw Error('La recepción de devoluciones está desactivada.');
  buildTicket();
  persistReturn(key,{id:crypto.randomUUID(),rows,version:saleVersion()});
+ window.dispatchEvent(new Event('navarro:devolucion-carrito'));
  status('Devolución preparada. Finaliza el carrito para confirmar el importe.',false);
 }
 function pendingReturn(){
  if(!Object.keys(localStorage).some(k=>k.startsWith('navarro-devolucion-v3157:')))return null;
  const ctx=folioContext();return ctx&&storedReturn(returnKey(ctx));
+}
+function returnCartTotals(gross){
+ const draft=pendingReturn();if(!draft)return null;
+ if(!Number.isSafeInteger(gross)||gross<=0||draft.version!==saleVersion())throw Error('Cambió el carrito. Revisa o descarta la devolución preparada antes de cobrar.');
+ const total=draft.rows.reduce((n,r)=>n+Math.round(r.qtyMilli*r.unitCents/1000),0);
+ if(!Number.isSafeInteger(total)||total<=0)throw Error('No se confirmó el descuento de devolución.');
+ const applied=Math.min(gross,total),net=gross-applied,refund=total-applied;
+ if(draft.request){
+  const {operation,confirmation}=draft.request;
+  if(operation.sale.expectedGross!==gross||confirmation.receivedCents!==net||confirmation.refundCents!==refund)throw Error('El folio está pendiente; no vuelvas a cobrar.');
+ }
+ return {gross,total,applied,net,refund};
 }
 async function finishReturn(print){
  if(!navigator.locks)throw Error('Esta caja requiere un navegador con bloqueo de cobros entre pestañas.');
@@ -778,6 +792,11 @@ async function finishReturn(print){
    if(!lock)throw Error('La devolución se está finalizando en otra pestaña.');
    return submitReturn(print);
  });
+}
+async function validateReturnQuote(ctx,operation,receivedCents,refundCents){
+ const result=await returnPost(ctx,{action:'validate',operation});
+ if(result.version!==3157||result.id!==operation.id||result.mode!==operation.mode||result.netCents!==receivedCents||result.refundCents!==refundCents)
+  throw Error('No se confirmaron los importes. No hagas movimientos de dinero todavía.');
 }
 async function submitReturn(print){
  const ctx=folioContext(),key=returnKey(ctx),draft=storedReturn(key);
@@ -789,32 +808,42 @@ async function submitReturn(print){
    if(draft.version!==saleVersion())throw Error('Cambió el carrito. Descarta la devolución y vuelve a prepararla.');
    window.NAVARRO_CAJA_EXPRES_V3.prepararFinalizacion();
    const job=buildTicket(),method=window.NAVARRO_CAJA_EXPRES_V3.metodoConfirmado(job);
-   if(job.state!=='pagado'||!['cash','card','transfer'].includes(method)||job.address||job.creditClientId)throw Error('La devolución requiere una compra pagada de mostrador.');
+   if(job.state!=='pagado'||!['cash','card','transfer'].includes(method)||job.address||job.flete||job.creditClientId||$('nv-cobro-domicilio')?.checked)throw Error('La devolución requiere una compra pagada de mostrador.');
    const rows=job.rows.map(r=>{
      const qtyMilli=Math.round(r.qty*1000);
      if(r.special||Math.abs(qtyMilli-r.qty*1000)>0.000001||Math.round(qtyMilli*r.unit/1000)!==r.total)throw Error('Importe o cantidad incompatible.');
      return {code:r.id,name:r.name,qtyMilli,unitCents:r.unit};
    });
-   const gross=job.subtotal+job.flete,total=draft.rows.reduce((sum,r)=>sum+Math.round(r.qtyMilli*r.unitCents/1000),0);
-   const refund=Math.max(0,total-gross),net=Math.max(0,gross-total);
-   if(!window.confirm('Confirma el movimiento en caja. Cobrado: '+amount(net)+'. Devuelto en efectivo: '+amount(refund)+'.'))return;
+   const {gross,net,refund}=returnCartTotals(job.subtotal+job.flete);
+   const operation={id:draft.id,mode:'cart',rows:draft.rows,sale:{method,flete:job.flete,rows,expectedGross:gross,expectedNet:net,expectedRefund:refund,acceptExcess:refund>0}};
+   await validateReturnQuote(ctx,operation,net,refund);
+   if(draft.version!==saleVersion())throw Error('Cambió el carrito durante la validación. No confirmes el cobro.');
+   if(!window.confirm('Confirma una sola vez el movimiento en caja. Cobrado: '+amount(net)+'. Devuelto en efectivo: '+amount(refund)+'.'))return;
    draft.job=job;draft.print=print;
-   draft.request={action:'commit',operation:{id:draft.id,mode:'cart',rows:draft.rows,sale:{method,flete:job.flete,rows,expectedGross:gross,expectedNet:net,expectedRefund:refund,acceptExcess:refund>0}},confirmation:{confirmed:true,receivedCents:net,refundCents:refund}};
+   draft.request={action:'commit',operation,confirmation:{confirmed:true,receivedCents:net,refundCents:refund}};
    persistReturn(key,draft);
  }
  const ack=await returnPost(ctx,draft.request);
- if(ack.id!==draft.id||ack.record?.caja!==ctx.box||!ack.folio||ack.ticket?.netCents!==draft.request.confirmation.receivedCents)throw Error('Acuse incompatible. Conserva el carrito.');
+ if(ack.id!==draft.id||ack.record?.caja!==ctx.box||!/^\d{4,12}$/.test(ack.folio||'')||ack.ticket?.netCents!==draft.request.confirmation.receivedCents)throw Error('Acuse incompatible. Conserva el carrito.');
+ if(ack.folioPending)throw Error('El folio '+ack.folio+' se está conciliando. No vuelvas a cobrar.');
  // Guardar el comprobante antes de limpiar; una reimpresión no crea otra venta.
  const receiptKey='navarro-comprobante-v3157:'+draft.id;
  localStorage.setItem(receiptKey,JSON.stringify(ack));
  if(!localStorage.getItem(receiptKey))throw Error('No se pudo guardar el comprobante.');
- if(draft.print){
-   const result=await returnPost(ctx,{action:'printReceipt',id:draft.id});
-   if(result.id!==draft.id||!result.queued)throw Error('Venta confirmada; impresión pendiente para el mismo folio.');
+ let printed=false;
+ if(draft.print&&!print){
+   if(!window.confirm('La devolución ya está registrada con el folio '+ack.folio+'. ¿Cerrar sin enviar otra impresión? No vuelvas a cobrar.'))return;
+ }else if(draft.print){
+   let result;
+   const stop=()=>Error('La devolución ya está registrada con el folio '+ack.folio+'. La impresión no se confirmó. Revisa el papel antes de reintentar; no vuelvas a cobrar.');
+   try{result=await returnPost(ctx,{id:draft.id},true)}catch{throw stop()}
+   if(result.id!==draft.id||result.folio!==ack.folio||result.queued!==true||result.recorded!==false)throw stop();
+   printed=true;
  }
- resetPrintedSale({...draft.job,folio:ack.folio},draft.version,draft.print);
+ resetPrintedSale({...draft.job,folio:ack.folio},draft.version,printed);
  if(saleVersion()===draft.version)throw Error('Devolución confirmada. Revisa el carrito antes de continuar.');
  localStorage.removeItem(key);
+ window.dispatchEvent(new Event('navarro:devolucion-carrito'));
  status('Devolución confirmada · Folio '+ack.folio+' · Cobrado '+amount(ack.ticket.netCents),false);
 }
 async function cashReturn(rows){
@@ -829,16 +858,14 @@ async function cashReturn(rows){
    requireNoOfflineClose();
    const state=await returnPost(ctx,{action:'check'});
    if(!state.cashReady||state.box!==ctx.box)throw Error('La recepción de efectivo está desactivada.');
-   if(!state.pilot||ctx.box!=='COMPUTADORA')throw Error('Solo está disponible el piloto de COMPUTADORA.');
-   if(state.pilot.used)throw Error('La prueba ya tiene un folio. No vuelvas a devolver efectivo.');
+   if(ctx.box!=='COMPUTADORA'||(!state.pilot&&!state.byProductReady))throw Error('Devoluciones reales aún no están habilitadas en esta caja.');
+   if(state.pilot?.used)throw Error('La prueba ya tiene un folio. No vuelvas a devolver efectivo.');
    if(!rows.length)throw Error('Agrega al menos un producto.');
    const total=rows.reduce((n,r)=>n+Math.round(r.qtyMilli*r.unitCents/1000),0);
    if(state.pilot&&(rows.length!==1||rows[0].code!==state.pilot.code||rows[0].qtyMilli!==state.pilot.qtyMilli||
      rows[0].unitCents!==state.pilot.unitCents||rows[0].restore!==true))throw Error('Primera prueba: solo 1 kg de cemento gris de $8, en buen estado.');
    const operation={id:state.pilot?.id||crypto.randomUUID(),mode:'cash',rows};
-   const preview=await returnPost(ctx,{action:'validate',operation});
-   if(preview.id!==operation.id||preview.version!==3157||preview.mode!=='cash'||preview.netCents!==0||preview.refundCents!==total)
-    throw Error('No se confirmó el importe. No devuelvas dinero todavía.');
+   await validateReturnQuote(ctx,operation,0,total);
    if(!window.confirm('¿Confirmas que devolviste '+(total/100).toLocaleString('es-MX',{style:'currency',currency:'MXN'})+' en efectivo?'))return null;
    request={action:'commit',operation,confirmation:{confirmed:true,receivedCents:0,refundCents:total}};
    persistReturn(key,request);
@@ -863,9 +890,9 @@ async function cashReturn(rows){
  });
 }
 window.NAVARRO_DEVOLUCION_CARRITO=Object.freeze({
- preparar:stageReturn,efectivo:cashReturn,
+ preparar:stageReturn,efectivo:cashReturn,totalesCarrito:returnCartTotals,
  async comprobar(){const ctx=folioContext();if(!ctx)throw Error('Vincula esta caja primero.');return returnPost(ctx,{action:'check'});},
- descartar(){const ctx=folioContext();if(!ctx)return;const key=returnKey(ctx),d=storedReturn(key);if(d?.request)throw Error('Movimiento enviado. Reintenta para recuperar el mismo folio.');localStorage.removeItem(key);}
+ descartar(){const ctx=folioContext();if(!ctx)return;const key=returnKey(ctx),d=storedReturn(key);if(d?.request)throw Error('Movimiento enviado. Reintenta para recuperar el mismo folio.');localStorage.removeItem(key);window.dispatchEvent(new Event('navarro:devolucion-carrito'));}
 });
 
 async function finishWithoutPrint(){
