@@ -24,10 +24,10 @@ test('El pedido suma dos cajas, exporta solo verificados y conserva notas aparte
 });
 test('El sitio carga el filtro y su índice con la misma versión offline',()=>{
  const html=src('index.html'),sw=src('sw.js');
- assert.ok(html.indexOf('src="./faltantes-truper-v3184.js?v=3184"')<html.indexOf('src="./faltantes-v3173.js?v=3184"'));
- for(const asset of ['faltantes-v3173.js?v=3184','faltantes-truper-v3184.js?v=3184','faltantes-truper-indice-v1.json'])assert.ok(sw.includes('"./'+asset+'"'));
- assert.ok(html.includes('name="navarro-offline-build" content="3184"'));
- assert.ok(sw.includes('name="navarro-offline-build" content="3184"'));
+ assert.ok(html.indexOf('src="./faltantes-truper-v3184.js?v=3184"')<html.indexOf('src="./faltantes-v3173.js?v=3185"'));
+ for(const asset of ['faltantes-v3173.js?v=3185','faltantes-truper-v3184.js?v=3184','faltantes-truper-indice-v1.json'])assert.ok(sw.includes('"./'+asset+'"'));
+ assert.ok(html.includes('name="navarro-offline-build" content="3185"'));
+ assert.ok(sw.includes('name="navarro-offline-build" content="3185"'));
 });
 
 test('El bloc pide guardar Truper por la cola existente y conserva el borrador libre',async()=>{

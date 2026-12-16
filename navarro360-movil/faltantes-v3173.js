@@ -1,4 +1,4 @@
-/* NAVARRO V3173: bloc compartido, independiente de inventario y cobranza. */
+/* NAVARRO V3185: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
 (()=>{
 'use strict';
 if(document.getElementById('nv3172-faltantes'))return;
@@ -23,6 +23,10 @@ function init(){
   #nv3184-truper-query,#nv3184-truper-results button{width:100%;text-align:left}
   #nv3184-truper-qty{width:6.5rem;margin-right:6px}
   #nv3184-truper-copy{display:block;margin-top:8px;width:100%}
+  #nv3185-pendientes{border:1px solid #dbbf83;border-radius:10px;padding:8px 10px;margin:10px 0;background:#fff7e5;color:#684a18}
+  #nv3185-pendientes textarea{min-height:68px;height:min(19dvh,135px);background:white}
+  #nv3172-status{font-size:14px;font-weight:700;min-height:1.4em}
+  #nv3172-note button:not(:disabled):focus-visible{outline:2px solid #176a45;outline-offset:2px}
  `;
  const open=el('button','nv3172-faltantes',null);open.type='button';open.hidden=true;open.setAttribute('aria-haspopup','dialog');const title=el('span',null,'FALTANTES',open);el('small',null,'Bloc de notas · mercancía por resurtir',title);const arrow=el('span',null,'›',open);arrow.className='nv3172-arrow';arrow.setAttribute('aria-hidden','true');anchor.before(open);
 
@@ -36,6 +40,9 @@ function init(){
  });
  const label=el('p',null,'Lista de todas las cajas',d);
  const list=el('textarea','nv3173-list',null,d);list.readOnly=true;list.setAttribute('aria-label','Lista compartida');list.style.height='min(29dvh,240px)';list.placeholder='Consultando lista…';
+ const pendingBox=el('section','nv3185-pendientes',null,d);pendingBox.hidden=true;
+ const pendingLabel=el('p','nv3185-pendientes-titulo',null,pendingBox);
+ const pending=el('textarea','nv3185-local',null,pendingBox);pending.readOnly=true;pending.setAttribute('aria-labelledby',pendingLabel.id||'nv3185-pendientes-titulo');
  const truper=el('section','nv3184-truper',null,d);truper.hidden=true;
  el('h3',null,'Agregar faltante de Truper',truper);
  const query=el('input','nv3184-truper-query',null,truper);query.type='search';query.placeholder='Nombre, código Truper o código de barras';query.setAttribute('aria-label','Buscar producto Truper');query.autocomplete='off';
@@ -45,14 +52,17 @@ function init(){
  const copy=el('button','nv3184-truper-copy','Copiar códigos y cantidades para Excel',truper);copy.type='button';copy.disabled=true;
  const copyArea=el('textarea','nv3184-truper-clipboard',null,truper);copyArea.hidden=true;copyArea.readOnly=true;copyArea.setAttribute('aria-label','Códigos y cantidades para copiar');
  const manual=el('div',null,null,d);
- el('p',null,'Agrega mercancía (una por línea). Al cerrar se guarda y se sincroniza.',manual);
+ el('p',null,'Escribe una mercancía por línea. Agrégala o cierra para dejarla guardada y lista para sincronizar.',manual);
  const area=el('textarea','nv3173-add',null,manual);area.maxLength=MAX;area.style.minHeight='90px';area.style.height='100px';area.placeholder='Spray negro\nBroca metal';area.setAttribute('aria-label','Nuevos faltantes');
  const status=el('p','nv3172-status','',d);status.setAttribute('role','status');
- const add=el('button',null,'Agregar a la lista',d);add.type='button';
+ const add=el('button',null,'Guardar faltantes',d);add.type='button';
  const wa=el('a','nv3172-wa','Compartir lista completa por WhatsApp',d);wa.target='_blank';wa.rel='noopener noreferrer';wa.setAttribute('aria-disabled','true');
  const clear=el('button','nv3172-clear','Vaciar lista compartida',d);clear.type='button';
  const imp=el('button',null,'Recuperar nota anterior de este equipo',d);imp.type='button';imp.style.marginTop='8px';
- let ctx=null,local=null,raw=null,remote=null,online=false,busy=false,shareRev=null,failed=false,conflict=false;
+ let ctx=null,local=null,raw=null,remote=null,online=false,busy=false,shareRev=null,conflict=false;
+ let retryAt=0,failures=0;
+ const validRemote=x=>!!x&&typeof x.text==='string'&&x.text.length<=20000&&Number.isSafeInteger(x.rev)&&x.rev>=0;
+ const compactRemote=x=>({rev:x.rev,text:x.text});
  let active='all',core=null,loading=null,selected=null;
  function resetSelection(){selected=null;results.replaceChildren();qty.value='1';copyArea.hidden=true;notice.textContent='';}
  function selectProduct(x){selected=x;query.value=x.name||x.key;results.replaceChildren();el('p',null,'Código Truper '+x.code+' · '+x.key,results);qty.focus();qty.select();render();}
@@ -89,7 +99,26 @@ function init(){
  const read=k=>JSON.parse(localStorage.getItem(k)||'null');
  function credentials(){try{const p=read('navarro360_print_bridge_pair_v1'),v=read('navarro-inventario-device-v22');if(!linked()||!p||!v||!['https://api.ferrematerialesnavarro.bid','https://attentive-mystified-trustee.ngrok-free.dev'].includes(String(p.url).replace(/\/$/,''))||!/^[a-f0-9]{64}$/.test(p.token||'')||!/^[a-f0-9]{64}$/.test(v.deviceToken||'')||! /^[a-f0-9-]{36}$/i.test(v.deviceId||''))return null;return {p,v,key:'navarro-faltantes-v3173:'+v.deviceId}}catch{return null}}
  function msg(s,error=false){status.textContent=s;status.dataset.error=String(error)}
- function load(c){raw=localStorage.getItem(c.key);const x=JSON.parse(raw||'null')||{draft:'',queue:[],clear:null};if(typeof x.draft!=='string'||!Array.isArray(x.queue)||x.queue.length>100||x.queue.some(q=>typeof q.id!=='string'||typeof q.text!=='string')||x.clear&&(!Number.isSafeInteger(x.clear.expected)||typeof x.clear.id!=='string'))throw Error('Nota local inválida; se conserva.');local=x;area.value=x.draft;conflict=false}
+ function load(c){
+  const saved=localStorage.getItem(c.key),x=JSON.parse(saved||'null')||{draft:'',queue:[],clear:null};
+  if(typeof x.draft!=='string'||!Array.isArray(x.queue)||x.queue.length>100||x.queue.some(q=>!q||typeof q.id!=='string'||typeof q.text!=='string')||x.clear&&(!Number.isSafeInteger(x.clear.expected)||typeof x.clear.id!=='string'))throw Error('Nota local inválida; se conserva sin cambios.');
+  raw=saved;local=x;area.value=x.draft;conflict=false;
+  if(!online)remote=validRemote(x.snapshot)?x.snapshot:null;
+ }
+ function adoptOtherTab(){
+  if(!ctx||localStorage.getItem(ctx.key)===raw)return;
+  if(area.value!==(local?.draft||'')){conflict=true;throw Error('La nota cambió en otra pestaña. Copia tu texto antes de cerrar.')}
+  load(ctx);
+ }
+ function acceptRemote(x,change){
+  // Aplica el acuse a la versión local más reciente, sin borrar texto o entradas de otra pestaña.
+  adoptOtherTab();
+  const snapshot=compactRemote(x);
+  if(change||snapshot.rev!==local.snapshot?.rev||snapshot.text!==local.snapshot?.text){
+   save({...local,...(change?.(local)||{}),snapshot});
+  }
+  remote=snapshot;online=true;
+ }
  function save(x){if(!ctx||credentials()?.key!==ctx.key)throw Error('Cambió la caja.');if(localStorage.getItem(ctx.key)!==raw){conflict=true;throw Error('Cambió la nota en otra pestaña. Copia el texto antes de continuar.')}const next=JSON.stringify(x);localStorage.setItem(ctx.key,next);if(localStorage.getItem(ctx.key)!==next)throw Error('No se confirmó guardado.');raw=next;local=x}
  function render(){
   const sheet=core?.classify(remote?.text||'');
@@ -97,13 +126,18 @@ function init(){
   list.placeholder=active==='all'?'Consultando lista…':!core?'Cargando filtro…':!remote?'Lista aún no consultada':active==='truper'?'Sin faltantes Truper verificados':'Sin otras notas';
   for(const [value,button] of tabs)button.setAttribute('aria-pressed',String(active===value));
   truper.hidden=active!=='truper';manual.hidden=active==='truper';
-  label.textContent=online?'Lista de todas las cajas':remote?'Última lista recibida · sin conexión confirmada':'Lista aún no consultada · no significa que esté vacía';
+  label.textContent=online?'Lista confirmada por Windows':remote?'Última lista sincronizada · puede haber cambios de otras cajas':'Todavía no hay una copia de la lista compartida en este teléfono';
+  const n=local?.queue.length||0,draft=!!local?.draft.trim();
+  title.children[0].textContent=n?n+' '+(n===1?'nota pendiente':'notas pendientes')+' de sincronizar':draft?'Borrador guardado aquí':'Bloc de notas · mercancía por resurtir';
+  pendingBox.hidden=n===0;
+  pendingLabel.textContent=n+' '+(n===1?'nota guardada aquí':'notas guardadas aquí')+' · pendientes de sincronizar';
+  pending.value=local?.queue.map(q=>q.text).join('\n\n')||'';
   const clean=!!local&&!local.queue.length&&!local.draft.trim()&&!area.value.trim()&&!local.clear&&!conflict;
   const url=remote?.text?shareUrl(remote.text):'';
   if(online&&clean&&url&&url.length<=12000){wa.href=url;wa.setAttribute('aria-disabled','false')}else{wa.removeAttribute('href');wa.setAttribute('aria-disabled','true')}
   clear.disabled=!online||!clean||!remote?.text||busy||shareRev!==remote.rev;
   add.hidden=active==='truper';
-  add.disabled=!local||!area.value.trim()||conflict||!!local.clear;
+  add.disabled=!local||!area.value.trim()||conflict||!!local.clear||local.queue.length>=100;
   truperAdd.disabled=!local||!selected||!Number.isSafeInteger(Number(qty.value))||Number(qty.value)<1||Number(qty.value)>99999||!!local.clear||conflict||local.queue.length>=100;
   copy.disabled=!online||busy||!clean||!sheet?.clipboard||!!sheet?.overflow.length;
   if(active==='truper'&&sheet?.overflow.length)notice.textContent='Hay un código con más de 99,999 piezas. Revisa el total antes de copiar.';
@@ -115,21 +149,46 @@ function init(){
   const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.p.url.replace(/\/$/,'')+'/faltantes-v3173',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({deviceId:c.v.deviceId,deviceToken:c.v.deviceToken,...body}),signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(10000):undefined});
   let x;try{x=await r.json()}catch{throw Error('Respuesta no confirmada')}
   if(!r.ok||x?.ok!==true||x.version!==3173||!Number.isSafeInteger(x.rev)||typeof x.text!=='string')throw Object.assign(Error(x?.error||'Servidor no disponible'),{status:r.status});
-  if(credentials()?.key!==c.key)throw Error('Cambió la caja');if(x.rev<0||x.text.length>20000)throw Error('Respuesta inválida');
+  const now=credentials();if(now?.key!==c.key||now.p.token!==c.p.token||now.v.deviceToken!==c.v.deviceToken)throw Error('Cambió la caja');if(!validRemote(x))throw Error('Respuesta inválida');
   return x;
  }
  function enqueue(){if(!local||conflict)return false;try{if(!ctx||credentials()?.key!==ctx.key)throw Error('Caja no vinculada');const text=area.value.trim();if(text.length>MAX||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text))throw Error('Nota inválida');if(text){if(local.clear||local.queue.length>=100)throw Error('Hay operaciones pendientes.');save({...local,draft:'',queue:[...local.queue,{id:crypto.randomUUID(),text}]});area.value='';msg('Guardado · pendiente de sincronizar')}render();return true}catch(e){msg(e.message,true);return false}}
- async function sync(){
-  if(busy||!ctx||!local||conflict||document.hidden)return;busy=true;
+ function waiting(){
+  if(conflict)return;
+  const n=local?.queue.length||0,offline=navigator.onLine===false;
+  if(n)msg('Guardado en este teléfono. '+(offline?'Sin Internet. ':'Windows no confirmó la conexión. ')+'Se enviará automáticamente cuando vuelva.');
+  else if(local?.draft.trim())msg('Borrador guardado en este teléfono. Agrega la nota o cierra el bloc para enviarla.');
+  else msg(offline?'Sin Internet. Puedes seguir anotando faltantes.':'Sin conexión con Windows. Puedes seguir anotando faltantes.');
+ }
+ async function sync(force=false){
+  if(busy||!ctx||!local||conflict||document.hidden||(!force&&Date.now()<retryAt))return;
+  if(navigator.onLine===false){online=false;waiting();render();return}
+  busy=true;render();
   try{
    if(credentials()?.key!==ctx.key)throw Error('Caja no vinculada');
-   const remoteNow=await post({action:'read'});remote=remoteNow;online=true;
-   if(local.clear){const q=local.clear;try{const x=await post({action:'clear',...q});if(x.ack!==q.id)throw Error('Vaciado no confirmado');save({...local,clear:null});remote=x;shareRev=null}catch(e){if(e.status===409){save({...local,clear:null});remote=await post({action:'read'});shareRev=null;msg('Otra caja agregó mercancía. Comparte la lista actual antes de vaciarla.',true);return}throw e}}
-   for(let n=0;n<10&&local.queue.length;n++){const q=local.queue[0];const x=await post({action:'append',...q});if(x.ack!==q.id)throw Error('Guardado no confirmado');save({...local,queue:local.queue.filter(z=>z.id!==q.id)});remote=x}
-   failed=false;msg(local.queue.length?'Guardado local · sincronizando…':local.draft.trim()?'Borrador guardado en este dispositivo':'✓ Lista compartida actualizada');
-  }catch(e){online=false;failed=true;msg('Sin sincronizar: '+e.message+'. Tus anotaciones se conservan.',true)}finally{busy=false;render()}
+   adoptOtherTab();
+   const remoteNow=await post({action:'read'});acceptRemote(remoteNow);
+   if(local.clear){const q=local.clear;try{const x=await post({action:'clear',...q});if(x.ack!==q.id)throw Error('Vaciado no confirmado');acceptRemote(x,l=>l.clear?.id===q.id?{clear:null}:null);shareRev=null}catch(e){if(e.status===409){adoptOtherTab();if(local.clear?.id===q.id)save({...local,clear:null});acceptRemote(await post({action:'read'}));shareRev=null;msg('Otra caja agregó mercancía. Comparte la lista actual antes de vaciarla.',true);return}throw e}}
+   for(let n=0;n<10&&local.queue.length&&!local.clear&&!document.hidden;n++){const q=local.queue[0];const x=await post({action:'append',...q});if(x.ack!==q.id)throw Error('Guardado no confirmado');acceptRemote(x,l=>({queue:l.queue.filter(z=>z.id!==q.id)}))}
+   failures=0;retryAt=0;msg(local.queue.length?'Guardado en este teléfono · sincronizando…':local.draft.trim()?'Borrador guardado en este teléfono':'✓ Lista sincronizada con Windows');
+  }catch(e){
+   online=false;shareRev=null;failures++;retryAt=Date.now()+Math.min(30000,3500*2**Math.min(failures-1,4));
+   if(conflict||e.name==='QuotaExceededError'||e.name==='SecurityError'||/guardado local|confirmó guardado|nota local inválida/i.test(e.message))msg('No se actualizó el guardado local: '+e.message+' Conserva o copia el texto.',true);
+   else if(e.status===401||e.status===403)msg('Windows no reconoció esta caja. Las notas siguen guardadas en este teléfono.',true);
+   else if(e.status===404)msg('Windows no ofrece el servicio Faltantes. Las notas siguen guardadas en este teléfono.',true);
+   else waiting();
+  }finally{busy=false;render()}
  }
- function show(){if(!linked()||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||d.open||document.querySelector('dialog[open],#drawer.open'))return;const c=credentials();if(!c){alert('Reconoce esta caja para compartir faltantes.');return}try{if(busy&&ctx?.key!==c.key){alert('Hay una sincronización en curso.');return}if(ctx?.key!==c.key){ctx=c;remote=null;shareRev=null;online=false;active='all';query.value='';copyArea.value='';resetSelection();}if(!busy)load(c);online=false;render();d.showModal();void sync()}catch(e){alert(e.message)}}
+ function show(){
+  if(!linked()||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||d.open||document.querySelector('dialog[open],#drawer.open'))return;
+  const c=credentials();if(!c){alert('Abre Faltantes en una caja ya vinculada con Windows.');return}
+  try{
+   if(busy&&ctx?.key!==c.key){alert('Hay una sincronización en curso.');return}
+   if(ctx?.key!==c.key){ctx=c;local=null;raw=null;remote=null;shareRev=null;online=false;active='all';query.value='';copyArea.value='';resetSelection();}
+   if(!busy)load(c);
+   if(!online)waiting();render();d.showModal();void sync(true);
+  }catch(e){alert(e.message)}
+ }
  function dismiss(){if(area.value!==local?.draft){try{save({...local,draft:area.value})}catch(e){msg(e.message,true);return}}if(!enqueue())return;d.close();void sync()}
  open.onclick=show;close.onclick=dismiss;d.addEventListener('cancel',e=>{e.preventDefault();dismiss()});
  area.addEventListener('input',()=>{try{save({...local,draft:area.value});msg('Borrador guardado en este dispositivo');render()}catch(e){msg(e.message,true);render()}});
@@ -137,10 +196,15 @@ function init(){
  wa.addEventListener('click',e=>{if(!wa.hasAttribute('href')||!online||busy||credentials()?.key!==ctx?.key){e.preventDefault();return}shareRev=remote.rev;msg('Envía en WhatsApp. Regresa y vacía la lista solo después de enviarla.');render()});
  clear.onclick=()=>{if(clear.disabled||credentials()?.key!==ctx?.key||!confirm('¿Ya enviaste esta lista por WhatsApp? Se vaciará para todas las cajas.'))return;try{save({...local,clear:{id:crypto.randomUUID(),expected:shareRev}});shareRev=null;render();void sync()}catch(e){msg(e.message,true)}};
  imp.onclick=()=>{const text=localStorage.getItem(LEGACY)||'';if(!text.trim()||!confirm('¿Agregar la nota anterior a la lista compartida? La copia anterior seguirá disponible en este dispositivo.'))return;try{if(!ctx||!local||text.length>MAX||local.queue.length>=100)throw Error('Nota anterior demasiado larga o cola llena. Copia el texto por partes.');const idKey=ctx.key+':legacy:'+text;let id=localStorage.getItem(idKey);if(!id){id=crypto.randomUUID();localStorage.setItem(idKey,id)}if(!local.queue.some(q=>q.id===id))save({...local,queue:[...local.queue,{id,text}]});void sync()}catch(e){msg(e.message,true)}};
- function refresh(){open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;if(d.open){d.close();list.value='';area.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c)}catch{return}}}
- window.addEventListener('storage',e=>{if(e.key===ctx?.key&&!busy){if(d.open&&area.value!==local?.draft){conflict=true;msg('Nota modificada en otra pestaña. Copia tu texto.',true)}else{try{load(ctx)}catch{}render()}}});
- window.addEventListener('online',()=>void sync());window.addEventListener('pageshow',()=>{refresh();void sync()});window.addEventListener('navarro:stock-refresh',refresh);
- setInterval(()=>{if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear)void sync()},4000);refresh();
+ function refresh(){open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
+ window.addEventListener('storage',e=>{if(e.key===ctx?.key&&!busy){try{adoptOtherTab()}catch(e){msg(e.message,true)}render()}});
+ function resume(force=false){if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear)void sync(force)}
+ window.addEventListener('online',()=>resume(true));
+ window.addEventListener('offline',()=>{online=false;shareRev=null;if(d.open)waiting();render()});
+ window.addEventListener('pageshow',()=>resume(true));
+ document.addEventListener?.('visibilitychange',()=>resume(true));
+ window.addEventListener('navarro:stock-refresh',refresh);
+ setInterval(resume,4000);refresh();render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
