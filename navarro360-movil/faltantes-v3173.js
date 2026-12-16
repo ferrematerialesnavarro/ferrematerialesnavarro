@@ -1,4 +1,4 @@
-/* NAVARRO V3187: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
+/* NAVARRO V3190: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
 (()=>{
 'use strict';
 if(document.getElementById('nv3172-faltantes'))return;
@@ -44,6 +44,11 @@ function init(){
   #nv3186-truper-wa[aria-disabled=true]{opacity:.5}#nv3186-copy-note,#nv3186-copy-all{display:block;width:100%;margin-top:8px}
   #nv3185-pendientes{border:1px solid #dbbf83;border-radius:10px;padding:8px 10px;margin:10px 0;background:#fff7e5;color:#684a18}
   #nv3185-pendientes textarea{min-height:68px;height:min(19dvh,135px);background:white}
+  #nv3190-rows{list-style:none;margin:0;padding:0;max-height:min(31dvh,270px);overflow:auto;border:1px solid #b8d0be;border-radius:10px;background:#fffef3}
+  #nv3190-rows li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 7px 4px 11px;border-bottom:1px solid #dfebdf}
+  #nv3190-rows li:last-child{border-bottom:0}#nv3190-rows span{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+  #nv3172-note .nv3190-remove{width:44px;min-width:44px;min-height:44px;padding:0;background:#fff1ed;color:#8c2921;border-color:#e6b8af;font-size:23px}
+  #nv3172-note .nv3190-remove:disabled{opacity:.45}
   #nv3172-status{font-size:14px;font-weight:700;min-height:1.4em}
   #nv3172-note button:not(:disabled):focus-visible{outline:2px solid #176a45;outline-offset:2px}
  `;
@@ -54,11 +59,14 @@ function init(){
  const filters=el('div',null,null,d);filters.className='nv3184-filtros';filters.setAttribute('role','group');filters.setAttribute('aria-label','Filtrar faltantes');
  const tabs=[['all','Todos'],['truper','Truper'],...Object.entries(CATEGORIES),['other','Otras notas']].map(([value,name])=>{
    const button=el('button',null,name,filters);button.type='button';
-   button.onclick=()=>{if(!switchCategory(value))return;render();if(value==='truper'||value==='other')void loadTruper();};
+   button.onclick=()=>{if(!switchCategory(value))return;rowLimit=75;render();if(value==='truper'||value==='other')void loadTruper();};
    return [value,button];
  });
  const label=el('p',null,'Lista de todas las cajas',d);
  const list=el('textarea','nv3173-list',null,d);list.readOnly=true;list.setAttribute('aria-label','Lista compartida');list.style.height='min(29dvh,240px)';list.placeholder='Consultando lista…';
+ const sharedRows=el('ul','nv3190-rows',null,d);sharedRows.hidden=true;sharedRows.setAttribute('aria-label','Faltantes compartidos');
+ const moreRows=el('button',null,'Ver más faltantes',d);moreRows.type='button';moreRows.hidden=true;moreRows.onclick=()=>{rowLimit+=75;render();};
+ const removeHint=el('p',null,null,d);removeHint.hidden=true;
  const pendingBox=el('section','nv3185-pendientes',null,d);pendingBox.hidden=true;
  const pendingLabel=el('p','nv3185-pendientes-titulo',null,pendingBox);
  const pending=el('textarea','nv3185-local',null,pendingBox);pending.readOnly=true;pending.setAttribute('aria-labelledby',pendingLabel.id||'nv3185-pendientes-titulo');
@@ -108,7 +116,39 @@ function init(){
  let ctx=null,local=null,raw=null,remote=null,online=false,busy=false,shareRev=null,conflict=false;
  let retryAt=0,failures=0;
  const validRemote=x=>!!x&&typeof x.text==='string'&&x.text.length<=20000&&Number.isSafeInteger(x.rev)&&x.rev>=0;
- const compactRemote=x=>({rev:x.rev,text:x.text});
+ const compactRemote=x=>({rev:x.rev,text:x.text,canRemove:x.canRemove===true});
+ const validRemoval=x=>!!x&&typeof x.id==='string'&&Number.isSafeInteger(x.expected)&&x.expected>=0&&Number.isSafeInteger(x.index)&&x.index>=0&&typeof x.line==='string'&&!!x.line.trim()&&x.line.length<=2000&&!/[\r\n]/.test(x.line);
+ let rowLimit=75,listPaint='';
+ function removeOne(row){
+  if(busy||!local||local.remove||local.clear||conflict||!online||remote?.canRemove!==true||remote.rev!==row.expected||credentials()?.key!==ctx?.key)return;
+  if(!confirm('¿Quitar este faltante de todas las cajas?\n\n'+row.label))return;
+  try{save({...local,remove:{id:crypto.randomUUID(),expected:row.expected,index:row.index,line:row.line}});shareRev=null;msg('Quitando ese faltante…');render();void sync(true)}
+  catch(e){msg(e.message,true)}
+ }
+ function paintShared(text,labels,sheet,category){
+  const verified=new Set(sheet?.verified||[]),other=new Set(sheet?.other||[]);
+  const expected=remote?.rev;
+  const rows=text.split('\n').map((line,index)=>({line,index,expected,label:labels.get(line)||line})).filter(row=>{
+   if(!row.line.trim())return false;
+   if(active==='all')return true;
+   if(category)return labels.has(row.line)&&row.label.startsWith(category+' · ');
+   return active==='truper'?verified.has(row.line):other.has(row.line);
+  });
+  const enabled=!!(online&&remote?.canRemove===true&&local&&!local.remove&&!local.clear&&!conflict&&!busy);
+  const key=JSON.stringify([active,expected,text,rows.length,rowLimit,enabled,!!ctx]);
+  if(listPaint!==key){
+   listPaint=key;sharedRows.replaceChildren();
+   for(const row of rows.slice(0,rowLimit)){
+    const item=el('li',null,null,sharedRows);el('span',null,row.label,item);
+    const button=el('button',null,'×',item);button.type='button';button.className='nv3190-remove';button.disabled=!enabled;
+    button.setAttribute('aria-label','Eliminar '+row.label);button.onclick=()=>removeOne(row);
+   }
+  }
+  list.hidden=rows.length>0;sharedRows.hidden=!rows.length;moreRows.hidden=rows.length<=rowLimit;
+  removeHint.hidden=!rows.length||enabled||busy;
+  removeHint.textContent=local?.remove?'El borrado está pendiente de confirmación de Windows.':!online?'Conéctate a Windows para quitar un faltante compartido.':remote?.canRemove!==true?'Actualiza el módulo de Faltantes de Windows para usar la X.':'';
+  if(!removeHint.textContent)removeHint.hidden=true;
+ }
  let active='all',core=null,loading=null,selected=null,previewKey='',noteText='',fullText='';
  const inputs={code:supplierCode,qty:manualQty,unit,description};
  const hasDraft=draft=>!!draft&&Object.keys(BLANK).some(k=>!!draft[k]);
@@ -191,7 +231,7 @@ function init(){
  function msg(s,error=false){status.textContent=s;status.dataset.error=String(error)}
  function load(c){
   const saved=localStorage.getItem(c.key),x=JSON.parse(saved||'null')||{draft:'',queue:[],clear:null};
-  if(typeof x.draft!=='string'||!Array.isArray(x.queue)||x.queue.length>100||x.queue.some(q=>!q||typeof q.id!=='string'||typeof q.text!=='string')||x.clear&&(!Number.isSafeInteger(x.clear.expected)||typeof x.clear.id!=='string'))throw Error('Nota local inválida; se conserva sin cambios.');
+  if(typeof x.draft!=='string'||!Array.isArray(x.queue)||x.queue.length>100||x.queue.some(q=>!q||typeof q.id!=='string'||typeof q.text!=='string')||x.clear&&(!Number.isSafeInteger(x.clear.expected)||typeof x.clear.id!=='string')||x.remove&&!validRemoval(x.remove))throw Error('Nota local inválida; se conserva sin cambios.');
   raw=saved;local=x;area.value=x.draft;conflict=false;paintManual();
   if(!online)remote=validRemote(x.snapshot)?x.snapshot:null;
  }
@@ -204,7 +244,7 @@ function init(){
   // Aplica el acuse a la versión local más reciente, sin borrar texto o entradas de otra pestaña.
   adoptOtherTab();
   const snapshot=compactRemote(x);
-  if(change||snapshot.rev!==local.snapshot?.rev||snapshot.text!==local.snapshot?.text){
+  if(change||snapshot.rev!==local.snapshot?.rev||snapshot.text!==local.snapshot?.text||snapshot.canRemove!==local.snapshot?.canRemove){
    save({...local,...(change?.(local)||{}),snapshot});
   }
   remote=snapshot;online=true;
@@ -219,6 +259,7 @@ function init(){
   const rows=category?split.groups[active]:active==='truper'?sheet?.rows||[]:[];
   list.value=active==='all'?friendly(text):category?rows.map(x=>[x.code,x.qty,x.description].join(' | ')).join('\n'):sheet?(active==='truper'?sheet.verified:sheet.other).join('\n'):'';
   list.placeholder=!remote?'Lista aún no consultada':active==='all'?'Sin faltantes compartidos':category?'Sin faltantes de '+category:!core?'Cargando filtro…':active==='truper'?'Sin faltantes Truper verificados':'Sin otras notas';
+  paintShared(text,split.labels,sheet,category);
   for(const [value,button] of tabs)button.setAttribute('aria-pressed',String(active===value));
   truper.hidden=!provider;truperEntry.hidden=active!=='truper';manualEntry.hidden=!category;manual.hidden=!!provider;
   manualTitle.textContent=category?'Agregar faltante de '+category:'';
@@ -237,7 +278,7 @@ function init(){
   pendingBox.hidden=!localView.length;
   pendingLabel.textContent=localView.length+' '+(localView.length===1?'nota guardada aquí':'notas guardadas aquí')+' · pendientes de sincronizar';
   pending.value=localView.join('\n\n');
-  const clean=!!local&&!local.queue.length&&!local.draft.trim()&&!area.value.trim()&&!local.clear&&!conflict;
+  const clean=!!local&&!local.queue.length&&!local.draft.trim()&&!area.value.trim()&&!local.clear&&!local.remove&&!conflict;
   const sections=Object.entries(split.groups).map(([key,rows])=>({key,rows}));
   const other=sheet?.other||split.remaining.split(/\r?\n/).filter(x=>x.trim());
   const date=api?.noteDate?.()||'';
@@ -288,7 +329,8 @@ function init(){
  function waiting(){
   if(conflict)return;
   const n=local?.queue.length||0,offline=navigator.onLine===false;
-  if(n)msg('Guardado en este teléfono. '+(offline?'Sin Internet. ':'Windows no confirmó la conexión. ')+'Se enviará automáticamente cuando vuelva.');
+  if(local?.remove)msg('Borrado pendiente. Se confirmará al reconectar con Windows.');
+  else if(n)msg('Guardado en este teléfono. '+(offline?'Sin Internet. ':'Windows no confirmó la conexión. ')+'Se enviará automáticamente cuando vuelva.');
   else if(local?.draft.trim())msg('Borrador guardado en este teléfono. Agrega la nota o cierra el bloc para enviarla.');
   else msg(offline?'Sin Internet. Puedes seguir anotando faltantes.':'Sin conexión con Windows. Puedes seguir anotando faltantes.');
  }
@@ -300,6 +342,20 @@ function init(){
    if(credentials()?.key!==ctx.key)throw Error('Caja no vinculada');
    adoptOtherTab();
    const remoteNow=await post({action:'read'});acceptRemote(remoteNow);
+   if(local.remove){
+    const q=local.remove;
+    if(remoteNow.canRemove!==true){msg('El puente de Windows aún no permite quitar faltantes.',true);return;}
+    try{
+     const x=await post({action:'remove',...q});if(x.ack!==q.id)throw Error('Borrado no confirmado');
+     acceptRemote(x,l=>l.remove?.id===q.id?{remove:null}:null);shareRev=null;
+     failures=0;retryAt=0;msg('Faltante eliminado de la lista compartida.');return;
+    }catch(e){
+     if(e.status!==409)throw e;
+     adoptOtherTab();if(local.remove?.id===q.id)save({...local,remove:null});
+     acceptRemote(await post({action:'read'}));shareRev=null;
+     msg('La lista cambió en otra caja. No se eliminó nada; vuelve a elegir el renglón.',true);return;
+    }
+   }
    if(local.clear){const q=local.clear;try{const x=await post({action:'clear',...q});if(x.ack!==q.id)throw Error('Vaciado no confirmado');acceptRemote(x,l=>l.clear?.id===q.id?{clear:null}:null);shareRev=null}catch(e){if(e.status===409){adoptOtherTab();if(local.clear?.id===q.id)save({...local,clear:null});acceptRemote(await post({action:'read'}));shareRev=null;msg('Otra caja agregó mercancía. Comparte la lista actual antes de vaciarla.',true);return}throw e}}
    for(let n=0;n<10&&local.queue.length&&!local.clear&&!document.hidden;n++){const q=local.queue[0];const x=await post({action:'append',...q});if(x.ack!==q.id)throw Error('Guardado no confirmado');acceptRemote(x,l=>({queue:l.queue.filter(z=>z.id!==q.id)}))}
    failures=0;retryAt=0;msg(local.queue.length?'Guardado en este teléfono · sincronizando…':local.draft.trim()?'Borrador guardado en este teléfono':'✓ Lista sincronizada con Windows');
@@ -330,7 +386,7 @@ function init(){
  imp.onclick=()=>{const text=localStorage.getItem(LEGACY)||'';if(!text.trim()||!confirm('¿Agregar la nota anterior a la lista compartida? La copia anterior seguirá disponible en este dispositivo.'))return;try{if(!ctx||!local||text.length>MAX||local.queue.length>=100)throw Error('Nota anterior demasiado larga o cola llena. Copia el texto por partes.');const idKey=ctx.key+':legacy:'+text;let id=localStorage.getItem(idKey);if(!id){id=crypto.randomUUID();localStorage.setItem(idKey,id)}if(!local.queue.some(q=>q.id===id))save({...local,queue:[...local.queue,{id,text}]});void sync()}catch(e){msg(e.message,true)}};
  function refresh(){open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';for(const node of Object.values(inputs))node.value='';copyArea.hidden=true;copyArea.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
  window.addEventListener('storage',e=>{if(e.key===ctx?.key&&!busy){try{adoptOtherTab()}catch(e){msg(e.message,true)}render()}});
- function resume(force=false){if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear)void sync(force)}
+ function resume(force=false){if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear||local?.remove)void sync(force)}
  window.addEventListener('online',()=>resume(true));
  window.addEventListener('offline',()=>{online=false;shareRev=null;if(d.open)waiting();render()});
  window.addEventListener('pageshow',()=>resume(true));
