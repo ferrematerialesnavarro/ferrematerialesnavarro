@@ -533,7 +533,16 @@
  progress.innerHTML='<small></small><div aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>';
  form.prepend(progress);
  const continueAlta=stepNav.querySelector('#nv3119-alta-continue'),skipAlta=stepNav.querySelector('#nv3121-alta-skip'),backAlta=stepNav.querySelector('#nv3119-alta-back'),title=mask.querySelector('#nv23-title');
- const duplicateAlta=stepNav.querySelector('#nv3132-alta-duplicate');
+ const duplicateAlta=stepNav.querySelector('#nv3132-alta-duplicate');duplicateAlta.type='button';
+ function altaConfirmation(){let pending=null,accepted=new Set(),signature=null;return {ask(message,key){if(signature!==key){signature=key;pending=null;accepted.clear()}if(accepted.has(message))return true;pending={message,key};return false},accept(key){if(!pending||pending.key!==key)return false;accepted.add(pending.message);pending=null;return true},clear(){pending=null;signature=null;accepted.clear()},pending(){return pending?{...pending}:null}}}
+ const approval=altaConfirmation();let requestedMode=false;
+ const live=document.createElement('p');live.id='nv3194-alta-estado';live.setAttribute('role','status');live.setAttribute('aria-live','polite');live.style.cssText='margin:0;padding:8px 10px;border-radius:8px;background:#fff4da;color:#654018;overflow-wrap:anywhere;white-space:normal;font:700 14px/1.35 system-ui';live.hidden=true;stepNav.prepend(live);
+ const confirmAlta=document.createElement('button');confirmAlta.type='button';confirmAlta.textContent='Confirmar y guardar';confirmAlta.hidden=true;continueAlta.after(confirmAlta);
+ function mirror(){const msg=state.textContent||'';live.textContent=msg;live.hidden=!msg}
+ new MutationObserver(mirror).observe(state,{childList:true,characterData:true,subtree:true});
+ const signature=()=>JSON.stringify([smart.key(),requestedMode,...['code','name','price','stock','cat','unit'].map(k=>fields[k].value),...Array.from(privateDetails.querySelectorAll('input,select'),x=>x.value),nv28Seq]);
+ function clearApproval(){approval.clear();confirmAlta.hidden=true}
+ form.addEventListener('input',clearApproval,true);form.addEventListener('reset',clearApproval);
  const styleStep=document.createElement('style');
  styleStep.textContent=[
  '#nv3119-alta-next,#nv3121-alta-progress{display:none}',
@@ -556,7 +565,8 @@
  '#nv23-mask[data-alta-step="photo"] #nv3132-alta-duplicate{display:block!important;min-height:54px!important;font-size:16px!important}',
  '#nv23-mask[data-alta-step="photo"] #nv3119-alta-next{position:sticky;bottom:0;z-index:5;background:white;padding:8px 0 max(6px,env(safe-area-inset-bottom,0px));box-shadow:0 -7px 10px #fff;box-sizing:border-box}',
  '#nv23-form input[name="name"]{text-transform:uppercase!important}',
- '#nv3119-alta-next button[hidden]{display:none!important}',
+ '#nv3119-alta-next button[hidden],#nv3194-alta-estado[hidden]{display:none!important}',
+ '#nv3119-alta-next button{touch-action:manipulation;pointer-events:auto}',
  '#nv3119-alta-next button:disabled{opacity:.5}',
  '#nv3121-alta-progress small{color:#526857;font:750 12px system-ui}',
  '#nv3121-alta-progress>div{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}',
@@ -566,10 +576,11 @@
  function setAltaStep(step){
   if(!mobileAlta()){delete mask.dataset.altaStep;title.textContent='＋ Registro inteligente de productos';return}
   if(!stages.includes(step))step='code';
+  if(mask.dataset.altaStep!==step)clearApproval();
   mask.dataset.altaStep=step;
   title.textContent=titles[step];
   const i=stages.indexOf(step);
-  progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length+' · V3192';
+  progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length+' · V3194';
   [...progress.querySelectorAll('i')].forEach((bar,j)=>bar.classList.toggle('active',j<=i));
   continueAlta.textContent=step==='photo'?'Guardar producto':'Continuar →';
   duplicateAlta.disabled=step!=='photo';
@@ -604,7 +615,7 @@
    if(skip){nv28Reset();photoPending=false;}
    smart.refresh();
    if(save.disabled){setAltaStep('code');status('Revisa el código antes de guardar.');return}
-   uppercaseName();smart.persist();const submitter=duplicate?duplicateAlta:save;if(submitter.disabled){status('No se puede guardar todavía. Revisa el código y vuelve a intentar.');return}void guardarAlta(submitter);return;
+   uppercaseName();smart.persist();const submitter=duplicate?duplicateAlta:save;if(submitter.disabled){status('No se puede guardar todavía. Revisa el código y vuelve a intentar.');return}return guardarAlta(submitter);
   }
   if(step==='name')uppercaseName();
   const error=checkAlta(step);
@@ -617,26 +628,27 @@
   smart.persist();status('');setAltaStep(stages[i+1]);
   inputs[stages[i+1]]?.focus();
  }
- continueAlta.addEventListener('click',()=>nextAlta());
- duplicateAlta.addEventListener('click',e=>{e.preventDefault();nextAlta(false,true)});
- skipAlta.addEventListener('click',()=>nextAlta(true));
+ function runAlta(skip=false,duplicate=false,confirming=false){if(mask.hidden||busy)return;requestedMode=duplicate;if(!confirming)clearApproval();status(mask.dataset.altaStep==='photo'?'Validando producto…':'Revisando datos…');mirror();try{const result=nextAlta(skip,duplicate);Promise.resolve(result).catch(e=>{status('No se pudo terminar el alta: '+(e?.message||'error inesperado')+'. Consulta el código antes de repetir.');mirror()})}catch(e){status('No se pudo avanzar: '+(e?.message||'error inesperado')+'. Se conserva el borrador.');mirror()}}
+ function bindAlta(b,skip,duplicate){b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();runAlta(skip,duplicate)})}
+ bindAlta(continueAlta,false,false);bindAlta(duplicateAlta,false,true);bindAlta(skipAlta,true,false);
+ confirmAlta.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();if(busy)return;const mode=requestedMode;if(!approval.accept(signature())){clearApproval();status('Los datos cambiaron. Pulsa Guardar producto nuevamente.');return}confirmAlta.hidden=true;runAlta(false,mode,true)});
  stepNav.querySelector('#nv3119-alta-cancel').addEventListener('click',close);
  backAlta.addEventListener('click',()=>{if(!busy&&!photoPending){smart.persist();status('');setAltaStep(stages[Math.max(0,stages.indexOf(mask.dataset.altaStep)-1)])}});
  form.addEventListener('reset',()=>setAltaStep('code'));
  form.addEventListener('keydown',e=>{
   const step=mask.dataset.altaStep;
   if(step&&inputs[step]===e.target&&e.key==='Enter'&&!e.isComposing){
-   e.preventDefault();e.stopImmediatePropagation();if(step==='code')continueAlta.focus();else nextAlta();
+   e.preventDefault();e.stopImmediatePropagation();if(step==='code')continueAlta.focus();else runAlta();
   }
  },true);
  form.addEventListener('submit',e=>{
-  if(mask.dataset.altaStep&&mask.dataset.altaStep!=='photo'){e.preventDefault();e.stopImmediatePropagation();nextAlta()}
+  if(mask.dataset.altaStep&&mask.dataset.altaStep!=='photo'){e.preventDefault();e.stopImmediatePropagation();runAlta()}
  },true);
  button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();setAltaStep('code');});
  mask.querySelector('#nv23-cancel').addEventListener('click',close);
  mask.addEventListener('click',e=>{if(e.target===mask)close();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!mask.hidden){e.stopPropagation();close();}});
- form.addEventListener('submit',e=>{e.preventDefault();void guardarAlta(e.submitter)});
+ form.addEventListener('submit',e=>{e.preventDefault();if(mask.dataset.altaStep){runAlta(false,e.submitter===duplicateAlta);return}void guardarAlta(e.submitter).catch(err=>status('No se pudo terminar el alta: '+(err?.message||'error inesperado')))});
  async function guardarAlta(submitter){
   if(busy||mask.hidden)return;if(photoPending){status('Espera a que termine la fotografía o pulsa Omitir foto y guardar.');return}if(!smart.valid()){status('Caja sin autorización.');return}
   const code=String(form.elements.code.value||'').trim();
@@ -647,9 +659,9 @@
   const cat=form.elements.cat.value,unit=form.elements.unit.value;
   if(!altaValues({code,name,price,stock,cat,unit,priceText:form.elements.price.value,stockText:form.elements.stock.value})){status('Revisa el código, nombre, precio, existencia, categoría y unidad.');return;}
   if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains(code)){status('Ya existe ese código. Usa Ajustar stock.');return;}
-  let privateData;try{privateData=smart.before(name,submitter)}catch(e){status(e.message);return}if(!privateData)return;
+  let privateData;try{privateData=smart.before(name,submitter,message=>{if(!mobileAlta())return confirm(message);if(approval.ask(message,signature()))return true;status(message);confirmAlta.hidden=false;return false})}catch(e){status(e.message);return}if(!privateData){if(!approval.pending())status('Guardado cancelado. El producto todavía no se registró.');return}clearApproval();
   let showAfter=null;
-  busy=true;form.inert=true;save.disabled=true;continueAlta.disabled=skipAlta.disabled=duplicateAlta.disabled=true;status('Guardando en Windows…');
+  busy=true;form.inert=true;save.disabled=true;continueAlta.disabled=skipAlta.disabled=duplicateAlta.disabled=true;status('Enviando alta a Windows…');
   const saveKey=smart.key();const slowNotice=setTimeout(()=>{if(busy&&smart.key()===saveKey)status('Windows está procesando el alta. No vuelvas a registrar el código; conservamos el borrador.')},3500);
   try{
    const photo=nv28Data||'';

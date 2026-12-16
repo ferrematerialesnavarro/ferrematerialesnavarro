@@ -111,12 +111,12 @@ function mount(o){
  function renderHistory(){rows.replaceChildren();if(!valid())return;const list=read(active+':history',[]);if(!Array.isArray(list)||!list.length){el('p','Sin altas registradas en este dispositivo.',rows);return}const fresh=window.NAVARRO_PUBLICOS_V25?.estado?.();
   for(const x of list.slice(0,50)){const r=el('div',null,rows);r.className='nv3082-row';el('strong',x.name,r);const pub=window.NAVARRO_PUBLICOS_V25?.verificar?.(x.code);const verified=fresh?.listo&&!fresh.error&&pub?.name===x.name&&Number(pub.price)===x.price;el('small',x.code+' · '+money(x.price)+' · '+new Date(x.at).toLocaleString('es-MX')+' · '+(verified?'Visible en catálogo consultado':x.published?'Enviado a publicación; verificar':'Guardado en Windows; publicación pendiente'),r);if(x.internal)btn('Imprimir etiqueta con precio',r,()=>print(x));btn('Consultar producto',r,()=>go(x.code))}
  }
- function before(name,submitter){if(!valid())throw Error('Caja sin autorización.');if(equivalentCodes(o.codeField.value.trim()).some(x=>lookup()?.get(x)))throw Error('El código ya existe o corresponde al mismo UPC/EAN. Consulta el producto.');
+ function before(name,submitter,ask=message=>confirm(message)){if(!valid())throw Error('Caja sin autorización.');if(equivalentCodes(o.codeField.value.trim()).some(x=>lookup()?.get(x)))throw Error('El código ya existe o corresponde al mismo UPC/EAN. Consulta el producto.');
   const c=cost.value.trim()?Math.round(Number(cost.value)*100):null,s=supplier.value,n=newSupplier.value.trim();
   if(c!==null&&(!Number.isSafeInteger(c)||c<1||c>99999999)||n&&n.length<2)throw Error('Revisa costo y proveedor.');
   if((c!==null||s||n)&&typeof window.NAVARRO_COMPRAS_V3042?.altaPrivada!=='function')throw Error('Módulo privado de Compras no disponible.');
-  if(lookup()?.similar(name).some(x=>x.exact)&&!confirm('Existe un producto con ese nombre. ¿Confirmas que es diferente?'))return null;
-  if(!persist()&&!confirm('No se pudo conservar el borrador. ¿Continuar?'))return null;
+  if(lookup()?.similar(name).some(x=>x.exact)&&!ask('Existe un producto con ese nombre. ¿Confirmas que es diferente?'))return null;
+  if(!persist()&&!ask('No se pudo conservar el borrador. ¿Continuar?'))return null;
   const duplicateRequested=submitter===duplicate||submitter?.id==='nv3132-alta-duplicate';
   return {c,s,n,duplicate:duplicateRequested,next:duplicateRequested||submitter===next||queue.length>0,key:active};
  }
