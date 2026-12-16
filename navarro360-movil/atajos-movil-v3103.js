@@ -28,6 +28,18 @@ style.textContent+='\nhtml.nv3097-trial body{padding-bottom:revert!important}htm
 style.textContent=style.textContent.replace('html.nv3097-trial body{padding-bottom:calc(117px + env(safe-area-inset-bottom,0px))!important}','').replace('html.nv3097-trial #mobile-cartbar,html.nv3097-trial #floating-cart{display:none!important}','').replace('html.nv3097-trial body{padding-bottom:revert!important}html.nv3097-trial #mobile-cartbar,html.nv3097-trial #floating-cart{display:revert!important}html.nv3097-trial #mobile-cartbar{display:flex!important}html.nv3097-trial #floating-cart[hidden]{display:none!important}','');
 style.textContent+='\n#nv3097-bar{margin:6px 10px 10px!important;position:relative!important;z-index:2!important}html.nv3097-keyboard #nv3097-bar:not([hidden]){display:block!important}#nv3097-bar .nv3097-grid button{min-height:55px}';
 const bar=$('nv3097-bar');if(!bar)return;
+const desktopReturns=el('button','Devoluciones por producto');
+desktopReturns.id='nv3191-devoluciones-pc';
+desktopReturns.type='button';desktopReturns.hidden=true;
+desktopReturns.setAttribute('aria-haspopup','dialog');
+const desktopSearch=document.querySelector('#catalogo .search-wrap')||document.querySelector('.search-wrap');
+(desktopSearch||bar).after(desktopReturns);
+style.textContent+='\n#nv3191-devoluciones-pc[hidden]{display:none!important}#nv3191-devoluciones-pc{display:inline-flex;align-items:center;min-height:44px;margin:8px 0 11px;padding:9px 14px;border:1px solid #205e40;border-radius:10px;background:#205e40;color:#fff;font:750 15px system-ui;cursor:pointer}#nv3191-devoluciones-pc:focus-visible{outline:2px solid #17673f;outline-offset:3px}';
+desktopReturns.addEventListener('click',()=>{
+ if(phone()||!linked())return;
+ if(locked()||$('drawer')?.classList.contains('open')){alert('Cierra el carrito o espera a que termine la operación de caja.');return}
+ returnsPreview();
+});
 const top=el('div',null,bar);top.className='nv3097-top';const modeLabel=el('span','Atajos rápidos',top);
 const grid=el('div',null,bar);grid.className='nv3097-grid';
 const help=el('p','Toca ⋯ en una ficha para consultar sus acciones.',bar);help.style.cssText='font:12px/1.4 system-ui;margin:5px 7px 1px;color:#e1f3e5';
@@ -144,6 +156,7 @@ window.addEventListener('click',e=>{
 },true);
 let lastFixed=false;
 function refresh(){
+ desktopReturns.hidden=phone()||!linked();
  const allow=permitted(),was=active();root.classList.toggle('nv3097-trial',allow);bar.hidden=!allow;
  if(!allow){root.classList.remove('nv3118-fixed');bottom.hidden=true;lastFixed=false;cancelHold();guard=null;closeMenu();return}
  const isLinked=linked();returnsBar.hidden=!isLinked;const label=isLinked?'Atajos rápidos · Caja vinculada':'Atajos rápidos · Invitado';if(modeLabel.textContent!==label)modeLabel.textContent=label;
