@@ -580,7 +580,7 @@
   mask.dataset.altaStep=step;
   title.textContent=titles[step];
   const i=stages.indexOf(step);
-  progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length+' · V3194';
+  progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length+' · V3195';
   [...progress.querySelectorAll('i')].forEach((bar,j)=>bar.classList.toggle('active',j<=i));
   continueAlta.textContent=step==='photo'?'Guardar producto':'Continuar →';
   duplicateAlta.disabled=step!=='photo';

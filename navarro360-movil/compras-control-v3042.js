@@ -50,13 +50,50 @@ function comprasCore(){
 }
 (()=>{
 'use strict';
-const sec=document.getElementById('nv27-compras');if(!sec)return;
+const sec=document.getElementById('nv27-compras');
 const c=comprasCore(),$=id=>document.getElementById(id);
 const boxes=['COMPUTADORA','PABLO','DIANA','GOLI'],prefix='navarro-compras-v3042:';
 function box(){const a=window.NAVARRO_CENTRO_AMPLIADO_V27?.estado?.(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();return a?.autorizado===true&&i?.reconocido&&a.caja===i.caja&&boxes.includes(a.caja)?a.caja:null}
 const blank=()=>({suppliers:[],products:{},settings:{min:5,target:10},history:[]});
 function load(b){try{const x=JSON.parse(localStorage.getItem(prefix+b)||'null');return x&&Array.isArray(x.suppliers)&&x.products&&x.settings&&Array.isArray(x.history)?x:blank()}catch{return blank()}}
 function save(b,x){if(box()!==b)throw Error('La caja cambió. Vuelve a abrir Compras.');const raw=JSON.stringify(x);localStorage.setItem(prefix+b,raw);if(localStorage.getItem(prefix+b)!==raw)throw Error('No se pudo guardar.')}
+
+/* El almacenamiento privado de altas no depende de que exista el panel administrativo. */
+function altaIdentity(){
+ try{
+  const i=window.NAVARRO_INVENTARIO_V22?.estado?.();
+  const pair=JSON.parse(localStorage.getItem('navarro360_print_bridge_pair_v1')||'null');
+  const d=JSON.parse(localStorage.getItem('navarro-inventario-device-v22')||'null');
+  if(!i?.reconocido||!i.impresora||!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(i.caja)||!pair||!['https://api.ferrematerialesnavarro.bid','https://attentive-mystified-trustee.ngrok-free.dev'].includes(String(pair.url).replace(/\/$/,''))||!(/^[a-f0-9]{64}$/.test(pair.token||''))||!d||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(d.deviceId||''))||!(/^[a-f0-9]{64}$/.test(d.deviceToken||'')))return null;
+  return {box:i.caja,key:'navarro-altas-v3082:'+i.caja+':'+d.deviceId};
+ }catch{return null}
+}
+function privateRead(b){
+ const raw=localStorage.getItem(prefix+b);if(raw===null)return blank();
+ let x;try{x=JSON.parse(raw)}catch{throw Error('Los datos privados requieren revisión; no se sobrescribieron.')}
+ if(!x||!Array.isArray(x.suppliers)||!x.products||typeof x.products!=='object'||Array.isArray(x.products)||!x.settings||!Array.isArray(x.history)||x.suppliers.some(y=>!y||typeof y.id!=='string'||typeof y.name!=='string'))throw Error('Los datos privados requieren revisión; no se sobrescribieron.');
+ return x;
+}
+function proveedoresAlta(){const i=altaIdentity();if(!i)return [];try{return privateRead(i.box).suppliers.map(s=>({id:s.id,name:s.name}))}catch{return []}}
+function altaPrivada(code,cost,supplier,newName,expectedKey=null,retry=false){
+ const identity=altaIdentity();if(!identity||expectedKey!==null&&identity.key!==expectedKey)throw Error('Caja sin autorización para guardar el costo.');
+ const b=identity.box,product=window.NAVARRO_PRECIOS_CATALOGO?.get?.(code);
+ if(!c.validCode(code)||!product||String(product.id)!==code)throw Error('Producto todavía no disponible o código diferente.');
+ if(cost!==null&&!c.validCents(cost))throw Error('Costo inválido.');
+ const d=privateRead(b),old=d.products[code]||{};let id=String(supplier||'');
+ const name=String(newName||'').trim();
+ if(name){if(name.length<2||name.length>100)throw Error('Proveedor inválido.');const found=d.suppliers.find(s=>c.norm(s.name)===c.norm(name));if(found)id=found.id;else{id=crypto.randomUUID();d.suppliers.push({id,name,phone:''})}}
+ if(id&&!d.suppliers.some(s=>s.id===id))throw Error('Proveedor no disponible.');
+ if(retry&&((cost!==null&&c.validCents(old.cost)&&old.cost!==cost)||(id&&old.supplier&&old.supplier!==id)))throw Error('El costo o proveedor ya cambió; revisa la ficha en Compras.');
+ d.products[code]={...old,cost:cost??old.cost??null,supplier:id||old.supplier||''};
+ if(altaIdentity()?.key!==identity.key)throw Error('La caja cambió.');
+ const raw=JSON.stringify(d);localStorage.setItem(prefix+b,raw);
+ if(localStorage.getItem(prefix+b)!==raw)throw Error('No se confirmó el guardado del costo.');
+ return true;
+}
+window.NAVARRO_COMPRAS_V3042=Object.freeze({render:()=>{},altaPrivada,proveedoresAlta});
+if(!sec)return;
+
 const money=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n/100);
 const qty=n=>Number(n.toFixed(3)).toLocaleString('es-MX');
 const el=(t,s,p)=>{const x=document.createElement(t);if(s!==undefined)x.textContent=s;if(p)p.append(x);return x};
@@ -195,16 +232,6 @@ window.addEventListener('navarro:precio-oficial-confirmado',e=>{
  const b=box(),x=e.detail;if(!b||!x||x.box!==b||!c.validCode(x.code)||!c.validCents(x.before)||!c.validCents(x.after)||x.before===x.after||typeof x.id!=='string')return;
  try{const d=load(b);if(d.history.some(r=>r.id===x.id))return;d.history=[x,...d.history].slice(0,500);save(b,d)}catch{message('Cambio de precio confirmado, pero no se pudo guardar el historial local.')}
 });
-function altaPrivada(code,cost,supplier,newName){
- const b=box();if(!b)throw Error('Caja sin autorización para Compras.');
- if(!c.validCode(code)||!window.NAVARRO_PRECIOS_CATALOGO?.get?.(code))throw Error('Producto todavía no disponible.');
- if(cost!==null&&!c.validCents(cost))throw Error('Costo inválido.');
- const d=load(b),old=d.products[code]||{};let id=String(supplier||'');
- const name=String(newName||'').trim();
- if(name){if(name.length<2||name.length>100)throw Error('Proveedor inválido.');const found=d.suppliers.find(s=>c.norm(s.name)===c.norm(name));if(found)id=found.id;else{id=crypto.randomUUID();d.suppliers.push({id,name,phone:''})}}
- if(id&&!d.suppliers.some(s=>s.id===id))throw Error('Proveedor no disponible.');
- d.products[code]={...old,cost:cost??old.cost??null,supplier:id||old.supplier||''};save(b,d);return true;
-}
-window.NAVARRO_COMPRAS_V3042=Object.freeze({render,altaPrivada,proveedoresAlta:()=>{const b=box();return b?load(b).suppliers.map(s=>({id:s.id,name:s.name})):[]}});render();
+window.NAVARRO_COMPRAS_V3042=Object.freeze({render,altaPrivada,proveedoresAlta});render();
 setInterval(()=>{if(sec.dataset.v27Active==='yes'&&!$('nv26-sheet')?.hidden){const b=box();if(b!==lastBox)render()}},2000);
 })();
