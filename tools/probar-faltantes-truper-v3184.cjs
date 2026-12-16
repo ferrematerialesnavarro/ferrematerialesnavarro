@@ -26,8 +26,8 @@ test('El sitio carga el filtro y su índice con la misma versión offline',()=>{
  const html=src('index.html'),sw=src('sw.js');
  assert.ok(html.indexOf('src="./faltantes-truper-v3184.js?v=3187"')<html.indexOf('src="./faltantes-v3173.js?v=3187"'));
  for(const asset of ['faltantes-v3173.js?v=3187','faltantes-truper-v3184.js?v=3187','faltantes-truper-indice-v1.json'])assert.ok(sw.includes('"./'+asset+'"'));
- assert.ok(html.includes('name="navarro-offline-build" content="3187"'));
- assert.ok(sw.includes('name="navarro-offline-build" content="3187"'));
+ assert.ok(html.includes('name="navarro-offline-build" content="3189"'));
+ assert.ok(sw.includes('name="navarro-offline-build" content="3189"'));
 });
 
 test('El bloc pide guardar Truper por la cola existente y conserva el borrador libre',async()=>{

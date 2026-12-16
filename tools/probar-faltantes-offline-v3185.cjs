@@ -109,19 +109,19 @@ test('El service worker sirve el bloc y el catálogo ya preparados sin Internet 
  const origin='https://ferrematerialesnavarro.github.io/navarro360-movil/';
  const handlers={},cached=new Map();
  const cache={match:async input=>{const r=cached.get(typeof input==='string'?input:input.url);return r?.clone();}};
- vm.runInNewContext(sw,{self:{location:{href:origin+'sw.js?v=3187'},navigator:{onLine:false},addEventListener:(e,f)=>handlers[e]=f},
+ vm.runInNewContext(sw,{self:{location:{href:origin+'sw.js?v=3189'},navigator:{onLine:false},addEventListener:(e,f)=>handlers[e]=f},
   URL,Request,Response,AbortController,setTimeout,clearTimeout,
   caches:{open:async()=>cache},fetch:async()=>{throw Error('Sin Internet')}});
- cached.set(origin+'__navarro_offline_ready__',new Response(JSON.stringify({build:3187,at:'2026-12-16T00:00:00Z'})));
+ cached.set(origin+'__navarro_offline_ready__',new Response(JSON.stringify({build:3189,at:'2026-12-16T00:00:00Z'})));
  for(const [,rel] of sw.matchAll(/"(\.\/[^"]+)"/g)){cached.set(new URL(rel,origin).href,new Response('archivo preparado'))}
  for(const rel of ['index.html','offline.html','altas-publicas-v25/catalogo.json'])cached.set(origin+rel,new Response('archivo preparado'));
- cached.set(origin+'index.html',new Response('<meta name="navarro-offline-build" content="3187">'));
+ cached.set(origin+'index.html',new Response('<meta name="navarro-offline-build" content="3189">'));
  cached.set(origin+'faltantes-v3173.js?v=3187',new Response(src));
  let respond;
  const view=(url,method='GET',mode='cors')=>{
   respond=null;handlers.fetch({request:{url,method,mode,destination:'',},resultingClientId:'one',clientId:'one',respondWith:p=>{respond=p}});return respond;
  };
- assert.match(await (await view(origin+'index.html','GET','navigate')).text(),/content="3187"/);
+ assert.match(await (await view(origin+'index.html','GET','navigate')).text(),/content="3189"/);
  assert.equal(await (await view(origin+'faltantes-v3173.js?v=3187')).text(),src);
  assert.equal(view(url+'/faltantes-v3173','POST'),null);
 });

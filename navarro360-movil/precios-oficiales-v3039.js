@@ -15,7 +15,40 @@ const cartEmpty=()=>!Object.keys(window.NAVARRO_CARRITO_EN_VIVO_V66?.snapshot?.(
 function accept(x){if(!valid(x)||x.revision<latest.revision)return false;if(x.revision===latest.revision&&JSON.stringify(x.rows)!==JSON.stringify(latest.rows))return false;latest={version:x.version,revision:x.revision,rows:x.rows};try{localStorage.setItem(CACHE,JSON.stringify(latest))}catch{}return true}
 function apply(force=false){if(!api()||(!force&&!cartEmpty())||applied===latest.revision)return;api().apply(latest.rows);applied=latest.revision;}
 async function get(url){const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(url,{cache:'no-store',credentials:'omit',redirect:'error',headers:url.startsWith('https:')?{'ngrok-skip-browser-warning':'true'}:{},signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error('Sin conexión');return r.json()}
-async function refresh(){if(reading)return;reading=true;try{const c=creds(),url=c?c.p.url.replace(/\/$/,'')+'/precios-v3039':PUBLIC;const [a,b]=await Promise.allSettled([get(url),get('./precios-oficiales-v3039.json?v='+Date.now())]);remoteOK=a.status==='fulfilled'&&valid(a.value);if(remoteOK)accept(a.value);if(b.status==='fulfilled'&&valid(b.value)){mirrorRevision=b.value.revision;accept(b.value)}apply();}finally{reading=false;buttons();showNext()}}
+const LAN_PRICE='https://local.ferrematerialesnavarro.bid:8767';
+let lanPrices=false;
+function canReadLAN(){
+ const p=read('navarro360_print_bridge_pair_v1');
+ return window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true&&/^[a-f0-9]{64}$/i.test(p?.token||'')&&
+ ['https://api.ferrematerialesnavarro.bid','https://attentive-mystified-trustee.ngrok-free.dev'].includes(String(p?.url||'').replace(/\/$/,''));
+}
+async function readLANPrices(){
+ if(!canReadLAN())return null;
+ const getLAN=async(route,headers={})=>{
+  const r=await fetch(LAN_PRICE+route,{method:'GET',mode:'cors',cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000),headers});
+  if(!r.ok)throw Error('No se confirmó la lectura local');
+  return r.json();
+ };
+ try{
+  const health=await getLAN('/health?navarro=1');
+  if(health?.ok!==true||health.ready!==true||health.service!=='NAVARRO360-LAN-PRUEBA'||health.version!==1||!canReadLAN())return null;
+  const prices=await getLAN('/precios-v3039',{'ngrok-skip-browser-warning':'true'});
+  return canReadLAN()&&valid(prices)?prices:null;
+ }catch{return null}
+}
+async function refresh(){
+ if(reading)return;
+ reading=true;
+ try{
+  const c=creds(),url=c?c.p.url.replace(/\/$/,'')+'/precios-v3039':PUBLIC;
+  const [a,b]=await Promise.allSettled([get(url),get('./precios-oficiales-v3039.json?v='+Date.now())]);
+  remoteOK=a.status==='fulfilled'&&valid(a.value);lanPrices=false;
+  if(remoteOK)accept(a.value);
+  if(b.status==='fulfilled'&&valid(b.value)){mirrorRevision=b.value.revision;accept(b.value)}
+  if(!remoteOK){const local=await readLANPrices();if(local)lanPrices=accept(local);}
+  apply();
+ }finally{reading=false;buttons();showNext()}
+}
 async function post(c,body){const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.p.url.replace(/\/$/,'')+'/precios-v3039',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,...body}),signal:AbortSignal.timeout(12000)});let x;try{x=await r.json()}catch{}if(!r.ok||x?.ok!==true||x.box!==c.box||!valid(x))throw Object.assign(Error(x?.error||'No se confirmó el precio. Instala el módulo V30.3.9 y reinicia el puente.'),{status:r.status});const now=creds();if(!now||now.box!==c.box||now.d.deviceId!==c.d.deviceId||now.p.token!==c.p.token)throw Error('Cambió la caja.');return x}
 const version=id=>latest.rows.find(r=>r[0]===id)?.[2]||0;
 const current=id=>latest.rows.find(r=>r[0]===id)?.[1]??api()?.get(id)?.cents;
@@ -105,6 +138,6 @@ function activatePrice(e){
 document.addEventListener('click',activatePrice,true);
 document.addEventListener('keydown',activatePrice,true);
 const root=$('products');if(root)new MutationObserver(buttons).observe(root,{childList:true});
-window.NAVARRO_PRECIOS_OFICIALES=Object.freeze({afterSale,refresh,estado:()=>({revision:latest.revision,puente:remoteOK,publicado:mirrorRevision>=latest.revision})});
+window.NAVARRO_PRECIOS_OFICIALES=Object.freeze({afterSale,refresh,estado:()=>({revision:latest.revision,puente:remoteOK,lecturaLAN:lanPrices&&canReadLAN(),publicado:mirrorRevision>=latest.revision})});
 apply(true);buttons();void refresh();setInterval(()=>{if(!document.hidden){apply();buttons();showNext()}},1500);setInterval(()=>{if(!document.hidden)void refresh()},20000);window.addEventListener('online',refresh);window.addEventListener('pageshow',refresh);
 })();
