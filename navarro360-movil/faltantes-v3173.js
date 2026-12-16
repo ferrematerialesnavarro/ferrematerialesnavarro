@@ -1,10 +1,11 @@
-/* NAVARRO V3185: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
+/* NAVARRO V3186: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
 (()=>{
 'use strict';
 if(document.getElementById('nv3172-faltantes'))return;
 const LEGACY='navarro360_faltantes_v3172',MAX=2000;
 const linked=()=>window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()===true&&window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true;
-function shareUrl(value){const note=value.trim();if(!note)return '';return 'https://wa.me/?text='+encodeURIComponent('Hola, ¿nos puedes surtir estos faltantes para Ferremateriales Navarro?\n\n'+note+'\n\nGracias.')}
+const noteApi=()=>window.NAVARRO_FALTANTES_TRUPER_V3184;
+function shareUrl(note){if(!note)return '';try{return 'https://wa.me/?text='+encodeURIComponent(note.toWellFormed?.()||note)}catch{return ''}}
 function init(){
  const anchor=document.querySelector('#catalogo .search-wrap')||document.getElementById('filters');if(!anchor||document.getElementById('nv3172-faltantes'))return;
  const el=(tag,id,label,host)=>{const n=document.createElement(tag);if(id)n.id=id;if(label)n.textContent=label;if(host)host.append(n);return n};
@@ -23,6 +24,17 @@ function init(){
   #nv3184-truper-query,#nv3184-truper-results button{width:100%;text-align:left}
   #nv3184-truper-qty{width:6.5rem;margin-right:6px}
   #nv3184-truper-copy{display:block;margin-top:8px;width:100%}
+  #nv3186-note{margin-top:14px;border:1px solid #b8d0be;border-radius:11px;overflow:hidden;background:#fffef6}
+  #nv3186-note summary{padding:11px;color:#205e40;cursor:pointer;font-weight:800;min-height:44px;box-sizing:border-box}
+  #nv3186-note header{margin:0;padding:10px 12px;background:#eaf2e7;color:#173d2a}
+  #nv3186-note header strong,#nv3186-note header span{display:block}
+  #nv3186-note header span{font-size:14px;margin-top:2px}
+  #nv3186-note table{margin:0;width:100%;border-collapse:collapse;table-layout:fixed;font:14px/1.3 system-ui}
+  #nv3186-note th,#nv3186-note td{padding:8px 5px;border-bottom:1px solid #d9e4da;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+  #nv3186-note th:first-child{width:3.6rem}#nv3186-note th:nth-child(2){width:3.8rem}
+  #nv3186-note tbody tr:nth-child(even){background:#f5f9f0}#nv3186-note td:first-child,#nv3186-note td:nth-child(2){font-variant-numeric:tabular-nums}
+  #nv3186-truper-wa{display:block;margin:8px 0 0;background:#167b44;color:white;text-decoration:none}
+  #nv3186-truper-wa[aria-disabled=true]{opacity:.5}#nv3186-copy-note,#nv3186-copy-all{display:block;width:100%;margin-top:8px}
   #nv3185-pendientes{border:1px solid #dbbf83;border-radius:10px;padding:8px 10px;margin:10px 0;background:#fff7e5;color:#684a18}
   #nv3185-pendientes textarea{min-height:68px;height:min(19dvh,135px);background:white}
   #nv3172-status{font-size:14px;font-weight:700;min-height:1.4em}
@@ -49,6 +61,17 @@ function init(){
  const results=el('div','nv3184-truper-results',null,truper),notice=el('p',null,'',truper);notice.setAttribute('role','status');
  const qty=el('input','nv3184-truper-qty',null,truper);qty.type='number';qty.min='1';qty.max='99999';qty.step='1';qty.inputMode='numeric';qty.value='1';qty.setAttribute('aria-label','Cantidad de piezas');
  const truperAdd=el('button',null,'Agregar Truper a faltantes',truper);truperAdd.type='button';truperAdd.disabled=true;
+ const preview=el('details','nv3186-note',null,truper);preview.hidden=true;
+ el('summary',null,'Ver nota para proveedor',preview);
+ const noteHead=el('header',null,null,preview);el('strong',null,'Pedido Truper · Ferremateriales Navarro',noteHead);
+ const noteDay=el('span',null,null,noteHead);
+ const table=el('table',null,null,preview);table.setAttribute('aria-label','Pedido para proveedor Truper');
+ const heads=el('tr',null,null,el('thead',null,null,table));
+ for(const title of ['Código','Cantidad','Descripción'])el('th',null,title,heads).setAttribute('scope','col');
+ const noteRows=el('tbody',null,null,table);
+ const truperWa=el('a','nv3186-truper-wa','Compartir nota Truper por WhatsApp',truper);truperWa.target='_blank';truperWa.rel='noopener noreferrer';truperWa.setAttribute('aria-disabled','true');
+ const copyNote=el('button','nv3186-copy-note','Copiar nota para proveedor',truper);copyNote.type='button';copyNote.disabled=true;
+ const truperHint=el('p',null,null,truper);
  const copy=el('button','nv3184-truper-copy','Copiar códigos y cantidades para Excel',truper);copy.type='button';copy.disabled=true;
  const copyArea=el('textarea','nv3184-truper-clipboard',null,truper);copyArea.hidden=true;copyArea.readOnly=true;copyArea.setAttribute('aria-label','Códigos y cantidades para copiar');
  const manual=el('div',null,null,d);
@@ -57,13 +80,23 @@ function init(){
  const status=el('p','nv3172-status','',d);status.setAttribute('role','status');
  const add=el('button',null,'Guardar faltantes',d);add.type='button';
  const wa=el('a','nv3172-wa','Compartir lista completa por WhatsApp',d);wa.target='_blank';wa.rel='noopener noreferrer';wa.setAttribute('aria-disabled','true');
+ const copyAll=el('button','nv3186-copy-all','Copiar lista completa',d);copyAll.type='button';copyAll.hidden=true;
+ const fullCopyArea=el('textarea','nv3186-copy-all-text',null,d);fullCopyArea.hidden=true;fullCopyArea.readOnly=true;fullCopyArea.setAttribute('aria-label','Lista completa para copiar');
  const clear=el('button','nv3172-clear','Vaciar lista compartida',d);clear.type='button';
  const imp=el('button',null,'Recuperar nota anterior de este equipo',d);imp.type='button';imp.style.marginTop='8px';
  let ctx=null,local=null,raw=null,remote=null,online=false,busy=false,shareRev=null,conflict=false;
  let retryAt=0,failures=0;
  const validRemote=x=>!!x&&typeof x.text==='string'&&x.text.length<=20000&&Number.isSafeInteger(x.rev)&&x.rev>=0;
  const compactRemote=x=>({rev:x.rev,text:x.text});
- let active='all',core=null,loading=null,selected=null;
+ let active='all',core=null,loading=null,selected=null,previewKey='',noteText='',fullText='';
+ function hitLink(a,url,enabled){
+  const ok=!!(enabled&&url&&url.length<=12000);a.setAttribute('aria-disabled',String(!ok));
+  if(ok)a.setAttribute('href',url);else a.removeAttribute('href');
+ }
+ async function writeCopy(value,out,label,feedback){
+  try{await navigator.clipboard.writeText(value);out.hidden=true;feedback('Nota copiada. Pégala en WhatsApp.')}
+  catch{out.value=value;out.setAttribute('aria-label',label);out.hidden=false;out.focus();out.select();feedback('Mantén pulsado el texto seleccionado y toca Copiar.')}
+ }
  function resetSelection(){selected=null;results.replaceChildren();qty.value='1';copyArea.hidden=true;notice.textContent='';}
  function selectProduct(x){selected=x;query.value=x.name||x.key;results.replaceChildren();el('p',null,'Código Truper '+x.code+' · '+x.key,results);qty.focus();qty.select();render();}
  function matches(){
@@ -96,6 +129,11 @@ function init(){
   try{await navigator.clipboard.writeText(sheet);notice.textContent='Pedido copiado. Pégalo en Excel.';}
   catch{copyArea.value=sheet;copyArea.hidden=false;copyArea.focus();copyArea.select();notice.textContent='Selecciona y copia los códigos y cantidades.';}
  };
+ copyNote.onclick=()=>{if(!copyNote.disabled&&credentials()?.key===ctx?.key)void writeCopy(noteText,copyArea,'Nota Truper para copiar',s=>{notice.textContent=s})};
+ copyAll.onclick=()=>{if(!copyAll.disabled&&credentials()?.key===ctx?.key){
+  shareRev=remote.rev;void writeCopy(fullText,fullCopyArea,'Lista completa para copiar',msg);render();
+ }};
+ truperWa.addEventListener('click',e=>{if(!truperWa.hasAttribute('href')||!online||busy||credentials()?.key!==ctx?.key){e.preventDefault();return}notice.textContent='Revisa y elige el proveedor en WhatsApp. Esta acción no vacía la lista.'});
  const read=k=>JSON.parse(localStorage.getItem(k)||'null');
  function credentials(){try{const p=read('navarro360_print_bridge_pair_v1'),v=read('navarro-inventario-device-v22');if(!linked()||!p||!v||!['https://api.ferrematerialesnavarro.bid','https://attentive-mystified-trustee.ngrok-free.dev'].includes(String(p.url).replace(/\/$/,''))||!/^[a-f0-9]{64}$/.test(p.token||'')||!/^[a-f0-9]{64}$/.test(v.deviceToken||'')||! /^[a-f0-9-]{36}$/i.test(v.deviceId||''))return null;return {p,v,key:'navarro-faltantes-v3173:'+v.deviceId}}catch{return null}}
  function msg(s,error=false){status.textContent=s;status.dataset.error=String(error)}
@@ -133,8 +171,29 @@ function init(){
   pendingLabel.textContent=n+' '+(n===1?'nota guardada aquí':'notas guardadas aquí')+' · pendientes de sincronizar';
   pending.value=local?.queue.map(q=>q.text).join('\n\n')||'';
   const clean=!!local&&!local.queue.length&&!local.draft.trim()&&!area.value.trim()&&!local.clear&&!conflict;
-  const url=remote?.text?shareUrl(remote.text):'';
-  if(online&&clean&&url&&url.length<=12000){wa.href=url;wa.setAttribute('aria-disabled','false')}else{wa.removeAttribute('href');wa.setAttribute('aria-disabled','true')}
+  const rows=sheet?.rows||[],other=sheet?.other||String(remote?.text||'').split(/\r?\n/).filter(x=>x.trim());
+  const api=noteApi();
+  const date=api?.noteDate?.()||'';
+  const key=JSON.stringify([date,rows]);
+  if(key!==previewKey){
+   previewKey=key;noteRows.replaceChildren();noteDay.textContent='Fecha: '+date;
+   for(const {code,qty,description} of rows){
+    const tr=el('tr',null,null,noteRows);for(const value of [code,String(qty),description])el('td',null,value,tr);
+   }
+  }
+  preview.hidden=!rows.length;
+  const canShare=online&&clean&&!busy&&!sheet?.overflow.length;
+  const onlyReady=!!sheet&&canShare&&rows.length>0;
+  const fullReady=canShare&&!!remote?.text&&(!other.some(x=>/^TRUPER \|/.test(x))||!!sheet);
+  const onlyOptions={rows,date,onlyTruper:true},fullOptions={rows,other,date};
+  noteText=api?.formatNote?.({...onlyOptions,monospace:false})||'';
+  fullText=api?.formatNote?.({...fullOptions,monospace:false})||'';
+  const onlyUrl=shareUrl(api?.formatNote?.(onlyOptions)),fullUrl=shareUrl(api?.formatNote?.(fullOptions));
+  hitLink(truperWa,onlyUrl,onlyReady);hitLink(wa,fullUrl,fullReady);
+  copyNote.disabled=!onlyReady||!noteText;
+  copyAll.hidden=!fullText||fullUrl.length<=12000;copyAll.disabled=!fullReady||!fullText;
+  if(copyAll.disabled)fullCopyArea.hidden=true;
+  truperHint.textContent=sheet?.overflow.length?'Un código supera 99,999 piezas. Revisa el total antes de compartir.':onlyReady&&onlyUrl.length>12000?'La nota es larga. Usa «Copiar nota para proveedor» y pégala en WhatsApp.':rows.length&&!onlyReady?'Comparte la nota después de que todos los faltantes estén sincronizados.':'';
   clear.disabled=!online||!clean||!remote?.text||busy||shareRev!==remote.rev;
   add.hidden=active==='truper';
   add.disabled=!local||!area.value.trim()||conflict||!!local.clear||local.queue.length>=100;
@@ -186,7 +245,7 @@ function init(){
    if(busy&&ctx?.key!==c.key){alert('Hay una sincronización en curso.');return}
    if(ctx?.key!==c.key){ctx=c;local=null;raw=null;remote=null;shareRev=null;online=false;active='all';query.value='';copyArea.value='';resetSelection();}
    if(!busy)load(c);
-   if(!online)waiting();render();d.showModal();void sync(true);
+   if(!online)waiting();render();d.showModal();void loadTruper();void sync(true);
   }catch(e){alert(e.message)}
  }
  function dismiss(){if(area.value!==local?.draft){try{save({...local,draft:area.value})}catch(e){msg(e.message,true);return}}if(!enqueue())return;d.close();void sync()}

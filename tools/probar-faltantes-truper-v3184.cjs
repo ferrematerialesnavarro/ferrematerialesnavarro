@@ -24,10 +24,10 @@ test('El pedido suma dos cajas, exporta solo verificados y conserva notas aparte
 });
 test('El sitio carga el filtro y su índice con la misma versión offline',()=>{
  const html=src('index.html'),sw=src('sw.js');
- assert.ok(html.indexOf('src="./faltantes-truper-v3184.js?v=3184"')<html.indexOf('src="./faltantes-v3173.js?v=3185"'));
- for(const asset of ['faltantes-v3173.js?v=3185','faltantes-truper-v3184.js?v=3184','faltantes-truper-indice-v1.json'])assert.ok(sw.includes('"./'+asset+'"'));
- assert.ok(html.includes('name="navarro-offline-build" content="3185"'));
- assert.ok(sw.includes('name="navarro-offline-build" content="3185"'));
+ assert.ok(html.indexOf('src="./faltantes-truper-v3184.js?v=3186"')<html.indexOf('src="./faltantes-v3173.js?v=3186"'));
+ for(const asset of ['faltantes-v3173.js?v=3186','faltantes-truper-v3184.js?v=3186','faltantes-truper-indice-v1.json'])assert.ok(sw.includes('"./'+asset+'"'));
+ assert.ok(html.includes('name="navarro-offline-build" content="3186"'));
+ assert.ok(sw.includes('name="navarro-offline-build" content="3186"'));
 });
 
 test('El bloc pide guardar Truper por la cola existente y conserva el borrador libre',async()=>{
@@ -77,4 +77,19 @@ test('El bloc pide guardar Truper por la cola existente y conserva el borrador l
  assert.doesNotMatch(elements.get('nv3173-list').value,/Nota anterior/);
  option('Otras notas').onclick();assert.equal(elements.get('nv3173-list').value,'Nota anterior');
  option('Todos').onclick();assert.match(elements.get('nv3173-list').value,/Nota anterior\nTRUPER/);
+});
+
+test('El ejemplo de libreta conserva el formato de tres columnas y descripciones diferentes',()=>{
+ const {formatNote,noteDate}=require('../navarro360-movil/faltantes-truper-v3184.js');
+ const rows=[
+  {code:'13878',qty:5,description:'Rodillo'},
+  {code:'44328',qty:5,description:'Cincho negro 30 cm'},
+  {code:'44325',qty:5,description:'Cincho negro 25 cm'},
+  {code:'44326',qty:5,description:'Cincho negro 20 cm'}
+ ];
+ const out=formatNote({rows,date:noteDate(new Date('2026-12-16T04:00:00Z')),onlyTruper:true,monospace:false});
+ assert.equal(out.split('\n').length,9);
+ assert.match(out,/Fecha: 15\/12\/2026/);
+ assert.match(out,/13878 +\| +5 \| Rodillo/);
+ assert.match(out,/44328 +\| +5 \| Cincho negro 30 cm\n44325 +\| +5 \| Cincho negro 25 cm\n44326 +\| +5 \| Cincho negro 20 cm/);
 });

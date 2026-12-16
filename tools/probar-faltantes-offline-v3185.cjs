@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const crypto=require('node:crypto').webcrypto;
 const base=path.join(__dirname,'..','navarro360-movil');
 const src=fs.readFileSync(path.join(base,'faltantes-v3173.js'),'utf8');
-const {create}=require('../navarro360-movil/faltantes-truper-v3184.js');
+const {create,formatNote,noteDate}=require('../navarro360-movil/faltantes-truper-v3184.js');
 const core=create([['7506240653295','13470','WT350']],[['7506240653295','LUBRICANTE MULTIUSOS']]);
 const deviceId='00000000-0000-4000-8000-000000000001',devKey='navarro-faltantes-v3173:'+deviceId;
 const who={box:'PABLO',id:deviceId},url='https://api.ferrematerialesnavarro.bid';
@@ -26,7 +26,7 @@ function app(storage,net={online:true,fetch:()=>{throw Error('Windows apagado');
   showModal(){this.open=true} close(){this.open=false}
  }
  const elem=id=>elements.get(id),body=new El('body'),anchor=new El('div');
- const window={NAVARRO_COBRO_RAPIDO_V3079:{linked:()=>storage.has('navarro360_print_bridge_pair_v1')},NAVARRO_PRINT_SILENCIOSA:{vinculado:()=>storage.has('navarro360_print_bridge_pair_v1')},NAVARRO_FALTANTES_TRUPER_V3184:{load:async()=>core},NAVARRO_PUENTE_TRANSPORTE_V3104:{fetch:(...a)=>net.fetch(...a)},addEventListener:(e,f)=>{events[e]=f}};
+ const window={NAVARRO_COBRO_RAPIDO_V3079:{linked:()=>storage.has('navarro360_print_bridge_pair_v1')},NAVARRO_PRINT_SILENCIOSA:{vinculado:()=>storage.has('navarro360_print_bridge_pair_v1')},NAVARRO_FALTANTES_TRUPER_V3184:{load:async()=>core,formatNote,noteDate:()=>noteDate(new Date("2026-12-16T03:00:00Z"))},NAVARRO_PUENTE_TRANSPORTE_V3104:{fetch:(...a)=>net.fetch(...a)},addEventListener:(e,f)=>{events[e]=f}};
  const document={head:new El('head'),body,hidden:false,readyState:'complete',getElementById:elem,querySelector:s=>s==='#catalogo .search-wrap'?anchor:null,createElement:tag=>new El(tag),addEventListener:(e,f)=>{docEvents[e]=f}};
  vm.runInNewContext(src,{window,document,localStorage:{getItem:k=>storage.get(k)??null,setItem:persist},navigator:{get onLine(){return net.online}},crypto,AbortSignal,Date:{now:()=>net.now??1000},setInterval:f=>intervals.push(f),alert:assert.fail});
  const flat=e=>[e,...e.children.flatMap(flat)];
@@ -109,19 +109,38 @@ test('El service worker sirve el bloc y el catálogo ya preparados sin Internet 
  const origin='https://ferrematerialesnavarro.github.io/navarro360-movil/';
  const handlers={},cached=new Map();
  const cache={match:async input=>{const r=cached.get(typeof input==='string'?input:input.url);return r?.clone();}};
- vm.runInNewContext(sw,{self:{location:{href:origin+'sw.js?v=3185'},navigator:{onLine:false},addEventListener:(e,f)=>handlers[e]=f},
+ vm.runInNewContext(sw,{self:{location:{href:origin+'sw.js?v=3186'},navigator:{onLine:false},addEventListener:(e,f)=>handlers[e]=f},
   URL,Request,Response,AbortController,setTimeout,clearTimeout,
   caches:{open:async()=>cache},fetch:async()=>{throw Error('Sin Internet')}});
- cached.set(origin+'__navarro_offline_ready__',new Response(JSON.stringify({build:3185,at:'2026-12-16T00:00:00Z'})));
+ cached.set(origin+'__navarro_offline_ready__',new Response(JSON.stringify({build:3186,at:'2026-12-16T00:00:00Z'})));
  for(const [,rel] of sw.matchAll(/"(\.\/[^"]+)"/g)){cached.set(new URL(rel,origin).href,new Response('archivo preparado'))}
  for(const rel of ['index.html','offline.html','altas-publicas-v25/catalogo.json'])cached.set(origin+rel,new Response('archivo preparado'));
- cached.set(origin+'index.html',new Response('<meta name="navarro-offline-build" content="3185">'));
- cached.set(origin+'faltantes-v3173.js?v=3185',new Response(src));
+ cached.set(origin+'index.html',new Response('<meta name="navarro-offline-build" content="3186">'));
+ cached.set(origin+'faltantes-v3173.js?v=3186',new Response(src));
  let respond;
  const view=(url,method='GET',mode='cors')=>{
   respond=null;handlers.fetch({request:{url,method,mode,destination:'',},resultingClientId:'one',clientId:'one',respondWith:p=>{respond=p}});return respond;
  };
- assert.match(await (await view(origin+'index.html','GET','navigate')).text(),/content="3185"/);
- assert.equal(await (await view(origin+'faltantes-v3173.js?v=3185')).text(),src);
+ assert.match(await (await view(origin+'index.html','GET','navigate')).text(),/content="3186"/);
+ assert.equal(await (await view(origin+'faltantes-v3173.js?v=3186')).text(),src);
  assert.equal(view(url+'/faltantes-v3173','POST'),null);
+});
+
+test('La nota de proveedor muestra fecha, código, cantidad y descripción, y manda solo Truper',async()=>{
+ const storage=paired(),net={online:true,fetch:async(_url,o)=>{
+  assert.equal(JSON.parse(o.body).action,'read');
+  return reply({ok:true,version:3173,rev:12,text:'TRUPER | 13470 | 5 | Lubricante multiusos\nSin identificar | 2 | Brocas\nTRUPER | 13470 | 3 | Lubricante multiusos'});
+ }};
+ const a=app(storage,net);a.open();await flush();a.button('Truper').onclick();
+ const preview=a.elem('nv3186-note'),wa=a.elem('nv3186-truper-wa');
+ assert.equal(preview.hidden,false);assert.match(preview.children[1].children[1].textContent,/15\/12\/2026/);
+ assert.deepEqual(preview.children[2].children[1].children[0].children.map(x=>x.textContent),['13470','8','Lubricante multiusos']);
+ const only=new URL(wa.attributes.href).searchParams.get('text'),full=new URL(a.elem('nv3172-wa').attributes.href).searchParams.get('text');
+ assert.match(only,/PEDIDO TRUPER\nFerremateriales Navarro\nFecha: 15\/12\/2026/);
+ assert.match(only,/CÓDIGO \| CANT\. \| DESCRIPCIÓN\n13470 +\| +8 \| Lubricante multiusos/);
+ assert.doesNotMatch(only,/Brocas/);
+ assert.match(full,/OTRAS NOTAS \(SIN CÓDIGO VERIFICADO\)\n• Sin identificar \| 2 \| Brocas/);
+ wa.listeners.click({preventDefault:()=>assert.fail('El pedido debe poder abrir WhatsApp')});
+ assert.equal(a.elem('nv3172-clear').disabled,true);
+ a.events.offline();assert.equal(wa.hasAttribute('href'),false);assert.equal(preview.hidden,false);
 });
