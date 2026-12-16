@@ -11,13 +11,41 @@ function noteCell(value,table=true){
  const text=String(value||'').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\x60/g,"'").replace(/\s+/g,' ').trim();
  return table?text.replace(/\|/g,'/'):text;
 }
-function formatNote({rows=[],other=[],date=noteDate(),onlyTruper=false,monospace=true}={}){
- if(!rows.length&&!other.length)return '';
- const parts=[onlyTruper?'PEDIDO TRUPER':'PEDIDO DE FALTANTES','Ferremateriales Navarro','Fecha: '+date];
- if(rows.length){
-  const lines=['CÓDIGO | CANT. | DESCRIPCIÓN',...rows.map(({code,qty,description})=>code.padEnd(6)+' | '+String(qty).padStart(5)+' | '+noteCell(description))];
-  parts.push('',...(monospace?['```'+lines.join('\n')+'```']:lines));
+const SUPPLIERS=Object.freeze({plomeria:'Plomería',electricidad:'Electricidad'});
+const SECTIONS=new Map([['plomeria','NV3187-PLOMERIA'],['electricidad','NV3187-ELECTRICIDAD']]);
+const UNITS=new Set(['','pzas.','m','rollos','cajas','juegos']);
+function supplierLine(section,{code='',qty='',unit='',description='' }={}){
+ const prefix=SECTIONS.get(section);
+ if(!prefix)throw Error('Selecciona Plomería o Electricidad.');
+ const c=String(code).trim(),q=String(qty).trim().replace(',','.'),desc=noteCell(description,false);
+ if(c&&!/^[A-Za-z0-9][A-Za-z0-9._/#-]{0,29}$/.test(c))throw Error('Revisa el código del proveedor o déjalo en blanco.');
+ if(!/^\d{1,5}(?:\.\d{1,3})?$/.test(q)||Number(q)<=0||Number(q)>99999||!UNITS.has(unit))throw Error('Escribe una cantidad de 0.001 a 99,999.');
+ if(!desc||desc.length>160)throw Error('Escribe la descripción del producto (hasta 160 caracteres).');
+ return [prefix,c||'—',String(Number(q))+(unit?' '+unit:''),noteCell(desc)].join(' | ');
+}
+function splitSuppliers(value){
+ const groups={plomeria:[],electricidad:[]},labels=new Map(),remaining=[];
+ for(const line of String(value||'').split(/\r?\n/)){
+  const m=line.match(/^NV3187-(PLOMERIA|ELECTRICIDAD) \| ([A-Za-z0-9][A-Za-z0-9._/#-]{0,29}|—) \| (\d{1,5}(?:\.\d{1,3})?)(?: (pzas\.|m|rollos|cajas|juegos))? \| (.{1,160})$/);
+  if(!m||Number(m[3])<=0||Number(m[3])>99999){remaining.push(line);continue;}
+  const key=m[1].toLowerCase(),row={code:m[2],qty:m[3]+(m[4]?' '+m[4]:''),description:m[5]};
+  groups[key].push(row);
+  labels.set(line,SUPPLIERS[key]+' · '+[row.code,row.qty,row.description].join(' | '));
  }
+ return {groups,labels,remaining:remaining.join('\n')};
+}
+function formatNote({rows=[],other=[],sections=[],date=noteDate(),onlyTruper=false,supplier='',monospace=true}={}){
+ if(!rows.length&&!other.length&&!sections.some(x=>x.rows.length))return '';
+ const selected=onlyTruper?'Truper':SUPPLIERS[supplier];
+ const parts=[selected?'PEDIDO '+selected.toLocaleUpperCase('es-MX'):'PEDIDO DE FALTANTES','Ferremateriales Navarro','Fecha: '+date];
+ const table=(lines,suffix)=>{
+  if(!lines.length)return;
+  const width=Math.max(6,...lines.map(x=>Math.min(30,String(x.code).length))), qwidth=Math.max(5,...lines.map(x=>String(x.qty).length));
+  const text=['CÓDIGO'.padEnd(width)+' | '+'CANT.'.padStart(qwidth)+' | DESCRIPCIÓN',...lines.map(({code,qty,description})=>code.padEnd(width)+' | '+String(qty).padStart(qwidth)+' | '+noteCell(description))];
+  parts.push('',...(suffix?[suffix]:[]),...(monospace?['```'+text.join('\n')+'```']:text));
+ };
+ table(rows,!selected&&sections.some(x=>x.rows.length)?'TRUPER':'');
+ for(const group of sections){if(SUPPLIERS[group.key])table(group.rows,SUPPLIERS[group.key].toLocaleUpperCase('es-MX'));}
  if(other.length)parts.push('', 'OTRAS NOTAS (SIN CÓDIGO VERIFICADO)',...other.map(x=>'• '+noteCell(x,false)).filter(x=>x!=='• '));
  return parts.join('\n');
 }
@@ -60,7 +88,7 @@ function create(rows,catalog){
 }
 let ready;
 const load=()=>ready??=(fetch('./faltantes-truper-indice-v1.json').then(res=>{if(!res.ok)throw Error('Índice no disponible');return res.json();}).then(rows=>create(rows,host.NAVARRO_DB)).catch(e=>{ready=null;throw e;}));
-const api=Object.freeze({load,formatNote,noteDate});
-if(typeof module==='object'&&module.exports)module.exports={create,formatNote,noteDate};
+const api=Object.freeze({load,formatNote,noteDate,supplierLine,splitSuppliers,SUPPLIERS});
+if(typeof module==='object'&&module.exports)module.exports={create,formatNote,noteDate,supplierLine,splitSuppliers,SUPPLIERS};
 else host.NAVARRO_FALTANTES_TRUPER_V3184=api;
 })(typeof window==='object'?window:globalThis);

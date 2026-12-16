@@ -24,10 +24,10 @@ test('El pedido suma dos cajas, exporta solo verificados y conserva notas aparte
 });
 test('El sitio carga el filtro y su índice con la misma versión offline',()=>{
  const html=src('index.html'),sw=src('sw.js');
- assert.ok(html.indexOf('src="./faltantes-truper-v3184.js?v=3186"')<html.indexOf('src="./faltantes-v3173.js?v=3186"'));
- for(const asset of ['faltantes-v3173.js?v=3186','faltantes-truper-v3184.js?v=3186','faltantes-truper-indice-v1.json'])assert.ok(sw.includes('"./'+asset+'"'));
- assert.ok(html.includes('name="navarro-offline-build" content="3186"'));
- assert.ok(sw.includes('name="navarro-offline-build" content="3186"'));
+ assert.ok(html.indexOf('src="./faltantes-truper-v3184.js?v=3187"')<html.indexOf('src="./faltantes-v3173.js?v=3187"'));
+ for(const asset of ['faltantes-v3173.js?v=3187','faltantes-truper-v3184.js?v=3187','faltantes-truper-indice-v1.json'])assert.ok(sw.includes('"./'+asset+'"'));
+ assert.ok(html.includes('name="navarro-offline-build" content="3187"'));
+ assert.ok(sw.includes('name="navarro-offline-build" content="3187"'));
 });
 
 test('El bloc pide guardar Truper por la cola existente y conserva el borrador libre',async()=>{
@@ -92,4 +92,17 @@ test('El ejemplo de libreta conserva el formato de tres columnas y descripciones
  assert.match(out,/Fecha: 15\/12\/2026/);
  assert.match(out,/13878 +\| +5 \| Rodillo/);
  assert.match(out,/44328 +\| +5 \| Cincho negro 30 cm\n44325 +\| +5 \| Cincho negro 25 cm\n44326 +\| +5 \| Cincho negro 20 cm/);
+});
+
+test('Las categorías manuales conservan códigos exactos, unidades y notas originales',()=>{
+ const {supplierLine,splitSuppliers}=require('../navarro360-movil/faltantes-truper-v3184.js');
+ const plumbing=supplierLine('plomeria',{qty:'02,250',unit:'m',description:'Tubo 3/4'});
+ const electric=supplierLine('electricidad',{code:'00009/AB',qty:'3',unit:'rollos',description:'Cable'});
+ const older='ELECTRICIDAD | 01024 | 5 | Nota antigua';
+ const got=splitSuppliers([plumbing,electric,older].join('\n'));
+ assert.deepEqual(got.groups.plomeria,[{code:'—',qty:'2.25 m',description:'Tubo 3/4'}]);
+ assert.deepEqual(got.groups.electricidad,[{code:'00009/AB',qty:'3 rollos',description:'Cable'}]);
+ assert.equal(got.remaining,older);
+ for(const q of ['0','-2','2e1','100000','1.1234','2 3'])assert.throws(()=>supplierLine('plomeria',{qty:q,description:'Tubo'}));
+ assert.throws(()=>supplierLine('electricidad',{code:'100 \n 200',qty:'3',description:'Cable'}));
 });
