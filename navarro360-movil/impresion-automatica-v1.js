@@ -734,8 +734,9 @@ async function flushOfflineCash(){
 }
 // Adaptador de devoluciones del carrito. Se prepara con la identidad ya vinculada.
 function returnKey(ctx){return 'navarro-devolucion-v3157:'+ctx.deviceId+':'+ctx.box}
-async function returnPost(ctx,body){
- const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(ctx.url+'/devoluciones-v3157',{
+async function returnPost(ctx,body,printReceipt=false){
+ const route=printReceipt?'/devoluciones-v3157-imprimir':'/devoluciones-v3157';
+ const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(ctx.url+route,{
   method:'POST',credentials:'omit',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000),
   headers:{Authorization:'Bearer '+ctx.token,'content-type':'application/json','ngrok-skip-browser-warning':'true'},
   body:JSON.stringify({...body,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken})
@@ -824,17 +825,39 @@ async function cashReturn(rows){
   if(!lock)throw Error('Otra pestaña está confirmando la devolución.');
   let request=JSON.parse(localStorage.getItem(key)||'null');
   if(!request){
+   if(acceptedPrint()||offSync||pendingReturn())throw Error('Resuelve el movimiento pendiente antes de devolver efectivo.');
+   requireNoOfflineClose();
    const state=await returnPost(ctx,{action:'check'});
    if(!state.cashReady||state.box!==ctx.box)throw Error('La recepción de efectivo está desactivada.');
+   if(!state.pilot||ctx.box!=='COMPUTADORA')throw Error('Solo está disponible el piloto de COMPUTADORA.');
+   if(state.pilot.used)throw Error('La prueba ya tiene un folio. No vuelvas a devolver efectivo.');
    if(!rows.length)throw Error('Agrega al menos un producto.');
    const total=rows.reduce((n,r)=>n+Math.round(r.qtyMilli*r.unitCents/1000),0);
+   if(state.pilot&&(rows.length!==1||rows[0].code!==state.pilot.code||rows[0].qtyMilli!==state.pilot.qtyMilli||
+     rows[0].unitCents!==state.pilot.unitCents||rows[0].restore!==true))throw Error('Primera prueba: solo 1 kg de cemento gris de $8, en buen estado.');
+   const operation={id:state.pilot?.id||crypto.randomUUID(),mode:'cash',rows};
+   const preview=await returnPost(ctx,{action:'validate',operation});
+   if(preview.id!==operation.id||preview.version!==3157||preview.mode!=='cash'||preview.netCents!==0||preview.refundCents!==total)
+    throw Error('No se confirmó el importe. No devuelvas dinero todavía.');
    if(!window.confirm('¿Confirmas que devolviste '+(total/100).toLocaleString('es-MX',{style:'currency',currency:'MXN'})+' en efectivo?'))return null;
-   request={action:'commit',operation:{id:crypto.randomUUID(),mode:'cash',rows},confirmation:{confirmed:true,receivedCents:0,refundCents:total}};
+   request={action:'commit',operation,confirmation:{confirmed:true,receivedCents:0,refundCents:total}};
    persistReturn(key,request);
   }
-  const ack=await returnPost(ctx,request);
-  if(ack.id!==request.operation.id||ack.caja!==ctx.box||ack.refundCents!==request.confirmation.refundCents||!ack.folio)throw Error('Revisa el acuse antes de otra devolución.');
-  localStorage.setItem('navarro-comprobante-v3157:'+ack.id,JSON.stringify(ack));
+  const ack=await returnPost(ctx,{action:request.action,operation:request.operation,confirmation:request.confirmation});
+  if(ack.id!==request.operation.id||ack.caja!==ctx.box||ack.refundCents!==request.confirmation.refundCents||!/^\d{4,12}$/.test(ack.folio||''))throw Error('Revisa el acuse antes de otra devolución.');
+  if(ack.folioPending)throw Error('Conserva el folio '+ack.folio+'. El dinero ya se registró; recupera el mismo folio sin volver a devolver efectivo.');
+  persistReturn('navarro-comprobante-v3157:'+ack.id,ack);
+  if(request.printReview===true){
+   if(!window.confirm('El folio '+ack.folio+' ya está registrado. Si revisaste el papel, ¿cerrar sin volver a imprimir ni devolver efectivo?'))return null;
+  }else{
+   try{
+    const print=await returnPost(ctx,{id:ack.id},true);
+    if(print.id!==ack.id||print.folio!==ack.folio||print.queued!==true||print.recorded!==false)throw Error('Impresión no confirmada');
+   }catch{
+    persistReturn(key,{...request,printReview:true});
+    throw Error('Efectivo registrado · Folio '+ack.folio+'. Revisa el papel. No vuelvas a devolver efectivo; recupera este mismo folio.');
+   }
+  }
   localStorage.removeItem(key);
   return ack.folio;
  });
