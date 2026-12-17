@@ -8,7 +8,7 @@ const valid=code=>/^\d{5,30}$/.test(code||'')&&!['00000','7777000010'].includes(
 const money=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
 const el=(tag,txt,parent)=>{const x=document.createElement(tag);if(txt)x.textContent=txt;parent?.append(x);return x;};
 const style=el('style',null,document.head);
-style.textContent='.nv-costo-ficha{display:inline-block;margin:4px 0 0;padding:4px 5px 4px 0;min-height:28px;border:0;background:transparent;color:#155d42;font:inherit;font-size:12px;font-weight:750;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.nv-costo-ficha:focus-visible{outline:2px solid #155d42;outline-offset:2px}#nv-costo-dialog{box-sizing:border-box;width:min(92vw,390px);border:1px solid #b5c9bd;border-radius:15px;color:#132a23;background:white;padding:18px;z-index:2147483647}#nv-costo-dialog::backdrop{background:#102a20a8}#nv-costo-dialog input{box-sizing:border-box;width:100%;padding:10px;font-size:16px;margin:6px 0}#nv-costo-dialog .nv-costo-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#nv-costo-dialog button{min-height:44px;border:1px solid #155d42;border-radius:8px;padding:8px 13px;background:white;color:#155d42;font-weight:750}#nv-costo-dialog button[type=submit]{color:white;background:#155d42}';
+style.textContent='.nv-costo-ficha{display:inline-block;margin:4px 0 0;padding:4px 5px 4px 0;min-height:36px;border:0;background:transparent;color:#155d42;font:inherit;font-size:13px;font-weight:750;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.nv-costo-ficha:focus-visible{outline:2px solid #155d42;outline-offset:2px}#nv-costo-dialog{box-sizing:border-box;width:min(92vw,390px);border:1px solid #b5c9bd;border-radius:15px;color:#132a23;background:white;padding:18px;z-index:2147483647}#nv-costo-dialog::backdrop{background:#102a20a8}#nv-costo-dialog input{box-sizing:border-box;width:100%;padding:10px;font-size:16px;margin:6px 0}#nv-costo-dialog .nv-costo-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#nv-costo-dialog button{min-height:44px;border:1px solid #155d42;border-radius:8px;padding:8px 13px;background:white;color:#155d42;font-weight:750}#nv-costo-dialog button[type=submit]{color:white;background:#155d42}';
 let dialog,active=null,raf=0,currentBox=null,dirty=true;
 function schedule(){if(!raf)raf=requestAnimationFrame(()=>{raf=0;paint();});}
 function paint(){
@@ -17,12 +17,13 @@ function paint(){
  if(!box){for(const x of cards.querySelectorAll('.nv-costo-ficha'))x.remove();currentBox=null;return;}
  const refresh=dirty||currentBox!==box;dirty=false;currentBox=box;
  for(const card of cards.querySelectorAll('article[data-card]')){
-  const code=card.dataset.card,price=card.querySelector('.product-bottom .price');
+  const code=card.dataset.card,price=card.querySelector('.product-bottom .price, .product-info .price');
+  const info=card.querySelector('.product-info');
   let btn=card.querySelector('.nv-costo-ficha');
-  if(!price||!valid(code)){btn?.remove();continue;}
+  if((!price&&!info)||!valid(code)){btn?.remove();continue;}
   if(btn&&!refresh&&btn.dataset.costoCode===code)continue;
   let x;try{x=api.costoFicha(code);}catch{btn?.remove();continue;}
-  if(!btn){btn=el('button');btn.type='button';btn.className='nv-costo-ficha';(price.parentNode.querySelector('.price-note')||price).after(btn);}
+  if(!btn){btn=el('button');btn.type='button';btn.className='nv-costo-ficha';if(price)(price.parentNode.querySelector('.price-note')||price).after(btn);else info.append(btn);}
   btn.dataset.costoCode=code;
   const text=x.cents===null?'Capturar costo de compra':'Costo de compra · '+money.format(x.cents/100)+' ✎';
   if(btn.textContent!==text)btn.textContent=text;
