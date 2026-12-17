@@ -498,7 +498,7 @@ function localBridge(){return bridgeConnected()&&transportState().modo==='local'
 async function preflight(){if(!bridgeConnected())try{await window.NAVARRO_PUENTE_TRANSPORTE_V3104?.comprobar?.()}catch{}return bridgeConnected()}
 function requireOnlineSale(){if(localBridge())return;if(navigator.onLine===false||window.NAVARRO_OFFLINE_SNAPSHOT||transportState().estado==='sin-respuesta')throw Error('Sin conexión confirmada. Conserva el carrito y utiliza el cierre local en efectivo si está habilitado. Si recuperaste Internet, recarga para actualizar precios.');}
 function requireLocalCash(job,method){if(localBridge()&&(method!=='cash'||job.state!=='pagado'||job.address||job.flete||job.creditClientId||$('nv-cobro-domicilio')?.checked||job.rows.some(r=>r.id==='7777000010')))throw Error('La red local de emergencia admite inicialmente efectivo de mostrador. Otros métodos y domicilios requieren Internet.');}
-async function confirmGuestOrder(method){
+async function confirmGuestOrder(method,{onGuestPrepared}={}){
  if(pendingReturn())throw Error('Termina o descarta la devolución del carrito antes de confirmar un pedido.');
  const guest=!pair;
  if(!guest){
@@ -533,11 +533,21 @@ async function confirmGuestOrder(method){
    if(typeof saveShare==='function')saveShare(job,method,true,{unconfirmed:true,reason,autoState});
    return {folio:job.jobId,received:false,reason,autoState};
   }
-  if(guest&&window.NAVARRO_PEDIDOS_COLA){
-   const result=await window.NAVARRO_PEDIDOS_COLA.submit(pending.record);
-   if(!result.persistent&&result.state==='pending'){
-    pending={...pending,retryLocal:true,retryStarted:pending.retryStarted||Date.now()};
-    localStorage.setItem(key,JSON.stringify(pending));
+  let sendingGuest=null;
+  if(guest){
+   // Conservar el pedido antes de abrir otra aplicación: iOS puede pausar esta página.
+   pending={...pending,retryLocal:true,retryStarted:pending.retryStarted||Date.now()};
+   localStorage.setItem(key,JSON.stringify(pending));
+   if(window.NAVARRO_PEDIDOS_COLA)sendingGuest=window.NAVARRO_PEDIDOS_COLA.submit(pending.record);
+   if(typeof onGuestPrepared==='function'){try{onGuestPrepared(job,method)}catch{}}
+  }
+  if(sendingGuest){
+   const result=await sendingGuest;
+   if(result.persistent||result.state!=='pending'){
+    const latest=read(key);
+    if(latest.record?.id===pending.record.id&&latest.retryLocal){
+     delete latest.retryLocal;localStorage.setItem(key,JSON.stringify(latest));
+    }
    }
    if(result.state!=='received')return draft(result.reason,result.state);
   }else if(guest&&navigator.onLine===false){
