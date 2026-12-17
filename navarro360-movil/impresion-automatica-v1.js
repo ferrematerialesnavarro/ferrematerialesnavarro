@@ -498,10 +498,14 @@ function localBridge(){return bridgeConnected()&&transportState().modo==='local'
 async function preflight(){if(!bridgeConnected())try{await window.NAVARRO_PUENTE_TRANSPORTE_V3104?.comprobar?.()}catch{}return bridgeConnected()}
 function requireOnlineSale(){if(localBridge())return;if(navigator.onLine===false||window.NAVARRO_OFFLINE_SNAPSHOT||transportState().estado==='sin-respuesta')throw Error('Sin conexión confirmada. Conserva el carrito y utiliza el cierre local en efectivo si está habilitado. Si recuperaste Internet, recarga para actualizar precios.');}
 function requireLocalCash(job,method){if(localBridge()&&(method!=='cash'||job.state!=='pagado'||job.address||job.flete||job.creditClientId||$('nv-cobro-domicilio')?.checked||job.rows.some(r=>r.id==='7777000010')))throw Error('La red local de emergencia admite inicialmente efectivo de mostrador. Otros métodos y domicilios requieren Internet.');}
-async function confirmGuestOrder(method){
+async function confirmGuestOrder(method,{onlyWhatsApp=false}={}){
  if(pendingReturn())throw Error('Termina o descarta la devolución del carrito antes de confirmar un pedido.');
- if(localBridge())throw Error('Los pedidos a domicilio requieren Internet. El carrito se conserva.');
- requireNoOfflineClose();requireOnlineSale();
+ const guest=!pair;
+ if(onlyWhatsApp&&!guest)throw Error('Usa la confirmación de pedido de tu caja.');
+ if(!guest){
+  if(localBridge())throw Error('Los pedidos a domicilio requieren Internet. El carrito se conserva.');
+  requireNoOfflineClose();requireOnlineSale();
+ }
  if(busy||(pair&&!$('nv-cobro-domicilio')?.checked))throw Error('Revisa el pedido antes de confirmar.');
  busy=true;
  try{
@@ -525,23 +529,36 @@ async function confirmGuestOrder(method){
   job.reference=job.state==='pagado'?'Pagado en mostrador. Entregar sin cobrar.':labels[method];
   if(pair){await allocateFolio(job,method,'domicilio');if(version!==saleVersion())throw Error('El carrito cambió. Revisa el pedido.');pending.record.id=job.jobId;pending.record.at=job.at;localStorage.setItem(key,JSON.stringify(pending));}
   const raw=JSON.stringify(pending.record);
+  const saveShare=window.NAVARRO_CAJA_EXPRES_V3?.guardarTicketPedido;
+  function draft(reason){
+   if(typeof saveShare==='function')saveShare(job,method,true,{unconfirmed:true,reason});
+   return {folio:job.jobId,received:false,reason};
+  }
+  if(guest&&(onlyWhatsApp||navigator.onLine===false))return draft(onlyWhatsApp?'whatsapp':'offline');
   let response;
   try{
-   response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch('https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/pedidos',{
+   const receiver='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/pedidos';
+   const post=guest?window.fetch.bind(window):window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch;
+   response=await post(receiver,{
     method:'POST',headers:{'Content-Type':'application/json'},body:raw,
-    credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)
+    credentials:'omit',redirect:'error',signal:AbortSignal.timeout(guest?6500:15000)
    });
    if(!response.ok)throw Error();
    const receipt=await response.json();
    if(!receipt.ok||receipt.id!==pending.record.id)throw Error();
   }catch{
+   if(guest&&response?.status!==409)return draft('no-confirmado');
    throw Error(response?.status===409?'El folio ya existe con datos distintos. Conservamos tu carrito para revisarlo.':'No se confirmó el pedido en el panel'+(response?.status?' (HTTP '+response.status+')':' (sin respuesta)')+'. Se conservó el carrito y su folio. Reintenta el mismo pedido, no crees otro.');
   }
   job.jobId=pending.record.id;
   job.at=pending.record.at;
   job.state=pair&&method!=='credit'?'pagado':'cobrar';
   job.reference=job.state==='pagado'?'Pagado en mostrador. Entregar sin cobrar.':labels[method];
-  if(!window.NAVARRO_HISTORIAL?.record(job,method))throw Error('Pedido recibido. Conservamos el carrito para guardar su ticket en este dispositivo.');
+  if(!window.NAVARRO_HISTORIAL?.record(job,method)){
+   if(!guest)throw Error('Pedido recibido. Conservamos el carrito para guardar su ticket en este dispositivo.');
+   if(typeof saveShare==='function')saveShare(job,method,true);
+   return {folio:job.jobId,received:true};
+  }
   // Seguimiento complementario: no interrumpe el pedido confirmado.
   try{if(pair)window.dispatchEvent(new CustomEvent('navarro:pedido-confirmado',{detail:{job,method,box:window.NAVARRO_INVENTARIO_V22?.estado?.()?.caja}}))}catch(_){}
   const share=window.NAVARRO_CAJA_EXPRES_V3?.guardarTicketPedido;
@@ -551,7 +568,7 @@ async function confirmGuestOrder(method){
   // empty address must be used when verifying that the local cart did not change.
   resetPrintedSale(pickup?{...job,address:''}:job,version,false);
   if(!Object.keys(read('navarro_cart_v1')).length&&read(key).record?.id===job.jobId)localStorage.removeItem(key);
-  return {folio:job.folio||job.jobId};
+  return {folio:job.folio||job.jobId,received:true};
  }finally{busy=false}
 }
 window.NAVARRO_CONFIRMAR_PEDIDO=confirmGuestOrder;
