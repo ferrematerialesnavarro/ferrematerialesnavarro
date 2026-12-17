@@ -1,4 +1,4 @@
-/* NAVARRO V3190: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
+/* NAVARRO V3208: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
 (()=>{
 'use strict';
 if(document.getElementById('nv3172-faltantes'))return;
@@ -54,6 +54,16 @@ function init(){
  `;
  const open=el('button','nv3172-faltantes',null);open.type='button';open.hidden=true;open.setAttribute('aria-haspopup','dialog');const title=el('span',null,'FALTANTES',open);el('small',null,'Bloc de notas · mercancía por resurtir',title);const arrow=el('span',null,'›',open);arrow.className='nv3172-arrow';arrow.setAttribute('aria-hidden','true');anchor.before(open);
 
+ const cards=document.getElementById('products'), cardBusy=new Set(), cardOps=new Map(), cardFeedback=new WeakMap();
+ let cardFrame=0;
+ css.textContent+=`
+  #products .nv3208-faltante{display:block;width:100%;min-height:44px;margin:7px 0 0;padding:6px 8px;border:1px solid #216142;border-radius:8px;background:#f0f8ef;color:#174e32;font:750 13px/1.2 system-ui;cursor:pointer;touch-action:manipulation}
+  #products .nv3208-faltante:focus-visible{outline:2px solid #216142;outline-offset:2px}
+  #products .nv3208-faltante:disabled{opacity:.7}
+  #products .nv3208-feedback{display:block;margin-top:4px;font:650 12px/1.2 system-ui;color:#174e32}
+  #products .nv3208-feedback:empty{display:none}
+  #products .nv3208-feedback[data-error=true]{color:#8c2921}
+ `;
  const d=el('dialog','nv3172-note',null,document.body);d.setAttribute('aria-labelledby','nv3172-title');
  const h=el('div',null,null,d);h.className='nv3172-row';el('h2','nv3172-title','Faltantes compartidos',h);const close=el('button',null,'Cerrar ✕',h);close.type='button';
  const filters=el('div',null,null,d);filters.className='nv3184-filtros';filters.setAttribute('role','group');filters.setAttribute('aria-label','Filtrar faltantes');
@@ -357,7 +367,7 @@ function init(){
     }
    }
    if(local.clear){const q=local.clear;try{const x=await post({action:'clear',...q});if(x.ack!==q.id)throw Error('Vaciado no confirmado');acceptRemote(x,l=>l.clear?.id===q.id?{clear:null}:null);shareRev=null}catch(e){if(e.status===409){adoptOtherTab();if(local.clear?.id===q.id)save({...local,clear:null});acceptRemote(await post({action:'read'}));shareRev=null;msg('Otra caja agregó mercancía. Comparte la lista actual antes de vaciarla.',true);return}throw e}}
-   for(let n=0;n<10&&local.queue.length&&!local.clear&&!document.hidden;n++){const q=local.queue[0];const x=await post({action:'append',...q});if(x.ack!==q.id)throw Error('Guardado no confirmado');acceptRemote(x,l=>({queue:l.queue.filter(z=>z.id!==q.id)}))}
+   for(let n=0;n<10&&local.queue.length&&!local.clear&&!document.hidden;n++){const q=local.queue[0];const x=await post({action:'append',...q});if(x.ack!==q.id)throw Error('Guardado no confirmado');acceptRemote(x,l=>({queue:l.queue.filter(z=>z.id!==q.id)}));for(const op of cardOps.values())if(op.key===ctx.key&&op.id===q.id){op.state='Agregado a Faltantes';scheduleCards();}}
    failures=0;retryAt=0;msg(local.queue.length?'Guardado en este teléfono · sincronizando…':local.draft.trim()?'Borrador guardado en este teléfono':'✓ Lista sincronizada con Windows');
   }catch(e){
    online=false;shareRev=null;failures++;retryAt=Date.now()+Math.min(30000,3500*2**Math.min(failures-1,4));
@@ -367,6 +377,80 @@ function init(){
    else waiting();
   }finally{busy=false;render()}
  }
+ function cardLabel(button,text,error=false){
+  const feedback=cardFeedback.get(button);if(!feedback)return;
+  feedback.textContent=text;feedback.dataset.error=String(error);
+ }
+ function cardCode(card){
+  const code=card?.dataset.card||'';return /^\d{5,30}$/.test(code)&&!['00000','7777000010'].includes(code)?code:'';
+ }
+ function paintCards(){
+  if(!cards)return;
+  const c=credentials();
+  for(const card of cards.querySelectorAll('article[data-card]')){
+   const target=card.querySelector('.product-info,.product-bottom');
+   let button=card.querySelector('button.nv3208-faltante');
+   const code=cardCode(card);
+   if(!c||!target||!code||!card.querySelector('h3')){
+    if(button){cardFeedback.get(button)?.remove();button.remove();}continue;
+   }
+   if(!button){
+    button=el('button',null,'Mandar a Faltantes',target);button.type='button';button.className='nv3208-faltante';
+    const feedback=el('span',null,null,target);feedback.className='nv3208-feedback';feedback.setAttribute('role','status');
+    cardFeedback.set(button,feedback);
+   }
+   const op=cardOps.get(code);
+   button.disabled=cardBusy.has(code);
+   if(op?.key===c.key)cardLabel(button,op.state);
+   else if(op)cardLabel(button,'');
+  }
+ }
+ function scheduleCards(){
+  if(!cards||cardFrame)return;
+  cardFrame=requestAnimationFrame(()=>{cardFrame=0;paintCards()});
+ }
+ async function sendCard(card,button){
+  const code=cardCode(card),c=credentials();
+  const name=card?.querySelector('h3')?.textContent.replace(/[\s|\u0000-\u001f]+/g,' ').trim().slice(0,155);
+  if(!c||!code||!name||cardBusy.has(code))return;
+  cardBusy.add(code);button.disabled=true;
+  try{
+   const fallback='1 × '+name+' (cód. '+code+')';
+   // Give the cached Truper index a short chance; a failure still saves the note locally.
+   if(!core&&navigator.onLine!==false&&noteApi())await Promise.race([loadTruper(),new Promise(resolve=>setTimeout(resolve,1000))]);
+   if(credentials()?.key!==c.key)throw Error('Cambió la caja. Vuelve a intentarlo.');
+   if(ctx?.key!==c.key){if(busy)throw Error('Hay una sincronización en curso.');refresh();}
+   if(ctx?.key!==c.key||!local)throw Error('Vuelve a abrir Faltantes en esta caja.');
+   adoptOtherTab();
+   if(conflict||local.clear||local.remove)throw Error('Hay un cambio pendiente en Faltantes.');
+   const exact=core?.search(code).find(x=>x.ean===code);
+   const text=exact?core.line(exact,1):fallback;
+   const matches=line=>line===text||line===fallback||line.endsWith(' (cód. '+code+')')||
+    !!exact&&line.startsWith('TRUPER | '+exact.code+' | ');
+   const queued=local.queue.find(q=>matches(q.text));
+   const already=String(remote?.text||local.snapshot?.text||'').split(/\r?\n/).some(matches);
+   if(queued||already){
+    cardOps.set(code,{key:c.key,id:queued?.id,state:queued?'Guardado aquí · pendiente de sincronizar':'Ya está en Faltantes'});
+   }else{
+    if(local.queue.length>=100)throw Error('La lista de pendientes está llena. Sincroniza y reintenta.');
+    const id=crypto.randomUUID();
+    save({...local,queue:[...local.queue,{id,text}]});
+    cardOps.set(code,{key:c.key,id,state:'Guardado aquí · pendiente de sincronizar'});
+   }
+   cardLabel(button,cardOps.get(code).state);render();void sync(true);
+  }catch(e){cardLabel(button,e.message||'No se pudo guardar en Faltantes.',true);}
+  finally{cardBusy.delete(code);button.disabled=false;}
+ }
+ cards?.addEventListener('click',event=>{
+  const button=event.target.closest?.('button.nv3208-faltante');
+  if(!button)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  void sendCard(button.closest('article[data-card]'),button);
+ },true);
+ if(cards)new MutationObserver(records=>{
+  if(records.some(r=>[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&
+    (n.matches?.('article[data-card],.product-info,.product-bottom,h3')||n.querySelector?.('article[data-card],h3')))))scheduleCards();
+ }).observe(cards,{childList:true,subtree:true});
  function show(){
   if(!linked()||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||d.open||document.querySelector('dialog[open],#drawer.open'))return;
   const c=credentials();if(!c){alert('Abre Faltantes en una caja ya vinculada con Windows.');return}
@@ -384,7 +468,7 @@ function init(){
  wa.addEventListener('click',e=>{if(!wa.hasAttribute('href')||!online||busy||credentials()?.key!==ctx?.key){e.preventDefault();return}shareRev=remote.rev;msg('Envía en WhatsApp. Regresa y vacía la lista solo después de enviarla.');render()});
  clear.onclick=()=>{if(clear.hidden||clear.disabled||credentials()?.key!==ctx?.key||!confirm('¿Ya enviaste esta lista por WhatsApp? Se vaciará para todas las cajas.'))return;try{save({...local,clear:{id:crypto.randomUUID(),expected:shareRev}});shareRev=null;render();void sync()}catch(e){msg(e.message,true)}};
  imp.onclick=()=>{const text=localStorage.getItem(LEGACY)||'';if(!text.trim()||!confirm('¿Agregar la nota anterior a la lista compartida? La copia anterior seguirá disponible en este dispositivo.'))return;try{if(!ctx||!local||text.length>MAX||local.queue.length>=100)throw Error('Nota anterior demasiado larga o cola llena. Copia el texto por partes.');const idKey=ctx.key+':legacy:'+text;let id=localStorage.getItem(idKey);if(!id){id=crypto.randomUUID();localStorage.setItem(idKey,id)}if(!local.queue.some(q=>q.id===id))save({...local,queue:[...local.queue,{id,text}]});void sync()}catch(e){msg(e.message,true)}};
- function refresh(){open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';for(const node of Object.values(inputs))node.value='';copyArea.hidden=true;copyArea.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
+ function refresh(){scheduleCards();open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';for(const node of Object.values(inputs))node.value='';copyArea.hidden=true;copyArea.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
  window.addEventListener('storage',e=>{if(e.key===ctx?.key&&!busy){try{adoptOtherTab()}catch(e){msg(e.message,true)}render()}});
  function resume(force=false){if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear||local?.remove)void sync(force)}
  window.addEventListener('online',()=>resume(true));
