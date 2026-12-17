@@ -12,8 +12,8 @@ function noteCell(value,table=true){
  return table?text.replace(/\|/g,'/'):text;
 }
 function productNote(line){
- const m=String(line).match(/^NAVARRO-TARJETA \| (\d{5,30}) \| 1 \| ([^|\r\n]{1,155})$/);
- return m?{ean:m[1],name:m[2]}:null;
+ const m=String(line).match(/^NAVARRO-TARJETA \| (\d{5,30}) \| (\d{1,5}(?:\.\d{1,3})?) \| ([^|\r\n]{1,155})$/);
+ return m&&Number(m[2])>0?{ean:m[1],qty:m[2],name:m[3]}:null;
 }
 function assignedSupplier(line){
  const card=String(line).match(/^NAVARRO-PROVEEDOR \| (\d{5,30}) \| ([^|\r\n]{1,1536}) \| ([^|\r\n]{1,155})$/);
@@ -29,7 +29,7 @@ function productNoteLabel(line){
  const q=assignedSupplier(line);
  if(q)return q.qty+' × '+q.description+(q.code!=='—'?' (cód. '+q.code+')':'')+' · Proveedor: '+q.supplier;
  const p=productNote(line);
- return p?'1 × '+p.name+' (cód. '+p.ean+')':line;
+ return p?p.qty+' × '+p.name+' (cód. '+p.ean+')':line;
 }
 const SUPPLIERS=Object.freeze({plomeria:'Plomería',electricidad:'Electricidad'});
 const SECTIONS=new Map([['plomeria','NV3187-PLOMERIA'],['electricidad','NV3187-ELECTRICIDAD']]);
@@ -102,12 +102,12 @@ function create(rows,catalog){
   for(const raw of String(text||'').split(/\r?\n/)){
    if(!raw.trim())continue;
    const m=raw.match(/^TRUPER \| (\d{4,6}) \| ([1-9]\d{0,4}) \| (.+)$/);
-   const marked=productNote(raw), exact=marked&&byEAN.get(marked.ean);
+   const marked=productNote(raw), exact=marked&&Number.isInteger(Number(marked.qty))&&byEAN.get(marked.ean);
    const code=exact?.code||m?.[1];
    if(!code||!byCode.has(code)){other.push(raw);continue;}
    verified.push(raw);
    if(!descriptions.has(code))descriptions.set(code,noteCell(m?.[3]||exact?.name||marked?.name)||noteCell(byCode.get(code).key));
-   const total=(sums.get(code)||0)+(exact?1:Number(m[2]));sums.set(code,total);
+   const total=(sums.get(code)||0)+(exact?Number(marked.qty):Number(m[2]));sums.set(code,total);
    if(total>99999)overflow.add(code);
   }
   const order=[...sums].filter(([code])=>!overflow.has(code)).sort(([a],[b])=>Number(a)-Number(b));

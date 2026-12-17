@@ -25,6 +25,13 @@ function init(){
   #nv3210-proveedor .nv3210-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   #nv3210-proveedor button{border:1px solid #789080;border-radius:8px;padding:6px 12px;min-height:44px;font:700 15px system-ui;background:#fff;color:#143f2c}
   #nv3210-proveedor button:last-child{background:#206144;color:white;border-color:#206144}#nv3210-proveedor button:disabled{opacity:.55}
+  #nv3212-editar{border:0;border-radius:14px;padding:18px;width:min(420px,calc(100vw - 32px));box-sizing:border-box;color:#143f2c;background:#fff;box-shadow:0 8px 30px #0004}
+  #nv3212-editar::backdrop{background:#10271980}#nv3212-editar h2{margin:0 0 8px;font:800 20px system-ui}
+  #nv3212-editar label,#nv3212-editar p{display:block;margin:8px 0;font:600 15px system-ui;overflow-wrap:anywhere}
+  #nv3212-editar input{box-sizing:border-box;display:block;width:100%;min-height:46px;padding:8px;font:16px system-ui;border:1px solid #b6c9bc;border-radius:8px}
+  #nv3212-editar button{margin:8px 8px 0 0;border:1px solid #789080;border-radius:8px;padding:7px 12px;min-height:44px;font:700 15px system-ui;background:#fff;color:#143f2c}
+  #nv3212-editar button:last-child{background:#206144;color:#fff;border-color:#206144}#nv3212-error{color:#8c2921}
+  #nv3172-note .nv3212-edit{min-width:44px;padding:4px 8px;flex:0 0 auto;font:700 13px system-ui}#nv3172-note .nv3212-edit:disabled{opacity:.45}
  `;
  css.textContent+=`
   #nv3172-note [hidden]{display:none!important}.nv3184-filtros{display:flex;flex-wrap:nowrap;gap:6px;margin:.7rem 0;overflow-x:auto;padding:3px 1px}
@@ -119,6 +126,18 @@ function init(){
  const sharedRows=el('ul','nv3190-rows',null,d);sharedRows.hidden=true;sharedRows.setAttribute('aria-label','Faltantes compartidos');
  const moreRows=el('button',null,'Ver más faltantes',d);moreRows.type='button';moreRows.hidden=true;moreRows.onclick=()=>{rowLimit+=75;render();};
  const removeHint=el('p',null,null,d);removeHint.hidden=true;
+ const editDialog=el('dialog','nv3212-editar',null,document.body);
+ editDialog.setAttribute('aria-labelledby','nv3212-title');editDialog.setAttribute('aria-describedby','nv3212-item nv3212-help');
+ el('h2','nv3212-title','Editar cantidad',editDialog);
+ const editItem=el('p','nv3212-item',null,editDialog);
+ const editLabel=el('label',null,'Cantidad nueva',editDialog);editLabel.htmlFor='nv3212-qty';
+ const editQty=el('input','nv3212-qty',null,editDialog);editQty.type='text';editQty.autocomplete='off';editQty.maxLength=9;
+ const editHelp=el('p','nv3212-help',null,editDialog);
+ const editError=el('p','nv3212-error',null,editDialog);editError.setAttribute('role','alert');
+ const editButtons=el('div',null,null,editDialog);
+ const editCancel=el('button','nv3212-cancel','Cancelar',editButtons);editCancel.type='button';
+ const editSave=el('button','nv3212-save','Guardar cantidad',editButtons);editSave.type='button';
+ let editChoice=null;
  const pendingBox=el('section','nv3185-pendientes',null,d);pendingBox.hidden=true;
  const pendingLabel=el('p','nv3185-pendientes-titulo',null,pendingBox);
  const pending=el('textarea','nv3185-local',null,pendingBox);pending.readOnly=true;pending.setAttribute('aria-labelledby',pendingLabel.id||'nv3185-pendientes-titulo');
@@ -169,11 +188,57 @@ function init(){
  let ctx=null,local=null,raw=null,remote=null,online=false,busy=false,shareRev=null,conflict=false;
  let retryAt=0,failures=0;
  const validRemote=x=>!!x&&typeof x.text==='string'&&x.text.length<=20000&&Number.isSafeInteger(x.rev)&&x.rev>=0;
- const compactRemote=x=>({rev:x.rev,text:x.text,canRemove:x.canRemove===true});
+ const compactRemote=x=>({rev:x.rev,text:x.text,canRemove:x.canRemove===true,canEdit:x.canEdit===true});
  const validRemoval=x=>!!x&&typeof x.id==='string'&&Number.isSafeInteger(x.expected)&&x.expected>=0&&Number.isSafeInteger(x.index)&&x.index>=0&&typeof x.line==='string'&&!!x.line.trim()&&x.line.length<=2000&&!/[\r\n]/.test(x.line);
+ const validEdit=x=>validRemoval(x)&&typeof x.text==='string'&&x.text!==x.line&&x.text.length<=MAX&&!!x.text.trim()&&!/[\r\n\u0000-\u001f\u007f-\u009f]/.test(x.text);
+ function quantityEdit(line){
+  let m=/^(TRUPER \| \d{4,6} \| )([1-9]\d{0,4})( \| .+)$/.exec(line);
+  if(m)return {qty:m[2],integer:true,replace:n=>m[1]+n+m[3]};
+  m=/^((?:NAVARRO-TARJETA \| \d{5,30}|NV3211-NOTA \| [^|\r\n]{1,1536} \| (?:[A-Za-z0-9][A-Za-z0-9._/#-]{0,29}|—)|NV3187-(?:PLOMERIA|ELECTRICIDAD) \| (?:[A-Za-z0-9][A-Za-z0-9._/#-]{0,29}|—)) \| )(\d{1,5}(?:\.\d{1,3})?)((?: (?:pzas\.|m|rollos|cajas|juegos))?)( \| .+)$/.exec(line);
+  if(m&&Number(m[2])>0){
+   const integer=line.startsWith('NAVARRO-TARJETA | ')&&!!core?.classify(line).verified.length;
+   return {qty:m[2],unit:m[3].trim(),integer,replace:n=>m[1]+n+m[3]+m[4]};
+  }
+  m=/^NAVARRO-PROVEEDOR \| (\d{5,30}) \| ([^|\r\n]{1,1536}) \| (.+)$/.exec(line);
+  if(m)return {qty:'1',replace:n=>'NV3211-NOTA | '+m[2]+' | '+m[1]+' | '+n+' | '+m[3]};
+  m=/^(\d{1,5}(?:[.,]\d{1,3})?)( × .+)$/.exec(line);
+  if(m&&Number(m[1].replace(',','.'))>0)return {qty:m[1],replace:n=>n+m[2]};
+  if(/^(?:TRUPER|NAVARRO-TARJETA|NAVARRO-PROVEEDOR|NV3211-NOTA|NV3187-(?:PLOMERIA|ELECTRICIDAD)) \|/.test(line))return null;
+  return {qty:'1',implicit:true,replace:n=>n+' × '+line};
+ }
+ function closeQuantity(){
+  const x=editChoice;editChoice=null;if(editDialog.open)editDialog.close();
+  editError.textContent='';editQty.value='';editItem.textContent='';x?.button.focus();
+ }
+ function canChangeRow(row){return !!(online&&local&&!local.edit&&!local.remove&&!local.clear&&!conflict&&!busy&&remote?.rev===row.expected&&credentials()?.key===ctx?.key);}
+ function openQuantity(row,button){
+  if(!canChangeRow(row)||remote?.canEdit!==true||editChoice)return;
+  const rule=quantityEdit(row.line),c=credentials();if(!rule||!c)return;
+  editChoice={row,rule,c,button};editItem.textContent=row.label;editQty.inputMode=rule.integer?'numeric':'decimal';editQty.value=rule.qty;
+  editHelp.textContent=rule.integer?'Escribe un número entero de piezas.':rule.unit?'Conserva la unidad: '+rule.unit+'.':'Puedes usar hasta tres decimales.';
+  editError.textContent='';try{editDialog.showModal();editQty.focus();editQty.select();}catch{closeQuantity();}
+ }
+ function saveQuantity(){
+  const x=editChoice;if(!x)return;
+  if(!sameDevice(x.c)||remote?.rev!==x.row.expected||remote?.canEdit!==true){closeQuantity();msg('La lista cambió o Windows no confirma la conexión. Vuelve a elegir el renglón.',true);return;}
+  if(!canChangeRow(x.row)){editError.textContent='Espera a que termine la sincronización y vuelve a intentar.';return;}
+  const value=editQty.value.trim().replace(',','.');
+  if(!/^\d{1,5}(?:\.\d{1,3})?$/.test(value)||Number(value)<=0||Number(value)>99999||x.rule.integer&&!Number.isInteger(Number(value))){
+   editError.textContent=x.rule.integer?'Ingresa de 1 a 99,999 piezas, sin decimales.':'Ingresa una cantidad entre 0.001 y 99,999.';return;
+  }
+  const next=String(Number(value));if(!x.rule.implicit&&Number(next)===Number(x.rule.qty.replace(',','.'))){closeQuantity();return;}
+  const {expected,index,line}=x.row,text=x.rule.replace(next),job={id:crypto.randomUUID(),expected,index,line,text};
+  if(!validEdit(job)){editError.textContent='No se pudo cambiar la cantidad de este renglón.';return;}
+  try{save({...local,edit:job});closeQuantity();shareRev=null;msg('Cambio pendiente de confirmación de Windows…');render();void sync(true);}
+  catch(e){editError.textContent=e.message;}
+ }
+ editSave.onclick=saveQuantity;editCancel.onclick=closeQuantity;
+ editQty.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();saveQuantity();}});
+ editDialog.addEventListener('cancel',event=>{event.preventDefault();closeQuantity();});
+ editDialog.addEventListener('close',()=>{if(editChoice&&!editDialog.open)closeQuantity();});
  let rowLimit=75,listPaint='';
  function removeOne(row){
-  if(busy||!local||local.remove||local.clear||conflict||!online||remote?.canRemove!==true||remote.rev!==row.expected||credentials()?.key!==ctx?.key)return;
+  if(!canChangeRow(row)||remote?.canRemove!==true)return;
   if(!confirm('¿Quitar este faltante de todas las cajas?\n\n'+row.label))return;
   try{save({...local,remove:{id:crypto.randomUUID(),expected:row.expected,index:row.index,line:row.line}});shareRev=null;msg('Quitando ese faltante…');render();void sync(true)}
   catch(e){msg(e.message,true)}
@@ -181,19 +246,23 @@ function init(){
  function paintShared(text,labels,includeLine){
   const expected=remote?.rev;
   const rows=text.split('\n').map((line,index)=>({line,index,expected,label:labels.get(line)||noteApi()?.productNoteLabel?.(line)||line})).filter(row=>row.line.trim()&&includeLine(row.line));
-  const enabled=!!(online&&remote?.canRemove===true&&local&&!local.remove&&!local.clear&&!conflict&&!busy);
-  const key=JSON.stringify([active,expected,text,rows.length,rowLimit,enabled,!!ctx]);
+  const writable=!!(online&&local&&!local.edit&&!local.remove&&!local.clear&&!conflict&&!busy);
+  const enabled=writable&&remote?.canRemove===true,editable=writable&&remote?.canEdit===true;
+  const key=JSON.stringify([active,expected,text,rows.length,rowLimit,enabled,editable,!!ctx,!!core]);
   if(listPaint!==key){
    listPaint=key;sharedRows.replaceChildren();
    for(const row of rows.slice(0,rowLimit)){
     const item=el('li',null,null,sharedRows);el('span',null,row.label,item);
     const button=el('button',null,'×',item);button.type='button';button.className='nv3190-remove';button.disabled=!enabled;
     button.setAttribute('aria-label','Eliminar '+row.label);button.onclick=()=>removeOne(row);
+    const edit=el('button',null,'Editar cantidad',item);edit.type='button';edit.className='nv3212-edit';edit.disabled=!editable||!quantityEdit(row.line);
+    edit.setAttribute('aria-label','Editar cantidad de '+row.label);edit.onclick=()=>openQuantity(row,edit);
+
    }
   }
   list.hidden=rows.length>0;sharedRows.hidden=!rows.length;moreRows.hidden=rows.length<=rowLimit;
-  removeHint.hidden=!rows.length||enabled||busy;
-  removeHint.textContent=local?.remove?'El borrado está pendiente de confirmación de Windows.':!online?'Conéctate a Windows para quitar un faltante compartido.':remote?.canRemove!==true?'Actualiza el módulo de Faltantes de Windows para usar la X.':'';
+  removeHint.hidden=!rows.length||busy;
+  removeHint.textContent=local?.edit?'El cambio de cantidad está pendiente de confirmación de Windows.':local?.remove?'El borrado está pendiente de confirmación de Windows.':!online?'Conéctate a Windows para editar o quitar un faltante compartido.':remote?.canRemove!==true?'Actualiza el módulo de Faltantes de Windows para usar la X.':remote?.canEdit!==true?'Actualiza el módulo de Faltantes de Windows para editar cantidades.':'';
   if(!removeHint.textContent)removeHint.hidden=true;
  }
  let active='all',core=null,loading=null,selected=null,previewKey='',noteText='',fullText='';
@@ -278,7 +347,7 @@ function init(){
  function msg(s,error=false){status.textContent=s;status.dataset.error=String(error)}
  function load(c){
   const saved=localStorage.getItem(c.key),x=JSON.parse(saved||'null')||{draft:'',queue:[],clear:null};
-  if(typeof x.draft!=='string'||!Array.isArray(x.queue)||x.queue.length>100||x.queue.some(q=>!q||typeof q.id!=='string'||typeof q.text!=='string')||x.clear&&(!Number.isSafeInteger(x.clear.expected)||typeof x.clear.id!=='string')||x.remove&&!validRemoval(x.remove))throw Error('Nota local inválida; se conserva sin cambios.');
+  if(typeof x.draft!=='string'||!Array.isArray(x.queue)||x.queue.length>100||x.queue.some(q=>!q||typeof q.id!=='string'||typeof q.text!=='string')||x.clear&&(!Number.isSafeInteger(x.clear.expected)||typeof x.clear.id!=='string')||x.remove&&!validRemoval(x.remove)||x.edit&&!validEdit(x.edit))throw Error('Nota local inválida; se conserva sin cambios.');
   raw=saved;local=x;area.value=x.draft;conflict=false;paintManual();
   if(!online)remote=validRemote(x.snapshot)?x.snapshot:null;
  }
@@ -291,7 +360,7 @@ function init(){
   // Aplica el acuse a la versión local más reciente, sin borrar texto o entradas de otra pestaña.
   adoptOtherTab();
   const snapshot=compactRemote(x);
-  if(change||snapshot.rev!==local.snapshot?.rev||snapshot.text!==local.snapshot?.text||snapshot.canRemove!==local.snapshot?.canRemove){
+  if(change||snapshot.rev!==local.snapshot?.rev||snapshot.text!==local.snapshot?.text||snapshot.canRemove!==local.snapshot?.canRemove||snapshot.canEdit!==local.snapshot?.canEdit){
    save({...local,...(change?.(local)||{}),snapshot});
   }
   remote=snapshot;online=true;
@@ -327,7 +396,7 @@ function init(){
   pendingBox.hidden=!localView.length;
   pendingLabel.textContent=localView.length+' '+(localView.length===1?'nota guardada aquí':'notas guardadas aquí')+' · pendientes de sincronizar';
   pending.value=localView.join('\n\n');
-  const clean=!!local&&!local.queue.length&&!local.draft.trim()&&!area.value.trim()&&!local.clear&&!local.remove&&!conflict;
+  const clean=!!local&&!local.queue.length&&!local.draft.trim()&&!area.value.trim()&&!local.clear&&!local.remove&&!local.edit&&!conflict;
   const sections=Object.entries(split.groups).map(([key,rows])=>({key,rows}));
   const other=(sheet?.other||split.remaining.split(/\r?\n/).filter(x=>x.trim())).filter(x=>!api?.assignedSupplier?.(x));
   const allNamed=new Map();
@@ -382,7 +451,8 @@ function init(){
  function waiting(){
   if(conflict)return;
   const n=local?.queue.length||0,offline=navigator.onLine===false;
-  if(local?.remove)msg('Borrado pendiente. Se confirmará al reconectar con Windows.');
+  if(local?.edit)msg('Cambio de cantidad pendiente. Se confirmará al reconectar con Windows.');
+  else if(local?.remove)msg('Borrado pendiente. Se confirmará al reconectar con Windows.');
   else if(n)msg('Guardado en este teléfono. '+(offline?'Sin Internet. ':'Windows no confirmó la conexión. ')+'Se enviará automáticamente cuando vuelva.');
   else if(local?.draft.trim())msg('Borrador guardado en este teléfono. Agrega la nota o cierra el bloc para enviarla.');
   else msg(offline?'Sin Internet. Puedes seguir anotando faltantes.':'Sin conexión con Windows. Puedes seguir anotando faltantes.');
@@ -395,6 +465,20 @@ function init(){
    if(credentials()?.key!==ctx.key)throw Error('Caja no vinculada');
    adoptOtherTab();
    const remoteNow=await post({action:'read'});acceptRemote(remoteNow);
+   if(local.edit){
+    const q=local.edit;
+    if(remoteNow.canEdit!==true){msg('El puente de Windows aún no permite editar cantidades.',true);return;}
+    try{
+     const x=await post({action:'edit',...q});if(x.ack!==q.id)throw Error('Cambio de cantidad no confirmado');
+     acceptRemote(x,l=>l.edit?.id===q.id?{edit:null}:null);shareRev=null;
+     failures=0;retryAt=0;msg('Cantidad actualizada en la lista compartida.');return;
+    }catch(e){
+     if(e.status!==409)throw e;
+     adoptOtherTab();if(local.edit?.id===q.id)save({...local,edit:null});
+     acceptRemote(await post({action:'read'}));shareRev=null;
+     msg('La lista cambió en otra caja. No se cambió la cantidad; vuelve a elegir el renglón.',true);return;
+    }
+   }
    if(local.remove){
     const q=local.remove;
     if(remoteNow.canRemove!==true){msg('El puente de Windows aún no permite quitar faltantes.',true);return;}
@@ -535,16 +619,16 @@ function init(){
    if(ctx?.key!==c.key){if(busy)throw Error('Hay una sincronización en curso.');refresh();}
    if(ctx?.key!==c.key||!local)throw Error('Vuelve a abrir Faltantes en esta caja.');
    adoptOtherTab();
-   if(conflict||local.clear||local.remove)throw Error('Hay un cambio pendiente en Faltantes.');
+   if(conflict||local.clear||local.remove||local.edit)throw Error('Hay un cambio pendiente en Faltantes.');
    const truperChoice=!supplier||supplierKey(supplier)==='truper';
    const exact=truperChoice?core?.search(code).find(x=>x.ean===code):null;
    const marked='NAVARRO-TARJETA | '+code+' | 1 | '+name;
    const tagPrefix='NAVARRO-PROVEEDOR | '+code+' | ';
    const tagged=supplier&&(!truperChoice||core)?tagPrefix+encodeURIComponent(supplier)+' | '+name:'';
-   const sameProvider=line=>{try{return line.startsWith(tagPrefix)&&supplierKey(decodeURIComponent(line.slice(tagPrefix.length).split(' | ')[0]))===supplierKey(supplier);}catch{return false;}};
+   const sameProvider=line=>{const row=noteApi()?.assignedSupplier?.(line);return !!row&&row.code===code&&supplierKey(row.supplier)===supplierKey(supplier);};
    const text=exact?core.line(exact,1):tagged||marked;
    const matches=line=>line===text||(text===tagged&&sameProvider(line))||
-    ((!!exact||text===marked)&&(line===fallback||line.startsWith('NAVARRO-TARJETA | '+code+' | 1 | ')))||
+    ((!!exact||text===marked)&&(line===fallback||line.startsWith('NAVARRO-TARJETA | '+code+' | ')))||
     !!exact&&line.startsWith('TRUPER | '+exact.code+' | ');
    const queued=local.queue.find(q=>matches(q.text));
    const already=String(remote?.text||local.snapshot?.text||'').split(/\r?\n/).some(matches);
@@ -599,9 +683,9 @@ function init(){
   try{save({...local,sections,draft});area.value=draft;msg('Borradores recuperados sin proveedor. Revisa el texto antes de guardarlo.');render();}catch(e){msg(e.message,true);}
  };
  imp.onclick=()=>{const text=localStorage.getItem(LEGACY)||'';if(!text.trim()||!confirm('¿Agregar la nota anterior a la lista compartida? La copia anterior seguirá disponible en este dispositivo.'))return;try{if(!ctx||!local||text.length>MAX||local.queue.length>=100)throw Error('Nota anterior demasiado larga o cola llena. Copia el texto por partes.');const idKey=ctx.key+':legacy:'+text;let id=localStorage.getItem(idKey);if(!id){id=crypto.randomUUID();localStorage.setItem(idKey,id)}if(!local.queue.some(q=>q.id===id))save({...local,queue:[...local.queue,{id,text}]});void sync()}catch(e){msg(e.message,true)}};
- function refresh(){if(panelNamesDevice&&!sameDevice(panelNamesDevice)){panelNames=[];panelNamesDevice=null;}if(cardChoice&&!sameDevice(cardChoice.c))closeCardChoice();scheduleCards();open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';for(const node of Object.values(inputs))node.value='';copyArea.hidden=true;copyArea.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
+ function refresh(){if(editChoice&&!sameDevice(editChoice.c))closeQuantity();if(panelNamesDevice&&!sameDevice(panelNamesDevice)){panelNames=[];panelNamesDevice=null;}if(cardChoice&&!sameDevice(cardChoice.c))closeCardChoice();scheduleCards();open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';for(const node of Object.values(inputs))node.value='';copyArea.hidden=true;copyArea.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
  window.addEventListener('storage',e=>{if(e.key===ctx?.key&&!busy){try{adoptOtherTab()}catch(e){msg(e.message,true)}render()}});
- function resume(force=false){if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear||local?.remove)void sync(force)}
+ function resume(force=false){if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear||local?.remove||local?.edit)void sync(force)}
  window.addEventListener('online',()=>{resume(true);if(d.open)void loadSectionProviders(credentials());});
  window.addEventListener('offline',()=>{online=false;shareRev=null;if(d.open)waiting();render()});
  window.addEventListener('pageshow',()=>resume(true));
