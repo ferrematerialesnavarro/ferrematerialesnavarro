@@ -1,4 +1,4 @@
-/* NAVARRO V3208: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
+/* NAVARRO V3209: Faltantes con guardado local y sincronización confirmada por Windows (protocolo V3173). */
 (()=>{
 'use strict';
 if(document.getElementById('nv3172-faltantes'))return;
@@ -138,7 +138,7 @@ function init(){
  function paintShared(text,labels,sheet,category){
   const verified=new Set(sheet?.verified||[]),other=new Set(sheet?.other||[]);
   const expected=remote?.rev;
-  const rows=text.split('\n').map((line,index)=>({line,index,expected,label:labels.get(line)||line})).filter(row=>{
+  const rows=text.split('\n').map((line,index)=>({line,index,expected,label:labels.get(line)||noteApi()?.productNoteLabel?.(line)||line})).filter(row=>{
    if(!row.line.trim())return false;
    if(active==='all')return true;
    if(category)return labels.has(row.line)&&row.label.startsWith(category+' · ');
@@ -265,9 +265,9 @@ function init(){
   const split=api?.splitSuppliers?.(text)||{groups:{plomeria:[],electricidad:[]},labels:new Map(),remaining:text};
   const sheet=core?.classify(split.remaining), category=CATEGORIES[active];
   const provider=category||(active==='truper'?'Truper':'');
-  const friendly=value=>value.split(/\r?\n/).map(line=>split.labels.get(line)||line).join('\n');
+  const friendly=value=>value.split(/\r?\n/).map(line=>split.labels.get(line)||api?.productNoteLabel?.(line)||line).join('\n');
   const rows=category?split.groups[active]:active==='truper'?sheet?.rows||[]:[];
-  list.value=active==='all'?friendly(text):category?rows.map(x=>[x.code,x.qty,x.description].join(' | ')).join('\n'):sheet?(active==='truper'?sheet.verified:sheet.other).join('\n'):'';
+  list.value=active==='all'?friendly(text):category?rows.map(x=>[x.code,x.qty,x.description].join(' | ')).join('\n'):sheet?friendly((active==='truper'?sheet.verified:sheet.other).join('\n')):'';
   list.placeholder=!remote?'Lista aún no consultada':active==='all'?'Sin faltantes compartidos':category?'Sin faltantes de '+category:!core?'Cargando filtro…':active==='truper'?'Sin faltantes Truper verificados':'Sin otras notas';
   paintShared(text,split.labels,sheet,category);
   for(const [value,button] of tabs)button.setAttribute('aria-pressed',String(active===value));
@@ -283,7 +283,7 @@ function init(){
    if(category)return (grouped?.groups?.[active]||[]).map(row=>[row.code,row.qty,row.description].join(' | ')).join('\n');
    const base=grouped?.remaining??text;
    const typed=core?.classify(base);
-   return active==='truper'?(typed?.verified||[]).join('\n'):(typed?.other||[base]).join('\n');
+   return friendly((active==='truper'?typed?.verified||[]:typed?.other||[base]).join('\n'));
   }).filter(x=>x.trim());
   pendingBox.hidden=!localView.length;
   pendingLabel.textContent=localView.length+' '+(localView.length===1?'nota guardada aquí':'notas guardadas aquí')+' · pendientes de sincronizar';
@@ -305,7 +305,7 @@ function init(){
   truperWa.textContent='Compartir nota'+(provider?' de '+provider:'')+' por WhatsApp';
   const canShare=online&&clean&&!busy;
   const onlyReady=canShare&&rows.length>0&&(category?!hasDraft(local?.sections?.[active])&&unchangedManual():!!sheet&&!sheet.overflow.length);
-  const fullReady=canShare&&!sectionDrafts&&unchangedManual()&&!!remote?.text&&!sheet?.overflow.length&&(!other.some(x=>/^TRUPER \|/.test(x))||!!sheet);
+  const fullReady=canShare&&!sectionDrafts&&unchangedManual()&&!!remote?.text&&!sheet?.overflow.length&&(!other.some(x=>/^(?:TRUPER|NAVARRO-TARJETA) \|/.test(x))||!!sheet);
   const onlyOptions={rows,date,onlyTruper:active==='truper',supplier:category?active:''},fullOptions={rows:sheet?.rows||[],sections,other,date};
   noteText=api?.formatNote?.({...onlyOptions,monospace:false})||'';
   fullText=api?.formatNote?.({...fullOptions,monospace:false})||'';
@@ -417,15 +417,16 @@ function init(){
   try{
    const fallback='1 × '+name+' (cód. '+code+')';
    // Give the cached Truper index a short chance; a failure still saves the note locally.
-   if(!core&&navigator.onLine!==false&&noteApi())await Promise.race([loadTruper(),new Promise(resolve=>setTimeout(resolve,1000))]);
+   if(!core&&noteApi())await Promise.race([loadTruper(),new Promise(resolve=>setTimeout(resolve,1000))]);
    if(credentials()?.key!==c.key)throw Error('Cambió la caja. Vuelve a intentarlo.');
    if(ctx?.key!==c.key){if(busy)throw Error('Hay una sincronización en curso.');refresh();}
    if(ctx?.key!==c.key||!local)throw Error('Vuelve a abrir Faltantes en esta caja.');
    adoptOtherTab();
    if(conflict||local.clear||local.remove)throw Error('Hay un cambio pendiente en Faltantes.');
    const exact=core?.search(code).find(x=>x.ean===code);
-   const text=exact?core.line(exact,1):fallback;
-   const matches=line=>line===text||line===fallback||line.endsWith(' (cód. '+code+')')||
+   const marked='NAVARRO-TARJETA | '+code+' | 1 | '+name;
+   const text=exact?core.line(exact,1):marked;
+   const matches=line=>line===text||line===fallback||line.startsWith('NAVARRO-TARJETA | '+code+' | 1 | ')||
     !!exact&&line.startsWith('TRUPER | '+exact.code+' | ');
    const queued=local.queue.find(q=>matches(q.text));
    const already=String(remote?.text||local.snapshot?.text||'').split(/\r?\n/).some(matches);
