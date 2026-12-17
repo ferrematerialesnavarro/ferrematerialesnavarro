@@ -498,10 +498,9 @@ function localBridge(){return bridgeConnected()&&transportState().modo==='local'
 async function preflight(){if(!bridgeConnected())try{await window.NAVARRO_PUENTE_TRANSPORTE_V3104?.comprobar?.()}catch{}return bridgeConnected()}
 function requireOnlineSale(){if(localBridge())return;if(navigator.onLine===false||window.NAVARRO_OFFLINE_SNAPSHOT||transportState().estado==='sin-respuesta')throw Error('Sin conexión confirmada. Conserva el carrito y utiliza el cierre local en efectivo si está habilitado. Si recuperaste Internet, recarga para actualizar precios.');}
 function requireLocalCash(job,method){if(localBridge()&&(method!=='cash'||job.state!=='pagado'||job.address||job.flete||job.creditClientId||$('nv-cobro-domicilio')?.checked||job.rows.some(r=>r.id==='7777000010')))throw Error('La red local de emergencia admite inicialmente efectivo de mostrador. Otros métodos y domicilios requieren Internet.');}
-async function confirmGuestOrder(method,{onlyWhatsApp=false}={}){
+async function confirmGuestOrder(method){
  if(pendingReturn())throw Error('Termina o descarta la devolución del carrito antes de confirmar un pedido.');
  const guest=!pair;
- if(onlyWhatsApp&&!guest)throw Error('Usa la confirmación de pedido de tu caja.');
  if(!guest){
   if(localBridge())throw Error('Los pedidos a domicilio requieren Internet. El carrito se conserva.');
   requireNoOfflineClose();requireOnlineSale();
@@ -518,7 +517,7 @@ async function confirmGuestOrder(method,{onlyWhatsApp=false}={}){
   if(creditChoice){job.creditClientId=creditChoice.id;job.creditBox=creditChoice.box;}else{delete job.creditClientId;delete job.creditBox;}
   const labels=pickup?{cash:'Recoger en sucursal · Efectivo',card:'Recoger en sucursal · Tarjeta',transfer:'Recoger en sucursal · Transferencia por verificar',credit:'Recoger en sucursal · Pagar al recoger'}:{cash:'Efectivo al entregar',card:'Llevar terminal para cobrar',transfer:'Transferencia por verificar',credit:pair?'Método por definir':'Pagar al recibir'};
   if(!labels[method])throw Error('Selecciona una forma de pago.');
-  const record={caja:assignedBox()||'SIN_ASIGNAR',vendedor:reportSeller(),estado:'cobrar',metodo:'credit',reference:labels[method],address:job.address,phone:job.phone,subtotal:job.subtotal,flete:job.flete,rows:job.rows.map(({id,name,qty,unit,total})=>({id,name,qty,unit,total}))};
+  const record={caja:guest?'SIN_ASIGNAR':assignedBox()||'SIN_ASIGNAR',vendedor:guest?'Invitado':reportSeller(),estado:'cobrar',metodo:'credit',reference:labels[method],address:job.address,phone:job.phone,subtotal:job.subtotal,flete:job.flete,rows:job.rows.map(({id,name,qty,unit,total})=>({id,name,qty,unit,total}))};
   if(pair)record.pagoMostrador=method;
   const key=ORDER_KEY,signature=JSON.stringify([record,job.address,job.phone]);
   const previous=JSON.parse(localStorage.getItem(key)||'null');
@@ -530,11 +529,22 @@ async function confirmGuestOrder(method,{onlyWhatsApp=false}={}){
   if(pair){await allocateFolio(job,method,'domicilio');if(version!==saleVersion())throw Error('El carrito cambió. Revisa el pedido.');pending.record.id=job.jobId;pending.record.at=job.at;localStorage.setItem(key,JSON.stringify(pending));}
   const raw=JSON.stringify(pending.record);
   const saveShare=window.NAVARRO_CAJA_EXPRES_V3?.guardarTicketPedido;
-  function draft(reason){
-   if(typeof saveShare==='function')saveShare(job,method,true,{unconfirmed:true,reason});
-   return {folio:job.jobId,received:false,reason};
+  function draft(reason,autoState='pending'){
+   if(typeof saveShare==='function')saveShare(job,method,true,{unconfirmed:true,reason,autoState});
+   return {folio:job.jobId,received:false,reason,autoState};
   }
-  if(guest&&(onlyWhatsApp||navigator.onLine===false))return draft(onlyWhatsApp?'whatsapp':'offline');
+  if(guest&&window.NAVARRO_PEDIDOS_COLA){
+   const result=await window.NAVARRO_PEDIDOS_COLA.submit(pending.record);
+   if(!result.persistent&&result.state==='pending'){
+    pending={...pending,retryLocal:true,retryStarted:pending.retryStarted||Date.now()};
+    localStorage.setItem(key,JSON.stringify(pending));
+   }
+   if(result.state!=='received')return draft(result.reason,result.state);
+  }else if(guest&&navigator.onLine===false){
+   pending={...pending,retryLocal:true,retryStarted:pending.retryStarted||Date.now()};
+   localStorage.setItem(key,JSON.stringify(pending));
+   return draft('offline');
+  }else {
   let response;
   try{
    const receiver='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/pedidos';
@@ -547,8 +557,15 @@ async function confirmGuestOrder(method,{onlyWhatsApp=false}={}){
    const receipt=await response.json();
    if(!receipt.ok||receipt.id!==pending.record.id)throw Error();
   }catch{
-   if(guest&&response?.status!==409)return draft('no-confirmado');
+   if(guest){
+    const code=response?.status;
+    if(code>=400&&code<500&&![408,425,429].includes(code))return draft(code,'rejected');
+    pending={...pending,retryLocal:true,retryStarted:pending.retryStarted||Date.now()};
+    localStorage.setItem(key,JSON.stringify(pending));
+    return draft('no-confirmado');
+   }
    throw Error(response?.status===409?'El folio ya existe con datos distintos. Conservamos tu carrito para revisarlo.':'No se confirmó el pedido en el panel'+(response?.status?' (HTTP '+response.status+')':' (sin respuesta)')+'. Se conservó el carrito y su folio. Reintenta el mismo pedido, no crees otro.');
+  }
   }
   job.jobId=pending.record.id;
   job.at=pending.record.at;
@@ -572,6 +589,31 @@ async function confirmGuestOrder(method,{onlyWhatsApp=false}={}){
  }finally{busy=false}
 }
 window.NAVARRO_CONFIRMAR_PEDIDO=confirmGuestOrder;
+let retryingGuestBackup=false;
+async function retryGuestOrders(force=false){
+ const queue=window.NAVARRO_PEDIDOS_COLA;
+ if(!queue||retryingGuestBackup||navigator.onLine===false)return;
+ retryingGuestBackup=true;
+ try{
+  const p=read(ORDER_KEY);
+  if(p.retryLocal&&p.record?.caja==='SIN_ASIGNAR'){
+   const result=Date.now()-(p.retryStarted||Date.now())>=48*60*60*1000?{state:'expired'}:await queue.submit(p.record);
+   const current=read(ORDER_KEY);
+   if(current.record?.id===p.record.id&&(result.persistent||result.state!=='pending')){
+    delete current.retryLocal;localStorage.setItem(ORDER_KEY,JSON.stringify(current));
+   }
+   if(result.state!=='pending')window.dispatchEvent(new CustomEvent('navarro:pedido-estado-local',{detail:{id:p.record.id,state:result.state}}));
+  }
+  await queue.flush(force).catch(()=>{});
+ }catch{}finally{retryingGuestBackup=false;}
+}
+window.addEventListener('online',()=>retryGuestOrders(true));
+window.addEventListener('pageshow',()=>retryGuestOrders(true));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)retryGuestOrders(true)});
+setInterval(()=>{if(!document.hidden)retryGuestOrders()},12000);
+navigator.serviceWorker?.addEventListener('message',e=>{
+ if(e.data?.type==='NAVARRO_PEDIDO_ESTADO')window.dispatchEvent(new CustomEvent('navarro:pedido-estado-local',{detail:e.data}));
+});
 // Si el vendedor vacía el carrito deliberadamente, el intento no debe bloquear
 // ni confundirse con una compra nueva de productos idénticos.
 document.addEventListener('click',e=>{

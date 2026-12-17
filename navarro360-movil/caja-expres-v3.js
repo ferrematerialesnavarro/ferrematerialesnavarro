@@ -183,13 +183,13 @@ function canonicalDelivery(job,method,guest){
  }
  return {...t,jobId:job.jobId,format:3142};
 }
-function pendingGuestShare(t,reason){
+function pendingGuestShare(t,reason,autoState='pending'){
  const lines=t.text.split('\n');
  lines.splice(3,0,'*Solicitud por confirmar con la ferretería. Precios y existencias sujetos a confirmación.*');
- return {...t,kind:'pedido-sin-confirmar',reason,text:lines.join('\n')};
+ return {...t,kind:'pedido-sin-confirmar',reason,autoState,text:lines.join('\n')};
 }
 function guardarTicketPedido(job,method,guest,options){
- const t=canonicalDelivery(job,method,guest),ticket=guest&&options?.unconfirmed?pendingGuestShare(t,options.reason):t;
+ const t=canonicalDelivery(job,method,guest),ticket=guest&&options?.unconfirmed?pendingGuestShare(t,options.reason,options.autoState):t;
  rememberShare(ticket);return ticket;
 }
 function ventaShare(job,method,guest){
@@ -249,6 +249,24 @@ function shareUI(){
  if(close)close.after(shareEntry);else $('drawer')?.append(shareEntry);
  window.addEventListener('pageshow',()=>{shareEntry.hidden=!(shareTicket?.guest===esInvitado()||savedShare())});
 }
+function refreshGuestShare(state,id){
+ const t=shareTicket?.folio===id?shareTicket:savedShare();
+ if(!t?.guest||t.folio!==id||t.kind!=='pedido-sin-confirmar')return;
+ if(state!=='received'&&state!=='rejected'&&state!=='expired')return;
+ const next=state==='received'?{...t,kind:'pedido',autoState:state,text:t.text.split('\n').filter(line=>!line.startsWith('*Solicitud por confirmar con la ferretería.')).join('\n')}:{...t,autoState:state};
+ rememberShare(next);
+ if(shareDialog?.open)showShare(next);
+}
+async function reconcileGuestShare(){
+ try{
+  const ticket=shareTicket??savedShare();
+  if(!ticket?.guest||ticket.kind!=='pedido-sin-confirmar')return;
+  const entry=await window.NAVARRO_PEDIDOS_COLA?.read(ticket.folio);
+  if(entry)refreshGuestShare(entry.state,ticket.folio);
+ }catch{}
+}
+window.addEventListener('navarro:pedido-estado-local',e=>refreshGuestShare(e.detail?.state,e.detail?.id));
+window.addEventListener('pageshow',reconcileGuestShare);
 function showShare(t){
  t=normalizeSavedDelivery(t);shareUI();shareTicket=t;sharePreview.textContent=t.text;
  shareNotice.textContent=t.guest?'Envía este ticket al WhatsApp del negocio.':t.kind==='venta'?'Elige el cliente o el grupo Pedidos en WhatsApp. Compartir conserva el identificador y no registra otra venta.':'Elige el grupo Pedidos en WhatsApp y pulsa Enviar. El ticket ya está registrado; abrirlo otra vez no crea otra venta.';
@@ -257,7 +275,10 @@ function showShare(t){
  $('nv3087-share-title').textContent=confirmed?'✓ Pedido recibido':pending?'Pedido listo para WhatsApp':'Ticket listo para compartir';
  if(confirmed)shareNotice.textContent='Referencia: '+t.folio+' · Recibido para revisión. Pendiente de atención y pago. '+(t.method==='transfer'?'Envía el comprobante como archivo adjunto en WhatsApp.':'Confirma los detalles con la ferretería por WhatsApp.')+' Este comprobante no muestra el estado en tiempo real.';
  shareLink.textContent=confirmed&&t.method==='transfer'?'Enviar comprobante por WhatsApp':'Abrir WhatsApp';
- if(pending)shareNotice.textContent='Referencia: '+t.folio+' · No hay confirmación del panel. '+(navigator.onLine===false?'El ticket quedó en este dispositivo. Si abres WhatsApp, el envío requiere que regrese Internet.':'Envía el ticket al WhatsApp de la ferretería. Si la aplicación no abre, copia el ticket y pégalo allá.')+' El carrito se conserva.';
+ if(pending){
+  const canRetry=!['rejected','expired'].includes(t.autoState);
+  shareNotice.textContent='Referencia: '+t.folio+' · '+(canRetry?'El pedido está pendiente de registrar. Se reintentará sin cambiar esta referencia. Si cierras la página, vuelve a abrirla cuando tengas conexión.':'El panel no aceptó el registro automático. Comparte este ticket por WhatsApp para que la ferretería lo revise.')+(navigator.onLine===false?' WhatsApp requiere conexión para entregar el mensaje.':' Puedes compartir el ticket por WhatsApp.');
+ }
  shareLink.href=pending?'whatsapp://send?phone=525639129040&text='+encodeURIComponent(t.text):whatsappURL(t);
  shareBrowser.hidden=!pending;shareBrowser.href=whatsappURL(t);
  shareNative.hidden=t.guest||typeof navigator.share!=='function';
@@ -364,10 +385,9 @@ function render(){
  }catch(e){creditStatus.hidden=method!=='credit'||guest;creditStatus.textContent='No se pudo mostrar Clientes: '+e.message;}
  const enviarPorWhatsApp=enviarDomicilio(method);
  $('nv-aviso-enviar').hidden=!guest&&!enviarPorWhatsApp;
- $('nv-aviso-enviar').textContent=guest?'Confirma el pedido o prepara el ticket para enviarlo directamente por WhatsApp.':'Envía el ticket por WhatsApp para avisar al negocio y que prepare tu pedido. Si eres de caja, elige el grupo Pedidos.';
+ $('nv-aviso-enviar').textContent=guest?'Confirma tu pedido. Lo registraremos en la ferretería y podrás compartir el mismo ticket por WhatsApp.':'Envía el ticket por WhatsApp para avisar al negocio y que prepare tu pedido. Si eres de caja, elige el grupo Pedidos.';
  apply.hidden=!enviarPorWhatsApp&&!guest;
  apply.textContent=guest?'Confirmar pedido':enviarPorWhatsApp?'Confirmar pedido y abrir WhatsApp':'Continuar';
- if(view.direct){view.direct.hidden=!guest;view.direct.disabled=!q.count;}
  const current=guest||pendiente(method)?'cobrar':'pagado';
  $('nv-ce-v2-ticket-state').textContent=guest?'El pago se confirmará con la ferretería.':current==='pagado'?'Al finalizar: PAGADO':current==='cobrar'?'Al finalizar: POR COBRAR':'Estado actual del ticket: sin especificar';
  $('nv-ce-v2-cash-section').hidden=guest||method!=='cash';
@@ -513,7 +533,6 @@ function mount(){
   ,'#nv-ce-v2{position:static;width:100%;box-sizing:border-box;padding:10px 0;overflow:visible}#nv-payment-title{font-size:17px;margin:2px 12px}'
   ,'#nv-proof-link{display:block;text-align:center;padding:12px;border-radius:9px;background:#205b3b;color:white;font-weight:750;text-decoration:none}#nv-guest-transfer dl{margin:12px 0;padding:14px;border:1px solid #b8d5c0;border-radius:10px;background:white}#nv-guest-transfer dt{font-size:13px;font-weight:700;color:#526857}#nv-guest-transfer dd{margin:2px 0 12px;font-weight:750}#nv-guest-transfer dd:last-child{margin-bottom:0}'
  ].join('');
- style.textContent+='#nv-guest-whatsapp-direct:not([hidden]){display:block;width:100%;margin:8px 0 0;min-height:48px;font-size:14px;background:white}';
  style.textContent+=' #nv-ce-v2 .nv-payment-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}#nv-ce-v2 .nv-payment-tiles button{min-height:56px;font-size:14px;text-align:center;background:#fff;border:2px solid #b2cbb8}#nv-ce-v2 .nv-payment-tiles button[aria-pressed="true"],#nv-ce-v2 .nv-ce-v2-quick button[aria-pressed="true"]{background:#196640;color:white;border-color:#196640}#nv-ce-v2 .nv-ce-v2-quick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}#nv-ce-v2 .nv-ce-v2-quick button{font-size:15px;min-height:45px}#nv-ce-v2-cash{font-size:24px!important;font-weight:800;text-align:center}#nv-ce-v2-result[data-nv-cash-state="ready"],#nv-ce-v2-result[data-nv-cash-state="short"]{padding:13px;border-radius:10px;text-align:center;font-size:22px;line-height:1.2;margin:8px 0}#nv-ce-v2-result[data-nv-cash-state="ready"]{background:#dff3e5;color:#14532d}#nv-ce-v2-result[data-nv-cash-state="short"]{background:#fff0e8;color:#9a3412}#nv-ce-v2-total{font-size:30px!important}';
  style.textContent+=' #nv-credit-client-slot:empty{display:none}#nv-credit-client-status:not([hidden]){display:block;padding:10px;background:#fff4e5;color:#8a4a12;border-radius:9px;font-size:13px;font-weight:700}#nv-credit-client-status[hidden]{display:none!important}';
  document.head.appendChild(style);
@@ -561,16 +580,13 @@ function mount(){
  cashInput.addEventListener('focus',()=>{if(!esInvitado()&&cashAuto&&matchMedia('(pointer:coarse)').matches){try{cashInput.select()}catch{}}});
  cashInput.addEventListener('blur',()=>{if(!cashInput.value.trim()){cashAuto=true;render()}});
  let submitting=false;
- const direct=document.createElement('button');direct.type='button';direct.className='btn';
- direct.id='nv-guest-whatsapp-direct';direct.textContent='Preparar ticket para WhatsApp';direct.hidden=true;
- continueButton.after(direct);view.direct=direct;
- async function submitOrder(onlyWhatsApp=false){
+ async function submitOrder(){
   if(submitting)return;
   render();
-  if(continueButton.disabled||(onlyWhatsApp&&!esInvitado()))return;
+  if(continueButton.disabled)return;
   try{window.NAVARRO_CLIENTES_V299?.bindCheckout?.(view.method.value)}catch(e){announce(e.message,true);return;}
   if(esInvitado()||enviarDomicilio(view.method.value)){
-   submitting=true;continueButton.disabled=true;direct.disabled=true;details.inert=true;
+   submitting=true;continueButton.disabled=true;details.inert=true;
    try{
     const method=view.method.value,guest=esInvitado();
     const q=quote();
@@ -578,13 +594,13 @@ function mount(){
     if(guest&&!q.delivery.delivery&&(q.flete||q.rows.some(r=>r.id==='7777000010')))throw Error('Retira el flete del carrito para recoger en sucursal.');
     prepareFinalPayment();
     if(typeof window.NAVARRO_CONFIRMAR_PEDIDO!=='function')throw Error('Recarga NAVARRO 360 para confirmar el pedido.');
-    announce(onlyWhatsApp?'Preparando ticket para WhatsApp…':'Registrando pedido y preparando ticket…',false);
-    const resultado=await window.NAVARRO_CONFIRMAR_PEDIDO(method==='receivable'?'credit':method,{onlyWhatsApp});
+    announce('Registrando pedido y preparando ticket…',false);
+    const resultado=await window.NAVARRO_CONFIRMAR_PEDIDO(method==='receivable'?'credit':method);
     const folio=resultado?.folio;
     if(!folio)throw Error('No se recibió el folio. Revisa Tickets recientes antes de repetir.');
     const saved=shareTicket?.folio===String(folio)&&shareTicket.guest===guest&&shareTicket.format===3142&&shareTicket.method===method?shareTicket:null;
     const pending=guest&&resultado?.received===false;
-    const t=pending?(saved?.kind==='pedido-sin-confirmar'?saved:pendingGuestShare(buildShareTicket(q,method,true,folio),resultado.reason)):(saved?.kind==='pedido'?saved:normalizeSavedDelivery(buildShareTicket(q,method,guest,folio)));
+    const t=pending?(saved?.kind==='pedido-sin-confirmar'?saved:pendingGuestShare(buildShareTicket(q,method,true,folio),resultado.reason,resultado.autoState)):(saved?.kind==='pedido'?saved:normalizeSavedDelivery(buildShareTicket(q,method,guest,folio)));
     rememberShare(t);showShare(t);
    }catch(error){
     announce(error.message||'No se pudo confirmar la recepción del pedido. El carrito se conserva.',true);
@@ -597,7 +613,6 @@ function mount(){
   finalAction?.focus();
  }
  continueButton.addEventListener('click',()=>submitOrder());
- direct.addEventListener('click',()=>submitOrder(true));
  details.addEventListener('click',event=>{
   const methodButton=event.target.closest('button[data-nv-payment-method]');
   if(methodButton){
@@ -632,7 +647,7 @@ function mount(){
   render();
  }
  syncConfirmCart();
- if(savedShare())shareUI();
+ if(savedShare()){shareUI();void reconcileGuestShare();}
  if(cart)new MutationObserver(()=>{
   syncConfirmCart();
  }).observe(cart,{childList:true,subtree:false});
