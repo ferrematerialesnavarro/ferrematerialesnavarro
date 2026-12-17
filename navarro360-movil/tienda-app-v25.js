@@ -292,6 +292,28 @@ function paintMenuQuantity(id){
 }
 window.NAVARRO_MENU_CAPTURA_V3102=Object.freeze({activo:menuCapture});
 window.NAVARRO_TARJETAS_MOVIL_V3118=Object.freeze({activo:mobileQuantity,refresh:renderProducts,html:code=>mobileQuantity()&&dictionary.has(code)&&code!=='00000'?menuQtyHTML(code,cart[code]||0):''});
+// Place the existing, interactive scan card first without duplicating it or moving focus.
+let scanHome=null;
+function prioritizeScanCard(active){
+ const host=q('#products'),heading=q('#listing-title')?.closest('.listing-head');
+ const searchWrap=q('#search')?.closest('.search-wrap');
+ if(!host||!heading||!searchWrap)return;
+ if(active){
+  if(!scanHome){
+   const headMark=document.createComment('navarro-catalog-heading');
+   const hostMark=document.createComment('navarro-catalog-products');
+   heading.before(headMark);host.before(hostMark);
+   scanHome={headMark,hostMark};
+  }
+  if(searchWrap.nextElementSibling!==heading||heading.nextElementSibling!==host){
+   searchWrap.after(heading,host);
+  }
+ }else if(scanHome){
+  scanHome.headMark.replaceWith(heading);
+  scanHome.hostMark.replaceWith(host);
+  scanHome=null;
+ }
+}
 function renderProducts(){
  cancelNumericPreview();
  const preview=scanPreview();
@@ -304,6 +326,7 @@ function renderProducts(){
  if(searchCorrection&&results.length)q('#results-info').textContent+=' · Posible corrección: '+searchCorrection;
  if(results.some(p=>p.searchPartial?.length))q('#results-info').textContent+=' · Coincidencias parciales: revisa las palabras no encontradas en cada ficha.';
  q('#catalogo').classList.toggle('nv3092-ficha-escaneada',!!preview);
+ prioritizeScanCard(!!preview);
  const dismiss=q('#nv3092-dismiss');if(dismiss)dismiss.hidden=!preview;
  if(preview){q('#listing-title').textContent='Último producto escaneado';q('#results-info').textContent='Ficha del artículo · buscador listo para el siguiente';q('#search-more-wrap').hidden=true;}
  const productHost=q('#products');
@@ -952,6 +975,7 @@ function revealScanCard(field){
  const preview=scanPreview();if(!preview)return false;
  const host=q('#products');
  if(host.dataset.nv3094Exact!==preview.id||!host.querySelector('article[data-card="'+preview.id+'"]'))renderProducts();
+ prioritizeScanCard(true);
  enforceExactScanCards();
  const card=host.querySelector('article[data-card="'+preview.id+'"]');if(!card)return false;
  const r=card.getBoundingClientRect(),head=q('.header')?.getBoundingClientRect(),top=head&&head.top<=1?Math.max(0,head.bottom):0;
