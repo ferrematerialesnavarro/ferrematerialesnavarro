@@ -22,6 +22,9 @@ function init(){
   #nv3210-proveedor::backdrop{background:#10271980}#nv3210-proveedor h2{margin:0 0 10px;font:800 20px system-ui}
   #nv3210-proveedor p,#nv3210-proveedor label{margin:8px 0;font:600 15px system-ui}
   #nv3210-proveedor select{display:block;width:100%;min-height:46px;margin-top:7px;padding:8px;font:16px system-ui;color:#143f2c;background:#fff;border:1px solid #b6c9bc;border-radius:8px}
+  #nv3210-proveedor [hidden]{display:none!important}
+  #nv3214-order{margin:10px 0;padding:10px;border:1px solid #b6c9bc;border-radius:8px}
+  #nv3214-order input{display:block;width:100%;box-sizing:border-box;min-height:44px;margin:5px 0;padding:8px;border:1px solid #b6c9bc;border-radius:7px;font:16px system-ui;text-transform:uppercase}
   #nv3210-proveedor .nv3210-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
   #nv3210-proveedor button{border:1px solid #789080;border-radius:8px;padding:6px 12px;min-height:44px;font:700 15px system-ui;background:#fff;color:#143f2c}
   #nv3210-proveedor button:last-child{background:#206144;color:white;border-color:#206144}#nv3210-proveedor button:disabled{opacity:.55}
@@ -79,6 +82,11 @@ function init(){
  const selectLabel=el('label',null,'Proveedor',cardDialog);selectLabel.htmlFor='nv3210-select';
  const cardSelect=el('select','nv3210-select',null,cardDialog);
  const cardStatus=el('p','nv3210-status',null,cardDialog);cardStatus.setAttribute('role','status');
+ const orderEntry=el('section','nv3214-order',null,cardDialog);orderEntry.hidden=true;
+ const orderLabel=el('label',null,'Clave de pedido (no código de barras)',orderEntry);orderLabel.htmlFor='nv3214-key';
+ const orderKey=el('input','nv3214-key',null,orderEntry);orderKey.type='text';orderKey.autocomplete='off';orderKey.spellcheck=false;orderKey.maxLength=30;
+ const orderStatus=el('p','nv3214-status',null,orderEntry);orderStatus.setAttribute('role','status');
+ const orderSource=el('a','nv3214-source','Ver ficha de referencia',orderEntry);orderSource.target='_blank';orderSource.rel='noopener noreferrer';orderSource.hidden=true;
  const cardActions=el('div',null,null,cardDialog);cardActions.className='nv3210-actions';
  const cardCancel=el('button','nv3210-cancel','Cancelar',cardActions);cardCancel.type='button';
  const cardSave=el('button','nv3210-save','Guardar en Faltantes',cardActions);cardSave.type='button';cardSave.disabled=true;
@@ -381,7 +389,9 @@ function init(){
   };
   const includeLine=line=>active==='all'||groupOf(line)===active;
   const friendly=value=>value.split(/\r?\n/).map(line=>split.labels.get(line)||api?.productNoteLabel?.(line)||line).join('\n');
-  const namedRows=provider?shared.filter(includeLine).map(line=>api?.assignedSupplier?.(line)).filter(Boolean):[];
+  const safeNamed=(row)=>!!row&&(!(brandOf(row.supplier)||brandOf(row.description))||!!asOrderKey(row.code));
+  const namedRows=provider?shared.filter(includeLine).map(line=>api?.assignedSupplier?.(line)).filter(safeNamed):[];
+  const unresolved=!!provider&&brandOf(provider)&&shared.filter(includeLine).some(line=>{const row=api?.assignedSupplier?.(line);return row&&!safeNamed(row);});
   const rows=active==='truper'?[...(sheet?.rows||[]),...namedRows]:namedRows;
   list.value=friendly(shared.filter(includeLine).join('\n'));
   list.placeholder=!remote?'Lista aún no consultada':provider?'Sin faltantes de '+provider:active==='other'?'No hay notas sin proveedor':'Sin faltantes compartidos';
@@ -400,7 +410,7 @@ function init(){
   const sections=Object.entries(split.groups).map(([key,rows])=>({key,rows}));
   const other=(sheet?.other||split.remaining.split(/\r?\n/).filter(x=>x.trim())).filter(x=>!api?.assignedSupplier?.(x));
   const allNamed=new Map();
-  for(const line of shared){const row=api?.assignedSupplier?.(line);if(!row)continue;const key=supplierKey(row.supplier);if(!allNamed.has(key))allNamed.set(key,{name:row.supplier,rows:[]});allNamed.get(key).rows.push(row);}
+  for(const line of shared){const row=api?.assignedSupplier?.(line);if(!safeNamed(row))continue;const key=supplierKey(row.supplier);if(!allNamed.has(key))allNamed.set(key,{name:row.supplier,rows:[]});allNamed.get(key).rows.push(row);}
   const date=api?.noteDate?.()||'';
   const key=JSON.stringify([date,provider,rows]);
   if(key!==previewKey){
@@ -411,7 +421,7 @@ function init(){
     const tr=el('tr',null,null,noteRows);for(const value of [code,String(qty),description])el('td',null,value,tr);
    }
   }
-  preview.hidden=!rows.length;
+  preview.hidden=!rows.length&&!unresolved;
   truperWa.textContent='Compartir nota'+(provider?' de '+provider:'')+' por WhatsApp';
   const canShare=online&&clean&&!busy;
   const onlyReady=canShare&&rows.length>0&&(active.startsWith('supplier:')?!hasDraft(local?.sections?.[active])&&unchangedManual():!!sheet&&!sheet.overflow.length);
@@ -426,7 +436,7 @@ function init(){
   copyNote.disabled=!onlyReady||!noteText;
   copyAll.hidden=active!=='all'||!fullText||fullUrl.length<=12000;copyAll.disabled=!!provider||!fullReady||!fullText;
   if(copyAll.disabled)fullCopyArea.hidden=true;
-  truperHint.textContent=active==='truper'&&sheet?.overflow.length?'Un código supera 99,999 piezas. Revisa el total antes de compartir.':onlyReady&&onlyUrl.length>12000?'La nota es larga. Usa «Copiar nota para proveedor» y pégala en WhatsApp.':rows.length&&!onlyReady?'Guarda los borradores y espera a que los faltantes estén sincronizados para compartir.':'';
+  truperHint.textContent=unresolved?'Los renglones sin clave de pedido no se incluyen. Agrégalos con su clave para pedirlos.':active==='truper'&&sheet?.overflow.length?'Un código supera 99,999 piezas. Revisa el total antes de compartir.':onlyReady&&onlyUrl.length>12000?'La nota es larga. Usa «Copiar nota para proveedor» y pégala en WhatsApp.':rows.length&&!onlyReady?'Guarda los borradores y espera a que los faltantes estén sincronizados para compartir.':'';
   for(const node of Object.values(inputs))node.disabled=!local||conflict||!!local.clear;
   manualAdd.disabled=!local||!description.value.trim()||!manualQty.value.trim()||conflict||!!local.clear||local.queue.length>=100;
   clear.disabled=!online||!clean||sectionDrafts||!unchangedManual()||!remote?.text||busy||shareRev!==remote.rev;
@@ -541,6 +551,69 @@ function init(){
  }
  function supplierKey(s){return s.normalize('NFKC').toLocaleLowerCase('es-MX').replace(/\s+/g,' ').trim();}
  function sameDevice(c){const now=credentials();return !!(now&&now.key===c.key&&now.p.url===c.p.url&&now.p.token===c.p.token&&now.v.deviceToken===c.v.deviceToken);}
+ const orderPattern=/^[A-Z0-9][A-Z0-9._/#-]{0,29}$/;
+ function asOrderKey(value){const s=String(value||'').trim().toUpperCase();return orderPattern.test(s)&&!/^\d{12,14}$/.test(s)?s:'';}
+ function asEAN(value){
+  const s=String(value||'').trim();if(!/^\d{12,14}$/.test(s))return '';
+  const d=s.padStart(14,'0');let sum=0;for(let i=0;i<13;i++)sum+=Number(d[i])*(i%2?1:3);
+  return (sum+Number(d[13]))%10===0?d:'';
+ }
+ function brandOf(text){
+  const words=supplierKey(text).split(/[^a-z0-9]+/);
+  return words.includes('dica')?'DICA':words.includes('urrea')?'URREA':'';
+ }
+ const selection=choice=>cardSelect.value==='none'?'':/^p\d+$/.test(cardSelect.value)?choice.names[Number(cardSelect.value.slice(1))]:undefined;
+ const mappingId=choice=>choice.c.key+':clave-pedido-v3214:'+choice.code+':'+(choice.ean||'-');
+ function remembered(choice){try{const x=JSON.parse(localStorage.getItem(mappingId(choice))||'null');return asOrderKey(x?.key)?x:null}catch{return null}}
+ function remember(choice,key,pending){
+  try{localStorage.setItem(mappingId(choice),JSON.stringify({key,pending}));return remembered(choice)?.key===key}catch{return false;}
+ }
+ let orderIndex;
+ function loadOrderIndex(){
+  return orderIndex??=(fetch('./faltantes-urrea-indice-v1.json',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Índice no disponible');return r.json()}).then(rows=>{
+   if(!Array.isArray(rows)||rows.length>10000)throw Error('Índice no válido');
+   const map=new Map();
+   for(const x of rows){
+    if(!Array.isArray(x)||x.length!==4||!x.every(v=>typeof v==='string'))continue;
+    const [code,key,brand,handle]=x,ean=asEAN(code);
+    if(!ean||!asOrderKey(key)||!['DICA','URREA'].includes(brand)||!/^[a-z0-9-]{1,140}$/.test(handle))continue;
+    if(map.has(ean)){map.set(ean,null);continue;}
+    map.set(ean,{key,brand,url:handle==='official-3401cv'?'https://dicalidad.com.mx/cocina/elementos-de-instalacion-para-cocina/llave-angular-1-4-de-vuelta-3401cv-3':'https://miautoparte.com/products/'+handle});
+   }
+   return map;
+  }).catch(()=>{orderIndex=null;return new Map()}));
+ }
+ function checkCardSave(){
+  cardSave.disabled=!cardChoice||!!cardChoice.saving||cardSelect.value===''||(!orderEntry.hidden&&!asOrderKey(orderKey.value));
+ }
+ function refreshOrder(choice){
+  const vendor=selection(choice),required=!!vendor&&(!!brandOf(vendor)||!!brandOf(choice.name))&&supplierKey(vendor)!=='truper';
+  if(choice.orderVendor===vendor&&orderEntry.hidden===!required){checkCardSave();return;}
+  choice.orderVendor=vendor;choice.typed=false;
+  const ticket=choice.lookup=(choice.lookup||0)+1;
+  orderEntry.hidden=!required;orderKey.value='';orderSource.hidden=true;orderSource.removeAttribute('href');
+  orderStatus.textContent='';checkCardSave();
+  if(!required)return;
+  const localKey=remembered(choice);
+  if(localKey)orderKey.value=localKey.key;
+  orderStatus.textContent=localKey?'Clave guardada anteriormente. Puedes corregirla.':'Buscando la clave por código de barras…';
+  checkCardSave();
+  void (async()=>{
+   const [found,shared]=await Promise.all([
+    choice.ean?loadOrderIndex().then(x=>x.get(choice.ean)):null,
+    navigator.onLine===false?null:post({action:'supplierCodeRead',product:choice.code,barcode:choice.ean||'-'}).catch(()=>null)
+   ]);
+   if(cardChoice!==choice||choice.lookup!==ticket||!sameDevice(choice.c)||choice.typed)return;
+   choice.shared=shared?.canSupplierCodes===true;
+   choice.expected=asOrderKey(shared?.supplierCode);
+   const saved=choice.expected||localKey?.key;
+   const fits=found&&(!brandOf(choice.name)||brandOf(choice.name)===found.brand);
+   orderKey.value=saved||(fits?found.key:'');
+   if(fits&&orderKey.value===found.key){orderSource.href=found.url;orderSource.hidden=false;}
+   orderStatus.textContent=saved?'Clave guardada anteriormente. Puedes corregirla.':fits?'Coincidencia exacta por código de barras.':'Por verificar. Captura la clave del fabricante para agregar el producto.';
+   checkCardSave();
+  })();
+ }
  function closeCardChoice(){
   const choice=cardChoice;cardChoice=null;
   choice?.controller.abort();cardSelect.replaceChildren();cardSelect.value='';cardStatus.textContent='';cardProduct.textContent='';cardSave.disabled=true;
@@ -552,7 +625,8 @@ function init(){
   const selected=cardSelect.value;cardSelect.replaceChildren();
   providerOption('Elige un proveedor','');providerOption('Sin proveedor','none');
   choice.names.forEach((name,index)=>providerOption(name,'p'+index));
-  cardSelect.value=selected==='none'?'none':'';cardSave.disabled=cardSelect.value==='';
+  cardSelect.value=selected==='none'?'none':'';
+  refreshOrder(choice);
  }
  async function requestPanelNames(c,signal){
   const {p,v}=c;
@@ -575,46 +649,73 @@ function init(){
   catch{}finally{clearTimeout(timer);if(panelNamesRequest===controller)panelNamesRequest=null;}
  }
  async function loadCardProviders(choice){
-  const unavailable='No se pudo consultar el panel. Puedes elegir Sin proveedor.';
+  const unavailable='No se pudo consultar el panel. Puedes elegir Urrea / DICA o Sin proveedor.';
   if(navigator.onLine===false){cardStatus.textContent=unavailable;return;}
   const timer=setTimeout(()=>choice.controller.abort(),6500);
   try{
    const names=await requestPanelNames(choice.c,choice.controller.signal);
    if(cardChoice!==choice)return;
-   choice.names=names;panelNames=names;panelNamesDevice=choice.c;
+   // Keep the actual Panel names. Offer an order section if the brand isn't registered yet.
+   choice.names=names.some(n=>/\burrea\b/i.test(n))?names:[...names,'Urrea / DICA'];panelNames=names;panelNamesDevice=choice.c;
    paintProviderChoices(choice);
    cardStatus.textContent=choice.names.length?'Lista del Panel Navarro.':'No hay proveedores registrados. Puedes elegir Sin proveedor.';
   }catch{
-   if(cardChoice===choice){if(!sameDevice(choice.c))closeCardChoice();else cardStatus.textContent=unavailable;}
+   if(cardChoice===choice){if(!sameDevice(choice.c))closeCardChoice();else{choice.names=['Urrea / DICA'];paintProviderChoices(choice);cardStatus.textContent=unavailable;}}
   }finally{clearTimeout(timer);}
  }
  function openCardChoice(card,button){
   const code=cardCode(card),c=credentials();
   const name=card?.querySelector('h3')?.textContent.replace(/[\s|\u0000-\u001f]+/g,' ').trim().slice(0,155);
   if(!c||!code||!name||cardBusy.has(code)||cardChoice||d.open)return;
-  const choice={code,c,name,button,names:[],controller:new AbortController()};cardChoice=choice;cardProduct.textContent=name;
+  const visualCode=card.querySelector('.product-code')?.textContent.trim().match(/^Código\s+(\d{12,14})$/i)?.[1];
+  const choice={code,c,name,button,ean:asEAN(visualCode||code),names:[],controller:new AbortController()};cardChoice=choice;cardProduct.textContent=name;
   cardStatus.textContent='Consultando proveedores del panel…';paintProviderChoices(choice);
   try{cardDialog.showModal();}catch{closeCardChoice();return;}
+  if(navigator.onLine===false&&brandOf(name)){choice.names=['Urrea / DICA'];paintProviderChoices(choice);}
   cardSelect.focus();void loadCardProviders(choice);
  }
- cardSelect.addEventListener('change',()=>{cardSave.disabled=!cardChoice||cardSelect.value==='';});
+ cardSelect.addEventListener('change',()=>{if(cardChoice)refreshOrder(cardChoice);});
+ orderKey.addEventListener('input',()=>{if(cardChoice){cardChoice.typed=true;orderSource.hidden=true;orderStatus.textContent='La clave quedará lista para próximos pedidos.';}checkCardSave();});
  cardCancel.onclick=closeCardChoice;
  cardDialog.addEventListener('cancel',event=>{event.preventDefault();closeCardChoice();});
  cardDialog.addEventListener('close',()=>{if(cardChoice&&!cardDialog.open)closeCardChoice();});
- cardSave.onclick=()=>{
+ cardSave.onclick=async()=>{
   const choice=cardChoice,value=cardSelect.value;
   if(!choice||!sameDevice(choice.c)||cardSave.disabled||!value)return;
-  const supplier=value==='none'?'':/^p\d+$/.test(value)?choice.names[Number(value.slice(1))]:undefined;
-  if(supplier===undefined)return;
-  closeCardChoice();void sendCard(choice,supplier);
+  const supplier=selection(choice),key=orderEntry.hidden?'':asOrderKey(orderKey.value);
+  if(supplier===undefined||!orderEntry.hidden&&!key)return;
+  if(key){
+   if(choice.saving)return;
+   choice.saving=true;cardSave.disabled=true;cardSelect.disabled=true;orderKey.disabled=true;
+   try{
+    let shared=false,expected=choice.expected||'';
+    if(navigator.onLine!==false){
+     const info=await post({action:'supplierCodeRead',product:choice.code,barcode:choice.ean||'-'}).catch(()=>null);
+     if(cardChoice!==choice||!sameDevice(choice.c))return;
+     const current=asOrderKey(info?.supplierCode);
+     if(info?.canSupplierCodes===true){
+      if(current&&current!==key&&current!==expected){choice.expected=current;orderKey.value=current;orderStatus.textContent='Otra caja ya guardó esta clave. Revísala antes de cambiarla.';return;}
+      if(current!==key){
+       const ack=await post({action:'supplierCodeSave',product:choice.code,barcode:choice.ean||'-',key,expected:current});
+       if(ack.supplierCode!==key)throw Error('Windows no confirmó la clave.');
+      }
+      shared=true;
+     }
+    }
+    if(cardChoice!==choice||!sameDevice(choice.c))return;
+    if(!remember(choice,key,!shared)&&!shared)throw Error('No se pudo guardar la clave en esta caja.');
+   }catch(e){orderStatus.textContent=e.message||'No se pudo guardar la clave. Reintenta.';return;}
+   finally{choice.saving=false;cardSelect.disabled=false;orderKey.disabled=false;checkCardSave();}
+  }
+  closeCardChoice();void sendCard(choice,supplier,key);
  };
- async function sendCard({code,c,name,button},supplier){
+ async function sendCard({code,c,name,button},supplier,key=''){
   if(!sameDevice(c)||cardBusy.has(code))return;
   cardBusy.add(code);button.disabled=true;
   try{
    const fallback='1 × '+name+' (cód. '+code+')';
    // Give the cached Truper index a short chance; a failure still saves the note locally.
-   if(!core&&noteApi())await Promise.race([loadTruper(),new Promise(resolve=>setTimeout(resolve,1000))]);
+   if(!key&&!core&&noteApi())await Promise.race([loadTruper(),new Promise(resolve=>setTimeout(resolve,1000))]);
    if(!sameDevice(c))throw Error('Cambió la caja. Vuelve a intentarlo.');
    if(ctx?.key!==c.key){if(busy)throw Error('Hay una sincronización en curso.');refresh();}
    if(ctx?.key!==c.key||!local)throw Error('Vuelve a abrir Faltantes en esta caja.');
@@ -626,10 +727,16 @@ function init(){
    const tagPrefix='NAVARRO-PROVEEDOR | '+code+' | ';
    const tagged=supplier&&(!truperChoice||core)?tagPrefix+encodeURIComponent(supplier)+' | '+name:'';
    const sameProvider=line=>{const row=noteApi()?.assignedSupplier?.(line);return !!row&&row.code===code&&supplierKey(row.supplier)===supplierKey(supplier);};
-   const text=exact?core.line(exact,1):tagged||marked;
-   const matches=line=>line===text||(text===tagged&&sameProvider(line))||
+   const text=key?noteApi().assignedSupplierLine(supplier,{code:key,qty:'1',description:name}):exact?core.line(exact,1):tagged||marked;
+   const matches=line=>{
+    if(key){
+     const row=noteApi()?.assignedSupplier?.(line);
+     return !!row&&row.code===key&&supplierKey(row.supplier)===supplierKey(supplier);
+    }
+    return line===text||(text===tagged&&sameProvider(line))||
     ((!!exact||text===marked)&&(line===fallback||line.startsWith('NAVARRO-TARJETA | '+code+' | ')))||
     !!exact&&line.startsWith('TRUPER | '+exact.code+' | ');
+   };
    const queued=local.queue.find(q=>matches(q.text));
    const already=String(remote?.text||local.snapshot?.text||'').split(/\r?\n/).some(matches);
    if(queued||already){
