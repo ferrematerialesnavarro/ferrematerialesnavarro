@@ -18,6 +18,15 @@ function init(){
  #nv3172-note::backdrop{background:#102a2088}#nv3172-note h2{font:800 22px system-ui;margin:0}#nv3172-note p{margin:7px 0;font-size:13px}#nv3172-note textarea{display:block;box-sizing:border-box;width:100%;min-height:160px;height:min(37dvh,320px);resize:vertical;border:1px solid #b8d0be;border-radius:10px;padding:13px;font:16px/1.6 system-ui;background:#fffef3;color:#17291d}
  #nv3172-note .nv3172-row{display:flex;justify-content:space-between;align-items:center;gap:8px}#nv3172-note button,#nv3172-note a{min-height:44px;box-sizing:border-box;border-radius:9px;padding:10px 13px;font:750 14px system-ui;text-align:center;touch-action:manipulation}#nv3172-note button{border:1px solid #b9d0be;background:#f4f8f4;color:#205e40}#nv3172-wa{display:block;margin-top:10px;background:#167b44;color:white;text-decoration:none}#nv3172-wa[aria-disabled=true]{opacity:.5}#nv3172-clear{margin-top:8px}#nv3172-status[data-error=true]{color:#9a331e}`;
  css.textContent+=`
+  #nv3210-proveedor{border:0;border-radius:14px;padding:20px;width:min(420px,calc(100vw - 32px));box-sizing:border-box;color:#143f2c;background:#fff;box-shadow:0 8px 30px #0004}
+  #nv3210-proveedor::backdrop{background:#10271980}#nv3210-proveedor h2{margin:0 0 10px;font:800 20px system-ui}
+  #nv3210-proveedor p,#nv3210-proveedor label{margin:8px 0;font:600 15px system-ui}
+  #nv3210-proveedor select{display:block;width:100%;min-height:46px;margin-top:7px;padding:8px;font:16px system-ui;color:#143f2c;background:#fff;border:1px solid #b6c9bc;border-radius:8px}
+  #nv3210-proveedor .nv3210-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  #nv3210-proveedor button{border:1px solid #789080;border-radius:8px;padding:6px 12px;min-height:44px;font:700 15px system-ui;background:#fff;color:#143f2c}
+  #nv3210-proveedor button:last-child{background:#206144;color:white;border-color:#206144}#nv3210-proveedor button:disabled{opacity:.55}
+ `;
+ css.textContent+=`
   #nv3172-note [hidden]{display:none!important}.nv3184-filtros{display:flex;flex-wrap:wrap;gap:6px;margin:.7rem 0}
   #nv3172-note .nv3184-filtros button{flex:1 1 auto;padding:.5rem .5rem}
   #nv3172-note .nv3184-filtros button[aria-pressed=true]{background:#17583b;color:#fff}
@@ -56,6 +65,18 @@ function init(){
 
  const cards=document.getElementById('products'), cardBusy=new Set(), cardOps=new Map(), cardFeedback=new WeakMap();
  let cardFrame=0;
+ const cardDialog=el('dialog','nv3210-proveedor',null,document.body);
+ cardDialog.setAttribute('aria-labelledby','nv3210-title');cardDialog.setAttribute('aria-describedby','nv3210-product nv3210-status');
+ el('h2','nv3210-title','Proveedor del faltante',cardDialog);
+ const cardProduct=el('p','nv3210-product',null,cardDialog);
+ const selectLabel=el('label',null,'Proveedor',cardDialog);selectLabel.htmlFor='nv3210-select';
+ const cardSelect=el('select','nv3210-select',null,cardDialog);
+ const cardStatus=el('p','nv3210-status',null,cardDialog);cardStatus.setAttribute('role','status');
+ const cardActions=el('div',null,null,cardDialog);cardActions.className='nv3210-actions';
+ const cardCancel=el('button','nv3210-cancel','Cancelar',cardActions);cardCancel.type='button';
+ const cardSave=el('button','nv3210-save','Guardar faltante',cardActions);cardSave.type='button';cardSave.disabled=true;
+ let cardChoice=null;
+
  css.textContent+=`
   #products .nv3208-faltante{display:block;width:100%;min-height:44px;margin:7px 0 0;padding:6px 8px;border:1px solid #216142;border-radius:8px;background:#f0f8ef;color:#174e32;font:750 13px/1.2 system-ui;cursor:pointer;touch-action:manipulation}
   #products .nv3208-faltante:focus-visible{outline:2px solid #216142;outline-offset:2px}
@@ -395,7 +416,7 @@ function init(){
     if(button){cardFeedback.get(button)?.remove();button.remove();}continue;
    }
    if(!button){
-    button=el('button',null,'Mandar a Faltantes',target);button.type='button';button.className='nv3208-faltante';
+    button=el('button',null,'Mandar a Faltantes',target);button.type='button';button.className='nv3208-faltante';button.setAttribute('aria-haspopup','dialog');
     const feedback=el('span',null,null,target);feedback.className='nv3208-feedback';feedback.setAttribute('role','status');
     cardFeedback.set(button,feedback);
    }
@@ -409,24 +430,89 @@ function init(){
   if(!cards||cardFrame)return;
   cardFrame=requestAnimationFrame(()=>{cardFrame=0;paintCards()});
  }
- async function sendCard(card,button){
+ function supplierName(s){
+  return typeof s==='string'&&s.length<=160&&!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(s)?s.trim():'';
+ }
+ function supplierKey(s){return s.normalize('NFKC').toLocaleLowerCase('es-MX').replace(/\s+/g,' ').trim();}
+ function sameDevice(c){const now=credentials();return !!(now&&now.key===c.key&&now.p.url===c.p.url&&now.p.token===c.p.token&&now.v.deviceToken===c.v.deviceToken);}
+ function closeCardChoice(){
+  const choice=cardChoice;cardChoice=null;
+  choice?.controller.abort();cardSelect.replaceChildren();cardSelect.value='';cardStatus.textContent='';cardProduct.textContent='';cardSave.disabled=true;
+  if(cardDialog.open)cardDialog.close();
+  choice?.button.focus();
+ }
+ function providerOption(label,value){const o=el('option',null,label,cardSelect);o.value=value;return o;}
+ function paintProviderChoices(choice){
+  const selected=cardSelect.value;cardSelect.replaceChildren();
+  providerOption('Elige un proveedor','');providerOption('Sin proveedor','none');
+  choice.names.forEach((name,index)=>providerOption(name,'p'+index));
+  cardSelect.value=selected==='none'?'none':'';cardSave.disabled=cardSelect.value==='';
+ }
+ async function loadCardProviders(choice){
+  const unavailable='No se pudo consultar el panel. Puedes elegir Sin proveedor.';
+  if(navigator.onLine===false){cardStatus.textContent=unavailable;return;}
+  const timer=setTimeout(()=>choice.controller.abort(),6500);
+  try{
+   const {p,v}=choice.c;
+   const response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(p.url.replace(/\/$/,'')+'/inventario',{
+    method:'POST',cache:'no-store',credentials:'omit',redirect:'error',signal:choice.controller.signal,
+    headers:{Authorization:'Bearer '+p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},
+    body:JSON.stringify({action:'proveedores-faltantes-v3210',deviceId:v.deviceId,deviceToken:v.deviceToken})
+   });
+   const data=await response.json();
+   if(cardChoice!==choice)return;
+   if(!sameDevice(choice.c)){closeCardChoice();return;}
+   if(choice.controller.signal.aborted||!response.ok||data?.ok!==true||data.version!==3210||!Array.isArray(data.names)||data.names.length>1000)throw Error('No confirmado');
+   const names=new Map();
+   for(const raw of data.names){const s=supplierName(raw),k=supplierKey(s);if(s&&!names.has(k))names.set(k,s);}
+   choice.names=[...names.values()].sort((a,b)=>a.localeCompare(b,'es-MX'));
+   paintProviderChoices(choice);
+   cardStatus.textContent=choice.names.length?'Lista del Panel Navarro.':'No hay proveedores registrados. Puedes elegir Sin proveedor.';
+  }catch{
+   if(cardChoice===choice){if(!sameDevice(choice.c))closeCardChoice();else cardStatus.textContent=unavailable;}
+  }finally{clearTimeout(timer);}
+ }
+ function openCardChoice(card,button){
   const code=cardCode(card),c=credentials();
   const name=card?.querySelector('h3')?.textContent.replace(/[\s|\u0000-\u001f]+/g,' ').trim().slice(0,155);
-  if(!c||!code||!name||cardBusy.has(code))return;
+  if(!c||!code||!name||cardBusy.has(code)||cardChoice||d.open)return;
+  const choice={code,c,name,button,names:[],controller:new AbortController()};cardChoice=choice;cardProduct.textContent=name;
+  cardStatus.textContent='Consultando proveedores del panel…';paintProviderChoices(choice);
+  try{cardDialog.showModal();}catch{closeCardChoice();return;}
+  cardSelect.focus();void loadCardProviders(choice);
+ }
+ cardSelect.addEventListener('change',()=>{cardSave.disabled=!cardChoice||cardSelect.value==='';});
+ cardCancel.onclick=closeCardChoice;
+ cardDialog.addEventListener('cancel',event=>{event.preventDefault();closeCardChoice();});
+ cardDialog.addEventListener('close',()=>{if(cardChoice&&!cardDialog.open)closeCardChoice();});
+ cardSave.onclick=()=>{
+  const choice=cardChoice,value=cardSelect.value;
+  if(!choice||!sameDevice(choice.c)||cardSave.disabled||!value)return;
+  const supplier=value==='none'?'':/^p\d+$/.test(value)?choice.names[Number(value.slice(1))]:undefined;
+  if(supplier===undefined)return;
+  closeCardChoice();void sendCard(choice,supplier);
+ };
+ async function sendCard({code,c,name,button},supplier){
+  if(!sameDevice(c)||cardBusy.has(code))return;
   cardBusy.add(code);button.disabled=true;
   try{
    const fallback='1 × '+name+' (cód. '+code+')';
    // Give the cached Truper index a short chance; a failure still saves the note locally.
    if(!core&&noteApi())await Promise.race([loadTruper(),new Promise(resolve=>setTimeout(resolve,1000))]);
-   if(credentials()?.key!==c.key)throw Error('Cambió la caja. Vuelve a intentarlo.');
+   if(!sameDevice(c))throw Error('Cambió la caja. Vuelve a intentarlo.');
    if(ctx?.key!==c.key){if(busy)throw Error('Hay una sincronización en curso.');refresh();}
    if(ctx?.key!==c.key||!local)throw Error('Vuelve a abrir Faltantes en esta caja.');
    adoptOtherTab();
    if(conflict||local.clear||local.remove)throw Error('Hay un cambio pendiente en Faltantes.');
-   const exact=core?.search(code).find(x=>x.ean===code);
+   const truperChoice=!supplier||supplierKey(supplier)==='truper';
+   const exact=truperChoice?core?.search(code).find(x=>x.ean===code):null;
    const marked='NAVARRO-TARJETA | '+code+' | 1 | '+name;
-   const text=exact?core.line(exact,1):marked;
-   const matches=line=>line===text||line===fallback||line.startsWith('NAVARRO-TARJETA | '+code+' | 1 | ')||
+   const tagPrefix='NAVARRO-PROVEEDOR | '+code+' | ';
+   const tagged=supplier&&(!truperChoice||core)?tagPrefix+encodeURIComponent(supplier)+' | '+name:'';
+   const sameProvider=line=>{try{return line.startsWith(tagPrefix)&&supplierKey(decodeURIComponent(line.slice(tagPrefix.length).split(' | ')[0]))===supplierKey(supplier);}catch{return false;}};
+   const text=exact?core.line(exact,1):tagged||marked;
+   const matches=line=>line===text||(text===tagged&&sameProvider(line))||
+    ((!!exact||text===marked)&&(line===fallback||line.startsWith('NAVARRO-TARJETA | '+code+' | 1 | ')))||
     !!exact&&line.startsWith('TRUPER | '+exact.code+' | ');
    const queued=local.queue.find(q=>matches(q.text));
    const already=String(remote?.text||local.snapshot?.text||'').split(/\r?\n/).some(matches);
@@ -446,7 +532,7 @@ function init(){
   const button=event.target.closest?.('button.nv3208-faltante');
   if(!button)return;
   event.preventDefault();event.stopImmediatePropagation();
-  void sendCard(button.closest('article[data-card]'),button);
+  openCardChoice(button.closest('article[data-card]'),button);
  },true);
  if(cards)new MutationObserver(records=>{
   if(records.some(r=>[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&
@@ -469,7 +555,7 @@ function init(){
  wa.addEventListener('click',e=>{if(!wa.hasAttribute('href')||!online||busy||credentials()?.key!==ctx?.key){e.preventDefault();return}shareRev=remote.rev;msg('Envía en WhatsApp. Regresa y vacía la lista solo después de enviarla.');render()});
  clear.onclick=()=>{if(clear.hidden||clear.disabled||credentials()?.key!==ctx?.key||!confirm('¿Ya enviaste esta lista por WhatsApp? Se vaciará para todas las cajas.'))return;try{save({...local,clear:{id:crypto.randomUUID(),expected:shareRev}});shareRev=null;render();void sync()}catch(e){msg(e.message,true)}};
  imp.onclick=()=>{const text=localStorage.getItem(LEGACY)||'';if(!text.trim()||!confirm('¿Agregar la nota anterior a la lista compartida? La copia anterior seguirá disponible en este dispositivo.'))return;try{if(!ctx||!local||text.length>MAX||local.queue.length>=100)throw Error('Nota anterior demasiado larga o cola llena. Copia el texto por partes.');const idKey=ctx.key+':legacy:'+text;let id=localStorage.getItem(idKey);if(!id){id=crypto.randomUUID();localStorage.setItem(idKey,id)}if(!local.queue.some(q=>q.id===id))save({...local,queue:[...local.queue,{id,text}]});void sync()}catch(e){msg(e.message,true)}};
- function refresh(){scheduleCards();open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';for(const node of Object.values(inputs))node.value='';copyArea.hidden=true;copyArea.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
+ function refresh(){if(cardChoice&&!sameDevice(cardChoice.c))closeCardChoice();scheduleCards();open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';for(const node of Object.values(inputs))node.value='';copyArea.hidden=true;copyArea.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
  window.addEventListener('storage',e=>{if(e.key===ctx?.key&&!busy){try{adoptOtherTab()}catch(e){msg(e.message,true)}render()}});
  function resume(force=false){if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear||local?.remove)void sync(force)}
  window.addEventListener('online',()=>resume(true));

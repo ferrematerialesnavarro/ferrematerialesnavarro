@@ -16,6 +16,11 @@ function productNote(line){
  return m?{ean:m[1],name:m[2]}:null;
 }
 function productNoteLabel(line){
+ const q=String(line).match(/^NAVARRO-PROVEEDOR \| (\d{5,30}) \| ([^|\r\n]{1,1536}) \| ([^|\r\n]{1,155})$/);
+ if(q)try{
+  const supplier=noteCell(decodeURIComponent(q[2]),false);
+  if(supplier.length>=1&&supplier.length<=160)return '1 × '+q[3]+' (cód. '+q[1]+') · Proveedor: '+supplier;
+ }catch{}
  const p=productNote(line);
  return p?'1 × '+p.name+' (cód. '+p.ean+')':line;
 }
