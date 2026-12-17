@@ -2,6 +2,7 @@
 (function(){'use strict';
 const $=id=>document.getElementById(id),transport=()=>window.NAVARRO_PUENTE_TRANSPORTE_V3104,inventory=()=>window.NAVARRO_INVENTARIO_V22;
 const linked=()=>window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true;
+const standalone=()=>navigator.standalone===true||window.matchMedia?.('(display-mode: standalone)')?.matches===true;
 function queueSummary(){
  let counts={reportes:0,revision:0,folios:0,recuperador:0,precios:0,cierre:0,pedido:0},unreadable=0;
  try{for(const k of Object.keys(localStorage)){
@@ -29,8 +30,17 @@ function model(){
 let busy=false;
 function render(){
  const root=$('nv3106-diagnostico');if(!root)return;
- root.hidden=!linked();if(root.hidden)return;
- const m=model(),summary=$('nv3106-summary');
+ const hasBox=linked(),setup=!hasBox&&standalone();
+ root.hidden=!hasBox&&!setup;if(root.hidden)return;
+ const summary=$('nv3106-summary'),privateBody=$('nv3106-privado'),entry=$('nv3071-vincular-inicio');
+ if(privateBody)privateBody.hidden=!hasBox;
+ if(setup){
+  summary.textContent='Configurar caja';summary.dataset.good='0';
+  if(entry)entry.hidden=false;
+  return;
+ }
+ const m=model();
+ if(entry){entry.hidden=!!m.box;if(m.box)entry.open=false;}
  summary.textContent='● '+m.health+(m.box?' · '+m.box:' · Caja por verificar');
  summary.dataset.good=m.ok?'1':'0';
  if(!root.open)return;

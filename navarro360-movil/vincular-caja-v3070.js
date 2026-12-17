@@ -41,7 +41,7 @@ function showTransfer(link){
  const el=(t,x)=>{const e=document.createElement(t);e.textContent=x;box.append(e);return e};
  el('h2','Instala y vincula tu caja');
  el('p','Si vendes desde el icono de inicio del iPhone, vincula tu nombre dentro de esa aplicación, no aquí en Safari.');
- el('p','1. Copia el enlace privado. 2. Abre NAVARRO 360 desde tu pantalla de inicio (o agrégalo desde Compartir). 3. En la app, toca Vincular mi caja y pega el enlace. 4. Selecciona tu nombre.');
+ el('p','1. Copia el enlace privado. 2. Abre NAVARRO 360 desde tu pantalla de inicio (o agrégalo desde Compartir). 3. En la app, abre el estado de caja (o Configurar caja), toca Vincular mi caja y pega el enlace. 4. Selecciona tu nombre.');
  const notice=el('p','');notice.setAttribute('role','status');
  const input=el('textarea','');input.value=full;input.readOnly=true;input.rows=2;input.style.cssText='width:100%;box-sizing:border-box;font:16px system-ui';input.setAttribute('aria-label','Enlace privado de vinculación');input.hidden=true;
  const btn=(label,fn)=>{const b=el('button',label);b.type='button';b.style.cssText='display:block;width:100%;min-height:46px;margin:9px 0;border:1px solid #c5d9c9;border-radius:10px;background:#205e40;color:white;font:750 15px system-ui';b.onclick=fn;return b};
@@ -66,23 +66,8 @@ async function checkIdentity(){
 function installEntry(){
  const root=document.getElementById('nv3071-vincular-inicio');
  if(!root)return;
- let done=false;try{done=completed()}catch{}
- // El enlace privado sigue siendo obligatorio. No se concede identidad desde esta pantalla.
- root.hidden=!standalone()&&!read(PAIR);
- if(root.hidden)return;
  const field=document.getElementById('nv3071-link'),note=document.getElementById('nv3071-notice'),go=document.getElementById('nv3071-go');
  if(!field||!note||!go)return;
- const count=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB.length:0;
- const catalog=count>1000?' · Catálogo completo: '+count.toLocaleString('es-MX')+' artículos.':' · Catálogo completo no confirmado ('+count+' artículos cargados).';
- async function verify(){
-  note.textContent='Comprobando caja e inventario…';
-  let result;try{result=await checkIdentity()}catch{result={ok:false,detail:'No se pudo leer la vinculación local.'}}
-  note.textContent=result.detail+catalog;
-  if(result.ok){root.hidden=true;window.NAVARRO_INVENTARIO_V22?.recargarTodo?.();window.NAVARRO_CENTRO_AMPLIADO_V27?.refresh?.();}
-  else{root.hidden=false;root.open=true;}
- }
- document.getElementById('nv3071-check')?.addEventListener('click',verify);
- if(read(PAIR)||done)verify();
  go.addEventListener('click',()=>{try{const value=field.value.trim();parse(value);launch(value,true);field.value='';note.textContent=''}catch(e){note.textContent=e.message||'Pega el enlace privado completo.'}});
  document.getElementById('nv3071-paste')?.addEventListener('click',async()=>{try{field.value=await navigator.clipboard.readText();note.textContent='Enlace pegado. Pulsa Continuar.'}catch{field.focus();note.textContent='Mantén presionado el campo y selecciona Pegar.'}});
 }
