@@ -10,7 +10,7 @@ const fixed=()=>permitted()&&fixedMedia.matches&&linked();
 const api=()=>window.NAVARRO_COBRO_RAPIDO_V3079;
 const linked=()=>api()?.linked?.()===true&&window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true; // permisos originales intactos
 // La prueba visual no otorga identidad ni permisos de caja.
-const permitted=()=>phone()&&new URL(location.href).searchParams.get('atajos')!=='0';
+const permitted=()=>phone()&&linked()&&new URL(location.href).searchParams.get('atajos')!=='0';
 const active=()=>permitted()&&root.classList.contains('nv3097-trial');
 const modalSelector='dialog[open],.nv3079-modal,#nav-cart-quantity-overlay:not([hidden]),#nv23-mask:not([hidden]),#nv25-edit-mask:not([hidden]),#nv-history-overlay:not([hidden]),#nav-scan-overlay:not([hidden]),#nv3073-draft-overlay:not([hidden]),#nv26-sheet:not([hidden])';
 const visible=n=>!!n&&!n.hidden&&!n.closest('[hidden],[inert]')&&!!n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'&&getComputedStyle(n).display!=='none';
@@ -40,7 +40,7 @@ desktopReturns.addEventListener('click',()=>{
  if(locked()||$('drawer')?.classList.contains('open')){alert('Cierra el carrito o espera a que termine la operación de caja.');return}
  returnsPreview();
 });
-const top=el('div',null,bar);top.className='nv3097-top';const modeLabel=el('span','Atajos rápidos',top);
+const top=el('div',null,bar);top.className='nv3097-top';el('span','Atajos rápidos · Caja vinculada',top);
 const grid=el('div',null,bar);grid.className='nv3097-grid';
 const help=el('p','Toca ⋯ en una ficha para consultar sus acciones.',bar);help.style.cssText='font:12px/1.4 system-ui;margin:5px 7px 1px;color:#e1f3e5';
 const menu=el('div',null,document.body);menu.id='nv3097-menu';menu.hidden=true;
@@ -157,9 +157,9 @@ window.addEventListener('click',e=>{
 let lastFixed=false;
 function refresh(){
  desktopReturns.hidden=phone()||!linked();
- const allow=permitted(),was=active();root.classList.toggle('nv3097-trial',allow);bar.hidden=!allow;
- if(!allow){root.classList.remove('nv3118-fixed');bottom.hidden=true;lastFixed=false;cancelHold();guard=null;closeMenu();return}
- const isLinked=linked();returnsBar.hidden=!isLinked;const label=isLinked?'Atajos rápidos · Caja vinculada':'Atajos rápidos · Invitado';if(modeLabel.textContent!==label)modeLabel.textContent=label;
+ const allow=permitted(),was=root.classList.contains('nv3097-trial');root.classList.toggle('nv3097-trial',allow);bar.hidden=!allow;
+ if(!allow){root.classList.remove('nv3118-fixed');bottom.hidden=true;lastFixed=false;cancelHold();guard=null;closeMenu(false);if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();return}
+ returnsBar.hidden=false;
  root.classList.toggle('nv3118-fixed',fixed());bottom.hidden=!fixed();
  if(!was||fixed()!==lastFixed){lastFixed=fixed();addCardActions();if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();}
  const value=money(api()?.subtotal?.()||0);if(amount.textContent!==value)amount.textContent=value;
