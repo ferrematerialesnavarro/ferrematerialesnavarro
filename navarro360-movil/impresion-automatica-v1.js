@@ -760,10 +760,11 @@ function persistReturn(key,value){
 }
 async function stageReturn(rows){
  const ctx=folioContext();if(!ctx)throw Error('Vincula esta caja.');
+ if(!navigator.locks)throw Error('Abre NAVARRO en un navegador actualizado para aplicar la devolución.');
  const key=returnKey(ctx),prior=storedReturn(key);
  if(prior)throw Error('Ya hay una devolución pendiente en esta caja.');
  const ready=await returnPost(ctx,{action:'check'});
- if(!ready.cartReady||!ready.byProductReady||ready.box!==ctx.box||ctx.box!=='COMPUTADORA')throw Error('La recepción de devoluciones está desactivada.');
+ if(!ready.cartReady||!ready.byProductReady||ready.box!==ctx.box)throw Error('La recepción de devoluciones está desactivada.');
  buildTicket();
  persistReturn(key,{id:crypto.randomUUID(),rows,version:saleVersion()});
  window.dispatchEvent(new Event('navarro:devolucion-carrito'));
@@ -858,7 +859,7 @@ async function cashReturn(rows){
    requireNoOfflineClose();
    const state=await returnPost(ctx,{action:'check'});
    if(!state.cashReady||state.box!==ctx.box)throw Error('La recepción de efectivo está desactivada.');
-   if(ctx.box!=='COMPUTADORA'||(!state.pilot&&!state.byProductReady))throw Error('Devoluciones reales aún no están habilitadas en esta caja.');
+   if(!state.byProductReady&&!(ctx.box==='COMPUTADORA'&&state.pilot))throw Error('Devoluciones reales aún no están habilitadas en esta caja.');
    if(state.pilot?.used)throw Error('La prueba ya tiene un folio. No vuelvas a devolver efectivo.');
    if(!rows.length)throw Error('Agrega al menos un producto.');
    const total=rows.reduce((n,r)=>n+Math.round(r.qtyMilli*r.unitCents/1000),0);
