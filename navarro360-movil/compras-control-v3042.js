@@ -56,7 +56,7 @@ const boxes=['COMPUTADORA','PABLO','DIANA','GOLI'],prefix='navarro-compras-v3042
 function box(){const a=window.NAVARRO_CENTRO_AMPLIADO_V27?.estado?.(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();return a?.autorizado===true&&i?.reconocido&&a.caja===i.caja&&boxes.includes(a.caja)?a.caja:null}
 const blank=()=>({suppliers:[],products:{},settings:{min:5,target:10},history:[]});
 function load(b){try{const x=JSON.parse(localStorage.getItem(prefix+b)||'null');return x&&Array.isArray(x.suppliers)&&x.products&&x.settings&&Array.isArray(x.history)?x:blank()}catch{return blank()}}
-function save(b,x){if(box()!==b)throw Error('La caja cambió. Vuelve a abrir Compras.');const raw=JSON.stringify(x);localStorage.setItem(prefix+b,raw);if(localStorage.getItem(prefix+b)!==raw)throw Error('No se pudo guardar.')}
+function save(b,x){if(box()!==b)throw Error('La caja cambió. Vuelve a abrir Compras.');const raw=JSON.stringify(x);localStorage.setItem(prefix+b,raw);if(localStorage.getItem(prefix+b)!==raw)throw Error('No se pudo guardar.');window.dispatchEvent(new Event('navarro:costo-ficha-cambio'));}
 
 /* El almacenamiento privado de altas no depende de que exista el panel administrativo. */
 function altaIdentity(){
@@ -74,6 +74,18 @@ function privateRead(b){
  if(!x||!Array.isArray(x.suppliers)||!x.products||typeof x.products!=='object'||Array.isArray(x.products)||!x.settings||!Array.isArray(x.history)||x.suppliers.some(y=>!y||typeof y.id!=='string'||typeof y.name!=='string'))throw Error('Los datos privados requieren revisión; no se sobrescribieron.');
  return x;
 }
+function costoFicha(code){
+ const identity=altaIdentity();
+ if(!identity||!c.validCode(code))throw Error('Caja vinculada requerida.');
+ const value=privateRead(identity.box).products[code]?.cost;
+ return {cents:c.validCents(value)?value:null,key:identity.key};
+}
+function guardarCostoFicha(code,cents,expected){
+ if(!expected?.key||altaIdentity()?.key!==expected.key)throw Error('La caja cambió. Vuelve a abrir la ficha.');
+ if(!c.validCents(cents))throw Error('Escribe un costo válido mayor a cero.');
+ if(costoFicha(code).cents!==expected.cents)throw Error('El costo cambió. Cierra y abre la ficha para revisar el valor actual.');
+ return altaPrivada(code,cents,'','',expected.key);
+}
 function proveedoresAlta(){const i=altaIdentity();if(!i)return [];try{return privateRead(i.box).suppliers.map(s=>({id:s.id,name:s.name}))}catch{return []}}
 function altaPrivada(code,cost,supplier,newName,expectedKey=null,retry=false){
  const identity=altaIdentity();if(!identity||expectedKey!==null&&identity.key!==expectedKey)throw Error('Caja sin autorización para guardar el costo.');
@@ -89,9 +101,10 @@ function altaPrivada(code,cost,supplier,newName,expectedKey=null,retry=false){
  if(altaIdentity()?.key!==identity.key)throw Error('La caja cambió.');
  const raw=JSON.stringify(d);localStorage.setItem(prefix+b,raw);
  if(localStorage.getItem(prefix+b)!==raw)throw Error('No se confirmó el guardado del costo.');
+ window.dispatchEvent(new Event('navarro:costo-ficha-cambio'));
  return true;
 }
-window.NAVARRO_COMPRAS_V3042=Object.freeze({render:()=>{},altaPrivada,proveedoresAlta});
+window.NAVARRO_COMPRAS_V3042=Object.freeze({render:()=>{},altaPrivada,proveedoresAlta,costoFicha,guardarCostoFicha,cajaCosto:()=>altaIdentity()?.box||null});
 if(!sec)return;
 
 const money=n=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(n/100);
@@ -232,6 +245,6 @@ window.addEventListener('navarro:precio-oficial-confirmado',e=>{
  const b=box(),x=e.detail;if(!b||!x||x.box!==b||!c.validCode(x.code)||!c.validCents(x.before)||!c.validCents(x.after)||x.before===x.after||typeof x.id!=='string')return;
  try{const d=load(b);if(d.history.some(r=>r.id===x.id))return;d.history=[x,...d.history].slice(0,500);save(b,d)}catch{message('Cambio de precio confirmado, pero no se pudo guardar el historial local.')}
 });
-window.NAVARRO_COMPRAS_V3042=Object.freeze({render,altaPrivada,proveedoresAlta});render();
+window.NAVARRO_COMPRAS_V3042=Object.freeze({render,altaPrivada,proveedoresAlta,costoFicha,guardarCostoFicha,cajaCosto:()=>altaIdentity()?.box||null});render();
 setInterval(()=>{if(sec.dataset.v27Active==='yes'&&!$('nv26-sheet')?.hidden){const b=box();if(b!==lastBox)render()}},2000);
 })();
