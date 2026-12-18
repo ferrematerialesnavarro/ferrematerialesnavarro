@@ -167,6 +167,9 @@ function init(){
  const familyQuery=el('input','nv3223-urrea-query',null,familyField);familyQuery.type='search';familyQuery.autocomplete='off';familyQuery.maxLength=90;familyQuery.placeholder='Nombre, modelo o código de barras';familyQuery.setAttribute('aria-label','Buscar en catálogo Urrea y sus marcas');
  const familyResults=el('div','nv3223-urrea-results',null,familyLookup);familyResults.className='nv3223-urrea-results';
  const familyHint=el('p',null,null,familyLookup);familyHint.setAttribute('role','status');
+ const familyEvidence=el('a','nv3224-urrea-source','Ver ficha de la clave',familyLookup);familyEvidence.hidden=true;familyEvidence.target='_blank';familyEvidence.rel='noopener noreferrer';
+ const setFamilyEvidence=url=>{familyEvidence.hidden=!url;if(url)familyEvidence.href=url;else familyEvidence.removeAttribute('href');};
+
  let familySearchId=0;
  css.textContent+=' #nv3223-urrea:not([hidden]){background:#f1f8f3;border:1px solid #c9dbce;border-radius:10px;padding:10px;margin:8px 0}#nv3223-urrea h4{margin:0 0 5px}#nv3223-urrea-results{display:grid;gap:5px}#nv3223-urrea-results button{width:100%;text-align:left}#nv3223-urrea p{margin:5px 0}';
 
@@ -304,9 +307,10 @@ function init(){
  }
  function switchCategory(value){
   if(!keepManual())return false;
-  active=value;familySearchId++;familyBrand.value='';familyQuery.value='';familyResults.replaceChildren();familyHint.textContent='';copyArea.hidden=true;copyArea.value='';preview.open=false;notice.textContent='';paintManual();return true;
+  active=value;familySearchId++;familyBrand.value='';familyQuery.value='';familyResults.replaceChildren();familyHint.textContent='';setFamilyEvidence('');copyArea.hidden=true;copyArea.value='';preview.open=false;notice.textContent='';paintManual();return true;
  }
  for(const [key,node] of Object.entries(inputs))node.addEventListener(key==='unit'?'change':'input',()=>{
+  if(node===description||node===supplierCode)setFamilyEvidence('');
   if(keepManual())msg('Borrador guardado en este dispositivo.');render();
  });
  manualAdd.onclick=()=>{
@@ -317,7 +321,7 @@ function init(){
    const text=noteApi().assignedSupplierLine(providerLabels.get(active),manualValues());
    const sections={...local.sections};delete sections[active];
    save({...local,sections,queue:[...local.queue,{id:crypto.randomUUID(),text}]});
-   paintManual();msg('Guardado en '+providerLabels.get(active)+' · pendiente de sincronizar');description.focus();render();void sync();
+   paintManual();setFamilyEvidence('');msg('Guardado en '+providerLabels.get(active)+' · pendiente de sincronizar');description.focus();render();void sync();
   }catch(e){msg(e.message,true)}
  };
  function hitLink(a,url,enabled){
@@ -606,17 +610,17 @@ function init(){
  const catalogSearchText=raw=>String(raw||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\s|]+/g,' ').trim();
  const catalogSources=new Set(['miautoparte.com','dicalidad.com.mx','urrea.mx','fmodelo.com','www.elferretero.com.mx','medios.urrea.com']);
  function loadOrderIndex(){
-  return orderIndex??=(fetch('./faltantes-urrea-indice-v2.json',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Índice no disponible');return r.json()}).then(rows=>{
+  return orderIndex??=(fetch('./faltantes-urrea-indice-v3.json',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Índice no disponible');return r.json()}).then(rows=>{
    if(!Array.isArray(rows)||rows.length>10000)throw Error('Índice no válido');
    const map=new Map();
    for(const x of rows){
-    if(!Array.isArray(x)||x.length!==5||!x.every(v=>typeof v==='string'))continue;
-    const [code,key,brand,name,source]=x,ean=asEAN(code);
+    if(!Array.isArray(x)||![5,6].includes(x.length)||!x.every(v=>typeof v==='string'))continue;
+    const [code,key,brand,name,source,storeName='']=x,ean=asEAN(code);
     if(!ean||!asOrderKey(key)||!['DICA','URREA','SURTEK','FOY','STANZA'].includes(brand)||!supplierName(name)||name.length>150||source.length>350)continue;
     let url;try{url=new URL(source)}catch{continue}
     if(url.protocol!=='https:'||!catalogSources.has(url.hostname)||url.username||url.password||url.port)continue;
     if(map.has(ean)){map.set(ean,null);continue;}
-    map.set(ean,{ean,key,brand,name,url:url.href});
+    map.set(ean,{ean,key,brand,name,storeName:supplierName(storeName)&&storeName.length<=150?storeName:'',url:url.href});
    }
    return map;
   }).catch(()=>{orderIndex=null;return null;}));
@@ -624,29 +628,44 @@ function init(){
  async function searchFamilyCatalog(){
   const n=++familySearchId,q=catalogSearchText(familyQuery.value),section=active,brand=familyBrand.value;
   const provider=providerLabels.get(section),allowed=familyGroup(provider||'');
-  familyResults.replaceChildren();familyHint.textContent='';
+  familyResults.replaceChildren();familyHint.textContent='';setFamilyEvidence('');
   if(!allowed.length||q.length<2)return;
   familyHint.textContent='Buscando…';
   const map=await loadOrderIndex();
   if(n!==familySearchId||active!==section||!d.open)return;
   if(!map){familyHint.textContent='No se pudo consultar el catálogo. Puedes escribir la clave confirmada del fabricante.';return;}
-  const exactBar=asEAN(q);
-  const barcodeInput=/^\d{12,14}$/.test(q);
+  const formatted=q.replace(/[\s-]+/g,'');
+  const barcodeInput=/^\d{12,14}$/.test(formatted);
+  const exactBar=barcodeInput?asEAN(formatted):'';
   const model=asOrderKey(q);
-  const terms=q.split(' ');
+  const normalizeWords=value=>catalogSearchText(value).replace(/½|\b1\s*[/-]\s*2\b/g,' media ').replace(/¾|\b3\s*[/-]\s*4\b|\btres cuartos\b/g,' cuartos ').replace(/[.,;:"”']/g,' ').trim().split(/\s+/).filter(t=>t&&!['de','del','para','la','el','las','los','en','un','una','pulgada','pulgadas'].includes(t));
+  const terms=normalizeWords(q);
+  const nameScore=x=>{
+   if(model&&x.key===model)return 4;
+   if(!terms.length)return 0;
+   const local=normalizeWords(x.storeName+' '+x.brand),official=normalizeWords(x.name+' '+x.brand+' '+x.key);
+   const has=(words,t)=>words.some(w=>w===t||(t.length>=5&&(w===t+'s'||t===w+'s')));
+   const combined=[...local,...official];
+   if(x.storeName&&terms.every(t=>has(local,t)))return 3;
+   if(terms.every(t=>has(official,t)))return 2;
+   if(terms.every(t=>has(combined,t)))return 1;
+   const tail=terms.at(-1);
+   return /^[a-z]{3,}$/.test(tail)&&terms.slice(0,-1).every(t=>has(combined,t))&&combined.some(w=>w.startsWith(tail))?0.5:0;
+  };
   const fits=x=>!!x&&allowed.includes(x.brand)&&(!brand||x.brand===brand);
-  const matches=barcodeInput?(exactBar&&fits(map.get(exactBar))?[map.get(exactBar)]:[]):[...map.values()].filter(x=>fits(x)&&((model&&x.key===model)||terms.every(t=>catalogSearchText(x.name+' '+x.brand+' '+x.key).includes(t))))
-    .sort((a,b)=>Number(b.key===model)-Number(a.key===model)||a.name.localeCompare(b.name,'es-MX')).slice(0,10);
+  const matches=barcodeInput?(exactBar&&fits(map.get(exactBar))?[map.get(exactBar)]:[]):[...map.values()].filter(fits).map(row=>({row,score:nameScore(row)})).filter(x=>x.score)
+    .sort((a,b)=>b.score-a.score||a.row.name.localeCompare(b.row.name,'es-MX')).slice(0,10).map(x=>x.row);
   familyHint.textContent=matches.length?'Elige la medida y el modelo. Solo se agrega a la nota para el proveedor.':'Sin coincidencia verificada. Escribe la clave del fabricante si la conoces.';
   for(const found of matches){
-   const b=el('button',null,found.brand+' · '+found.key+' · '+found.name,familyResults);b.type='button';
+   const b=el('button',null,found.brand+' · '+found.key+' · '+(found.storeName||found.name),familyResults);b.type='button';
    b.onclick=()=>{
     if(active!==section||!sameDevice(ctx||{})||!local||conflict||local.clear)return;
     const previous=manualValues();
     if(!previous.qty||previous.code&&previous.code!==found.key)manualQty.value='1';
-    unit.value='pzas.';description.value=found.name;supplierCode.value=found.key;
+    const label=found.storeName||found.name;
+    unit.value='pzas.';description.value=(brandOf(label)?label:found.brand+' '+label).slice(0,160);supplierCode.value=found.key;
     if(!keepManual()){for(const [k,v] of Object.entries(previous))inputs[k].value=v;return;}
-    familyResults.replaceChildren();familyHint.textContent='Modelo '+found.key+' seleccionado. Revisa la cantidad antes de guardar.';
+    familyResults.replaceChildren();familyHint.textContent='Modelo '+found.key+' seleccionado. Revisa la cantidad antes de guardar.';setFamilyEvidence(found.url);
     familyQuery.value='';familySearchId++;render();manualQty.focus();manualQty.select();
    };
   }
@@ -810,7 +829,9 @@ function init(){
    const matches=line=>{
     if(key){
      const row=noteApi()?.assignedSupplier?.(line);
-     return !!row&&row.code===key&&supplierKey(row.supplier)===supplierKey(supplier);
+     if(!row||row.code!==key||supplierKey(row.supplier)!==supplierKey(supplier))return false;
+     const previousBrand=brandOf(row.description),thisBrand=brandOf(name);
+     return !previousBrand||!thisBrand||previousBrand===thisBrand;
     }
     return line===text||(text===tagged&&sameProvider(line))||
     ((!!exact||text===marked)&&(line===fallback||line.startsWith('NAVARRO-TARJETA | '+code+' | ')))||
