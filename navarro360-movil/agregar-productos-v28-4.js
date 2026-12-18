@@ -85,9 +85,10 @@
   '</select></label>',
   '<label>Unidad de venta<select name="unit" required><option value="pieza">Pieza</option><option value="metro">Metro</option><option value="kilo">Kilo</option><option value="litro">Litro</option></select></label>',
   '<section id="nv28-image" class="nv23-wide" aria-label="Fotografía del producto"><h3>📷 Fotografía del producto</h3>',
-  '<p class="nv28-note">Primero buscamos imágenes de uso libre que puedan coincidir con tu producto. Confirma la presentación y medida antes de elegir.</p>',
+  '<p class="nv28-note">Agrega la marca o clave del empaque si la tienes. Así podemos distinguir modelos y medidas.</p>',
+  '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><label>Marca (opcional)<input id="nv28-brand" maxlength="35" autocomplete="off" placeholder="Ej. DICA"></label><label>Modelo o clave (opcional)<input id="nv28-model" maxlength="30" autocomplete="off" placeholder="Ej. 3401CV"></label></div>',
   '<div class="nv28-actions">',
-   '<button type="button" id="nv28-search">🔎 Recomendar fotos por nombre</button>',
+   '<button type="button" id="nv28-search">🔎 Buscar foto del producto</button>',
    '<button type="button" id="nv28-camera-button">📷 Tomar foto</button>',
    '<button type="button" id="nv28-gallery-button">🖼️ Elegir de galería</button>',
   '</div>',
@@ -96,7 +97,7 @@
   '<p id="nv28-photo-message" class="nv28-note" role="status" aria-live="polite">Foto opcional. Busca recomendaciones cuando las necesites.</p>',
   '<div id="nv28-results" class="nv28-grid" hidden></div>',
   '<div id="nv28-selected" hidden><img alt="Vista previa de la foto seleccionada"><div><strong>Foto seleccionada</strong><p id="nv28-selected-source"></p><button type="button" id="nv28-clear" style="padding:7px;border:1px solid #adc7ba;border-radius:8px;background:white;color:#234">Cambiar foto</button></div></div>',
-  '<p class="nv28-note">La recomendación puede no corresponder al producto exacto. Se muestran solo resultados CC0 o de dominio público; la imagen no se guarda hasta que confirmes el alta.</p>',
+  '<p class="nv28-note">Revisa el empaque, modelo y medida. Solo se muestran fotos de NAVARRO y fotos libres con coincidencias; tú eliges cuál vincular.</p>',
   '</section>',
   '<div id="nv23-actions" class="nv23-wide"><button id="nv23-cancel" type="button">Cancelar</button><button id="nv23-save" type="submit">Guardar producto</button></div>',
   '</form><p id="nv23-state" role="status" aria-live="polite"></p></div>'
@@ -174,11 +175,100 @@
  const nv28Info=mask.querySelector('#nv28-photo-message');
  const nv28Selected=mask.querySelector('#nv28-selected');
  let nv28Data='',nv28Source='',nv28SearchKey='',nv28Searching=false,nv28Seq=0;
- const nv28Word=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
- const nv28Stop=new Set(['de','del','la','el','y','con','para','por','pieza','piezas','kg','mm','cm','mt','mts','marca','color','modelo','tipo','un','una','al','los','las']);
- const nv28Translate={codo:'elbow',tubo:'pipe',cemento:'cement',varilla:'rebar',tornillo:'screw',clavo:'nail',manguera:'hose',valvula:'valve',llave:'faucet',pintura:'paint',cable:'wire',ladrillo:'brick',azulejo:'tile',lavabo:'sink',tarja:'sink',martillo:'hammer',pegamento:'glue'};
- const nv28Tokens=s=>nv28Word(s).split(' ').filter(w=>w.length>2&&!nv28Stop.has(w));
- const nv28BrandNames=['cemex','truper','pretul','foset','hermex','volteck','fiero','polimex','calidra','bajaj'];
+
+ const nv28BrandNames=new Set(('cemex truper pretul foset hermex volteck fiero polimex calidra bajaj urrea dica surtek foy coflex igoto perdura fermany rotoplas makita bosch dewalt stanley philips dexter kley moen helvex rugo evans iusa argos kobrex tecnolite comex berel sika estwing milwaukee makita akron gesa catusa tuboplus durman genebre fleximatic resistol wd40').split(' '));
+ const nv28Stop=new Set('a al articulo con de del el en foto fotografia imagen la las los marca modelo mod para pieza piezas por producto un una y'.split(' '));
+ const nv28VariantsLex=[['pvc','cpvc','pex','ppr'],['blanco','negro','gris','rojo','verde','amarillo','azul','naranja','transparente','cafe'],['macho','hembra'],['roscado','soldable','pegable','compresion'],['recto','angular'],['satinado','brillante','mate'],['inoxidable','galvanizado','cobre','bronce','laton','aluminio'],['giro','vuelta'],['entrada','salida']];
+ const nv28Plain=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const nv28Lex=s=>nv28Plain(s)
+  .replace(/(\d)\s*(?:["″”]|´´|'')/g,'$1 pulg ')
+  .replace(/\bpulgadas?\b|\bpulg\.?/g,'pulg')
+  .replace(/\b(?:de\s+)?media(?=\s+pulg|\s+(?:dica|urrea|coflex|foset)\b|\s*$)/g,'1/2')
+  .replace(/\btres\s+cuartos\b|\b3\s+cuartos\b/g,'3/4')
+  .replace(/\bcuarto\s+de\s+vuelta\b/g,'1/4 vuelta')
+  .replace(/\bmid\.?\b/g,'medio')
+  .replace(/½/g,' 1/2 ').replace(/¼/g,' 1/4 ').replace(/¾/g,' 3/4 ')
+  .replace(/(\d)\s*\/\s*(\d)/g,'$1/$2')
+  .replace(/(\d),(\d)/g,'$1.$2').replace(/\b(?:jpeg|jpg|png|webp)\b/g,' ')
+  .replace(/\b(centimetros?|milimetros?|metros?|litros?|mililitros?|kilogramos?)\b/g,w=>w.startsWith('centi')?'cm':w.startsWith('milim')?'mm':w.startsWith('milil')?'ml':w.startsWith('metr')?'m':w.startsWith('litr')?'l':'kg')
+  .replace(/([0-9])\s*(mm|cm|ml|m|l|kg|g|pulg|v|w|hp|aw[g])\b/g,'$1 $2')
+  .replace(/[^a-z0-9./]+/g,' ').trim().split(/\s+/).map(w=>w.replace(/^[./]+|[./]+$/g,'')).filter(Boolean);
+ function nv28Model(raw){
+  return nv28Plain(raw).trim().replace(/[^a-z0-9./_-]+/g,'').slice(0,30);
+ }
+ function nv28Commercial(raw){
+  const code=String(raw||'').trim();if(!/^(?:\d{8}|\d{12,14})$/.test(code)||/^0+$/.test(code)||/^777700/.test(code)||/^2\d{12}$/.test(code)||/^2\d{11}$/.test(code))return '';
+  let sum=0;for(let i=code.length-2,f=3;i>=0;i--,f=4-f)sum+=Number(code[i])*f;
+  return (10-sum%10)%10===Number(code.at(-1))?code:'';
+ }
+ function nv28Profile(name,barcode,rawModel,rawBrand){
+  const lex=nv28Lex(name), model=nv28Model(rawModel),
+   brandText=nv28Lex(String(rawBrand||'').slice(0,35)).join(' '),
+   brands=new Set(brandText?brandText.split(' '):lex.filter(w=>nv28BrandNames.has(w))),
+   pins=new Set(lex.filter(w=>/^\d+(?:[./]\d+)?$/.test(w)||/(?=.*[a-z])(?=.*\d)/.test(w))),
+   specs=nv28Specs(lex),
+   words=[...new Set(lex.filter(w=>/^[a-z]{3,}$/.test(w)&&!nv28Stop.has(w)&&!brands.has(w)))];
+  return {name,barcode:nv28Commercial(barcode),model,brands,pins,specs,words,lex};
+ }
+ function nv28Specs(lex){
+  const units=new Set(['mm','cm','ml','m','l','kg','g','pulg','v','w','hp','awg','grados']);
+  const out={};
+  for(let i=0;i<lex.length;i++){
+   const w=lex[i];if(!/^\d+(?:[./]\d+)?$/.test(w))continue;
+   let unit=units.has(lex[i+1])?lex[i+1]:w.includes('/')?'pulg':'';
+   if(!unit)continue;let value=w;
+   if(i>0&&w.includes('/')&&/^\d+$/.test(lex[i-1]))value=lex[i-1]+' '+w;
+   if(i>1&&w.includes('/')&&lex[i-1]==='y'&&/^\d+$/.test(lex[i-2]))value=lex[i-2]+' '+w;
+   (out[unit]??=new Set()).add(value);
+  }
+  return out;
+ }
+ function nv28ContainsModel(raw,model){
+  if(!model)return false;
+  const t=nv28Plain(raw).replace(/\.(?:jpe?g|png|webp)\b/g,' ');
+  if(t.split(/[^a-z0-9./_-]+/).some(w=>w===model||w.replace(/[._/-]/g,'')===model.replace(/[._/-]/g,'')))return true;
+  const parts=model.split(/[._/-]+/).filter(Boolean);if(parts.length<2)return false;
+  return t.replace(/[^a-z0-9]+/g,' ').includes(' '+parts.join(' ')+' ')||(' '+t.replace(/[^a-z0-9]+/g,' ').trim()+' ').includes(' '+parts.join(' ')+' ');
+ }
+ function nv28Rank(p,profile){
+  const labels=(Array.isArray(p.tags)?p.tags.map(x=>String(x?.name||'')):[]).slice(0,40);
+  const title=String(p.title||'').slice(0,240), evidence=[title,...labels].join(' '),
+   titleLex=nv28Lex(title), lex=nv28Lex(evidence), set=new Set(lex);
+  const exactCode=!!profile.barcode&&(String(p.code||'')===profile.barcode||evidence.split(/\D+/).includes(profile.barcode));
+  const exactModel=nv28ContainsModel(evidence,profile.model), knownBrand=profile.brands.size>0, brandMatch=knownBrand&&[...profile.brands].every(b=>set.has(b));
+  if(knownBrand&&titleLex.some(b=>nv28BrandNames.has(b)&&!profile.brands.has(b)))return null;
+  const specs=nv28Specs(titleLex);
+  for(const [unit,needed] of Object.entries(profile.specs)){
+   if(specs[unit]&&([...specs[unit]].some(v=>!needed.has(v))||[...needed].some(v=>!specs[unit].has(v))))return null;
+   if(!specs[unit]&&!exactCode&&!exactModel)return null;
+  }
+  for(const group of nv28VariantsLex){
+   const required=group.filter(t=>profile.lex.includes(t)), offered=group.filter(t=>titleLex.includes(t));
+   if(required.length&&offered.some(t=>!required.includes(t)))return null;
+  }
+  // Explicit size/model tags can support a result, but do not override contradictions in the title.
+  if(profile.model&&!exactCode&&!exactModel)return null;
+  if(exactCode)return {points:300+(brandMatch?15:0),kind:'code'};
+  if(knownBrand&&!brandMatch)return null;
+  const core=profile.words.filter(w=>set.has(w)).length;
+  const titleCore=profile.words.filter(w=>titleLex.includes(w)).length;
+  if(exactModel&&brandMatch&&core>=Math.min(1,profile.words.length)){
+   if([...profile.pins].some(p=>!set.has(p))&&Object.keys(profile.specs).length)return null;
+   return {points:230+titleCore,kind:'model'};
+  }
+  if(exactModel&&!knownBrand&&titleCore>=2&&(!profile.pins.size||[...profile.pins].every(p=>set.has(p))))return {points:190+titleCore,kind:'detail'};
+  if(!profile.words.length||core!==profile.words.length||titleCore<Math.min(2,profile.words.length))return null;
+  if([...profile.pins].some(p=>!set.has(p)))return null;
+  if(!knownBrand&&profile.words.length<2&&!profile.pins.size)return null;
+  if(!profile.pins.size&&!Object.keys(profile.specs).length&&Object.keys(specs).length)return null;
+  return {points:90+core*3+(brandMatch?18:0)+profile.pins.size*4,kind:'detail'};
+ }
+ const nv28Reason=p=>p.kind==='code'?'Código coincidente':p.kind==='model'?'Marca y modelo coinciden':'Nombre y detalles coinciden';
+ const nv28ExactQuery=(p,quote='"')=>{
+  const model=p.model?quote+p.model+quote:'', code=p.barcode?quote+p.barcode+quote:'';
+  return [code,model,p.name,[...p.brands].filter(b=>!p.lex.includes(b)).join(' ')].filter(Boolean).join(' ').slice(0,180);
+ };
+
  function nv28SafeUrl(value){
   try{
    const u=new URL(String(value||''));
@@ -198,26 +288,10 @@
  function nv28Reset(){
   ++nv28Seq;photoPending=false;nv28Preview('','');nv28Results.replaceChildren();nv28Results.hidden=true;nv28LocalGrid.replaceChildren();nv28Local.hidden=true;
   nv28SearchKey='';nv28Searching=false;nv28Search.disabled=false;nv28Gallery.value='';nv28Camera.value='';
+  nv28ModelField.value='';nv28BrandField.value='';nv28IdentityKey=nv28Key();nv28UpdateGoogle();
   nv28Notice('Foto opcional. Busca recomendaciones cuando las necesites.');
  }
- function nv28PhotoScore(photo,rawName){
-  const wordlist=nv28Tokens(rawName).filter(w=>!/^\d+$/.test(w));
-  const other=nv28Tokens(String(photo.title||'')+' '+(Array.isArray(photo.tags)?photo.tags.map(t=>t.name||'').join(' '):''));
-  const syn={flexo:['flexometro','tape','measure','cinta'],flexometro:['flexo','measure','tape','cinta'],
-   llavero:['keychain','keyring'],cinta:['tape','measure','flexometro'],candado:['padlock','lock'],
-   combinacion:['combination'],lija:['sandpaper'],broca:['drill'],tubo:['pipe'],cemento:['cement'],
-   manguera:['hose'],clavo:['nail'],valvula:['valve'],tornillo:['screw'],foco:['light','bulb'],
-   lampara:['lamp'],pintura:['paint'],pegamento:['glue'],alambre:['wire'],cable:['wire'],
-   llave:['faucet','tap'],codo:['elbow'],martillo:['hammer']};
-  let score=0,core=0;
-  const brand=new Set(['cemex','truper','pretul','foset','hermex','volteck','fiero','polimex','calidra','master']);
-  for(const word of wordlist){
-   const variants=[word,nv28Translate[word],...(syn[word]||[])].filter(Boolean);
-   const matched=other.some(t=>variants.some(v=>t===v||v.length>=4&&t.startsWith(v)||t.length>=4&&v.startsWith(t)));
-   if(matched){score+=brand.has(word)?1:2;if(!brand.has(word))core++;}
-  }
-  return core?score:0;
- }
+
  function nv28ChooseFile(input,source){
   const file=input.files?.[0];if(!file)return;
   nv28Results.hidden=true;nv28Local.hidden=true;
@@ -265,11 +339,13 @@
   if(busy)return;
   const remote=[p.thumbnail,p.url].map(nv28SafeUrl).filter(Boolean);
   if(!remote.length)return nv28Notice('No hay una fotografía válida. Elige cámara o galería.');
-  if(p.source==='navarro'&&!confirm('Es una foto de otro artículo: '+p.title+'. ¿Es realmente igual al producto que estás agregando?'))return;
+  if(p.searchKey!==nv28Key()||!nv28Rank(p,nv28Current()))return nv28Notice('Cambiaron los datos. Vuelve a buscar la foto de este producto.');
+  if(!confirm('¿La foto coincide con el modelo, medida y presentación del producto?\n\n'+String(p.title||'').slice(0,100)))return;
   nv28Notice('Preparando la foto seleccionada...');const seq=++nv28Seq;photoPending=true;nv28Searching=false;
   for(const u of remote){
    try{
     const jpeg=await nv28FromWeb(u);if(seq!==nv28Seq||mask.hidden)return;
+    if(p.searchKey!==nv28Key()){photoPending=false;return nv28Notice('Cambiaron los datos. Vuelve a buscar la foto.');}
     nv28Preview(jpeg,(p.source==='navarro'?'Catálogo NAVARRO · '+p.code:p.source==='commons'?'Wikimedia Commons':'Openverse')+' · '+String(p.title||'Imagen libre').slice(0,80)+' · '+String(p.license||'').toUpperCase());
     nv28Results.hidden=true;
     nv28Notice('✓ Fotografía recomendada seleccionada. Comprueba que coincida con tu producto antes de guardar.');photoPending=false;smart.persist();
@@ -278,15 +354,15 @@
   }
   if(seq===nv28Seq){photoPending=false;nv28Notice('La fuente no permite importar esta imagen al iPhone. Prueba otra recomendación o usa Tomar foto / Galería.')}
  }
- function nv28RenderPhotos(list,name){
+ function nv28RenderPhotos(list){
   nv28Results.replaceChildren();nv28Results.hidden=!list.length;
-  for(const [i,p] of list.entries()){
+  for(const p of list){
    const card=document.createElement('button');card.type='button';card.className='nv28-option';
    const thumb=document.createElement('img');thumb.alt='Posible foto: '+String(p.title||'Producto');
-   thumb.loading='lazy';thumb.referrerPolicy='no-referrer';thumb.src=nv28SafeUrl(p.thumbnail)||nv28SafeUrl(p.url);
+   thumb.loading='lazy';thumb.referrerPolicy='no-referrer';thumb.onerror=()=>card.remove();thumb.src=nv28SafeUrl(p.thumbnail)||nv28SafeUrl(p.url);
    card.appendChild(thumb);
    const label=document.createElement('span');
-   label.textContent=(i===0?'⭐ Recomendada (comprueba coincidencia) · ':'')+
+   label.textContent=(nv28Reason(p)+' · ')+
     String(p.title||'Fotografía sin título').slice(0,75)+' · '+String(p.license||'').toUpperCase();
    card.appendChild(label);card.addEventListener('click',()=>nv28Pick(p));nv28Results.appendChild(card);
   }
@@ -298,37 +374,54 @@
  const nv28Local=document.createElement('section');
  nv28Local.id='nv28-fotos-similares';nv28Local.hidden=true;
  nv28Local.style.cssText='grid-column:1/-1;margin:10px 0;padding-top:8px;border-top:1px solid #d2e1d8';
- nv28Local.innerHTML='<h4 style="font:800 13px system-ui;margin:4px 0">📦 Fotografías similares de NAVARRO</h4><p class="nv28-note">Son fotos que ya están en nuestro catálogo. Verifica marca, presentación y medida antes de usar una.</p><div id="nv28-local-grid" class="nv28-grid"></div>';
+ nv28Local.innerHTML='<h4 style="font:800 13px system-ui;margin:4px 0">📦 Coincidencias en el catálogo NAVARRO</h4><p class="nv28-note">El texto coincide con tus datos. Revisa la foto antes de usarla.</p><div id="nv28-local-grid" class="nv28-grid"></div>';
  nv28Results.insertAdjacentElement('afterend',nv28Local);
  const nv28LocalGrid=nv28Local.querySelector('#nv28-local-grid');
+
+ const nv28BrandField=mask.querySelector('#nv28-brand'),nv28ModelField=mask.querySelector('#nv28-model');
+ const nv28Current=()=>nv28Profile(form.elements.name.value.trim(),codeField.value,nv28ModelField.value,nv28BrandField.value);
+ const nv28Key=()=>JSON.stringify([String(codeField.value||'').trim(),nv28Lex(form.elements.name.value).join(' '),nv28Model(nv28ModelField.value),nv28Lex(nv28BrandField.value).join(' ')]);
  const nv28ExternalLink=document.createElement('a');
- nv28ExternalLink.target='_blank';nv28ExternalLink.rel='noopener noreferrer';
- nv28ExternalLink.href='https://openverse.org/';
- nv28ExternalLink.textContent='Ver más fotografías de uso libre en Openverse';
- nv28ExternalLink.style.cssText='display:block;font:700 12px system-ui;color:#166546;margin:10px 0;text-decoration:underline';
+ nv28ExternalLink.id='nv28-google';nv28ExternalLink.target='_blank';nv28ExternalLink.rel='noopener noreferrer';
+ nv28ExternalLink.textContent='Buscar en Google Imágenes';
+ nv28ExternalLink.style.cssText='font:750 13px system-ui;color:#14543a;text-decoration:underline';
  nv28Local.insertAdjacentElement('afterend',nv28ExternalLink);
- function nv28ExistingPhotos(name){
+ const nv28GoogleNote=document.createElement('p');nv28GoogleNote.className='nv28-note';
+ nv28GoogleNote.textContent='Si encuentras la foto exacta y tienes permiso para usarla, descárgala y elige Galería.';
+ nv28ExternalLink.insertAdjacentElement('afterend',nv28GoogleNote);
+ function nv28UpdateGoogle(){
+  const p=nv28Current();
+  nv28ExternalLink.hidden=nv28GoogleNote.hidden=!p.barcode&&p.name.length<3&&!p.model;
+  const google=new URL('https://www.google.com/search');
+  google.searchParams.set('tbm','isch');google.searchParams.set('q',nv28ExactQuery(p));
+  nv28ExternalLink.href=google.href;
+ }
+ function nv28Sort(list,p) {
+  const used=new Set(), key=nv28Key();
+  return list.map(x=>{const rank=nv28Rank(x,p);return rank&&{...x,score:rank.points,kind:rank.kind,searchKey:key};})
+   .filter(Boolean).sort((a,b)=>b.score-a.score).filter(x=>{
+    const u=nv28SafeUrl(x.url)||nv28SafeUrl(x.thumbnail);
+    if(!u||used.has(u))return false;used.add(u);return true;
+   });
+ }
+ function nv28ExistingPhotos(profile){
   const db=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
   const pics=window.NAVARRO_FOTOS_PAGINA||{};
   const featured=new Map((window.NAVARRO_DESTACADOS||[]).map(x=>[String(x.id||''),String(x.img||'')]));
-  const out=[],used=new Set();
+  const out=[];
   for(const row of db){
    if(!Array.isArray(row))continue;
    const code=String(row[0]),productName=String(row[1]||'');
    const image=String(pics[code]||featured.get(code)||'');
-   if(!/^[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(image)||used.has(image))continue;
-   const score=nv28PhotoScore({title:productName},name);
-   if(score<2)continue;
-   used.add(image);
+   if(!/^[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/i.test(image))continue;
    const url=new URL('./assets/'+image,location.href);
    if(url.origin!==location.origin)continue;
-   out.push({source:'navarro',code,title:productName,url:url.href,thumbnail:url.href,license:'fotografía del catálogo',score});
+   out.push({source:'navarro',code,title:productName,url:url.href,thumbnail:url.href,license:'fotografía del catálogo'});
   }
-  out.sort((a,b)=>b.score-a.score);
-  return out.slice(0,6);
+  return nv28Sort(out,profile).slice(0,4);
  }
- function nv28ShowLocal(name){
-  const list=nv28ExistingPhotos(name);
+ function nv28ShowLocal(profile){
+  const list=nv28ExistingPhotos(profile);
   nv28LocalGrid.replaceChildren();nv28Local.hidden=!list.length;
   for(const p of list){
    const card=document.createElement('button');card.type='button';card.className='nv28-option';
@@ -336,18 +429,19 @@
    picture.src=p.thumbnail;picture.loading='lazy';picture.alt=p.title;
    picture.onerror=()=>card.remove();
    const title=document.createElement('span');
-   title.textContent=p.title.slice(0,70)+' · '+p.code+' · Similar';
+   title.textContent=nv28Reason(p)+' · '+p.title.slice(0,85)+' · '+p.code;
    card.append(picture,title);card.addEventListener('click',()=>nv28Pick(p));nv28LocalGrid.appendChild(card);
   }
   return list.length;
  }
- function nv28Variants(name){
-  const stop=new Set(['de','del','en','por','para','con','marca','grados','metro','pulg','pieza','mod','modelo']);
-  const words=nv28Tokens(name).filter(w=>!stop.has(w)&&!/^\d+$/.test(w));
-  const generic=words.filter(w=>!nv28BrandNames.includes(w)&&w!=='master');
-  const translated=generic.map(w=>nv28Translate[w]||({flexo:'tape measure',flexometro:'tape measure',cinta:'tape',llavero:'keychain',candado:'padlock',combinacion:'combination',lija:'sandpaper',broca:'drill'}[w])||w);
-  return [...new Set([String(name).slice(0,75),translated.slice(0,3).join(' '),generic.slice(0,4).join(' ')].filter(q=>q.length>=3))].slice(0,3);
+ function nv28Queries(p){
+  const name=p.name.slice(0,110);
+  const brand=[...p.brands].filter(b=>!p.lex.includes(b)).join(' ');
+  const detailed=[p.model,brand,name].filter(Boolean).join(' ');
+  return [...new Set([p.barcode,detailed].filter(q=>q.length>=3))];
  }
+ nv28UpdateGoogle();
+
  async function nv28SearchOpenverse(term){
   const query=new URL('https://api.openverse.org/v1/images/');
   query.searchParams.set('q',term);
@@ -380,58 +474,56 @@
    const license=/\bcc0\b/i.test(terms)?'cc0':
     /\bpublic\s+domain\b|\bPD(?:[-\s]|$)/i.test(terms)?'pdm':'';
    if(!license)return null;
-   return {title:file,license,url:item.url,thumbnail:item.thumburl||item.url,tags:[]};
+   return {source:'commons',title:file,license,url:item.url,thumbnail:item.thumburl||item.url,tags:[]};
   }).filter(Boolean);
  }
- function nv28Best(list,name){
-  return list.filter(p=>p&&['cc0','pdm'].includes(String(p.license||'').toLowerCase())&&
-   p.mature!==true&&(nv28SafeUrl(p.thumbnail)||nv28SafeUrl(p.url)))
-   .map(p=>({p,score:nv28PhotoScore(p,name)}))
-   .filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,5).map(x=>x.p);
- }
 
- async function nv28FindImages(manual){
-  if(photoPending||busy)return;
-  const name=form.elements.name.value.trim();
-  if(name.length<4){if(manual)nv28Notice('Escribe al menos cuatro letras del producto.');return;}
-  const key=nv28Word(name);
-  if(nv28Searching&&key===nv28SearchKey)return;
-  if(!manual&&key===nv28SearchKey)return;
-  nv28SearchKey=key;
-  const seq=++nv28Seq;
-  nv28Searching=true;
-  const localCount=nv28ShowLocal(name);
-  nv28ExternalLink.href='https://openverse.org/search/image?q='+encodeURIComponent(name);
-  nv28Results.hidden=true;nv28Results.replaceChildren();
-  nv28Notice((localCount?'✓ '+localCount+' fotos similares disponibles. ':'')+'Buscando imágenes libres en internet…');
-  let found=[],errors=0;
-  for(const query of nv28Variants(name).slice(0,3)){
-   if(seq!==nv28Seq||mask.hidden)return;
-   const attempts=await Promise.allSettled([nv28SearchOpenverse(query),nv28Commons(query)]);
-   if(seq!==nv28Seq||mask.hidden)return;
-   for(const result of attempts){
-    if(result.status==='fulfilled'){
-     const matches=nv28Best(result.value,name);
-     if(matches.length){found=matches;break;}
-    }else{errors++;}
-   }
-   if(found.length)break;
-  }
-  if(seq!==nv28Seq||mask.hidden)return;
-  if(found.length){
-   nv28RenderPhotos(found,name);
-   nv28Notice('✓ '+found.length+' fotos libres de internet'+(localCount?' y '+localCount+' similares del catálogo':'')+'. Compara marca y presentación.');
-  }else{
-   nv28Notice((errors?'No respondió alguna fuente de imágenes. ':'No encontramos fotos de dominio público con ese nombre. ')+
-    (localCount?'Puedes elegir una de las fotos similares que aparecen debajo.':
-     'Puedes tomar una foto, usar tu galería o consultar el enlace externo.'));
-  }
-  nv28Searching=false;
-  nv28Search.disabled=false;
+ function nv28UsableWebPhoto(p){
+  return p&&['cc0','pdm'].includes(String(p.license||'').toLowerCase())&&p.mature!==true&&
+   (nv28SafeUrl(p.thumbnail)||nv28SafeUrl(p.url));
  }
- nv28Search.addEventListener('click',()=>nv28FindImages(true));
- // V3110: buscar en internet únicamente cuando el usuario solicita fotos; no compite con la captura ni el guardado.
- form.elements.name.addEventListener('blur',()=>{if(!mask.hidden&&!nv28Data&&!photoPending)nv28Notice('Foto opcional: usa Recomendar fotos, cámara o galería.');});
+ let nv28IdentityKey=nv28Key();
+ for(const input of [form.elements.name,codeField,nv28BrandField,nv28ModelField]){
+  input.addEventListener('input',()=>{
+   nv28UpdateGoogle();
+   const k=nv28Key();if(k===nv28IdentityKey)return;
+   nv28IdentityKey=k;
+   if(nv28Searching){++nv28Seq;nv28Searching=false;}
+   nv28SearchKey='';nv28Results.replaceChildren();nv28LocalGrid.replaceChildren();
+   nv28Results.hidden=true;nv28Local.hidden=true;
+   if(nv28Data&&/^(?:Catálogo NAVARRO|Wikimedia Commons|Openverse)/.test(nv28Source)){
+    nv28Preview('','');nv28Notice('Cambiaron los datos. Vuelve a elegir la foto.');smart.persist();
+   }
+  });
+ }
+ async function nv28FindImages(){
+  if(photoPending||busy)return;
+  const profile=nv28Current(),key=nv28Key();
+  if(profile.name.length<3&&!profile.barcode&&!profile.model)return nv28Notice('Escribe el nombre o la clave del producto.');
+  if(nv28Searching&&key===nv28SearchKey)return;
+  nv28SearchKey=key;nv28IdentityKey=key;
+  const seq=++nv28Seq;nv28Searching=true;
+  let localCount=0;
+  try{localCount=nv28ShowLocal(profile);}catch(_){nv28Local.hidden=true;}
+  nv28UpdateGoogle();
+  nv28Results.hidden=true;nv28Results.replaceChildren();
+  nv28Notice((localCount?'Ya hay coincidencias en NAVARRO. ':'')+'Buscando en fuentes de uso libre…');
+  const queries=nv28Queries(profile);
+  const attempts=await Promise.allSettled(queries.flatMap(q=>[nv28SearchOpenverse(q),nv28Commons(q)]));
+  if(seq!==nv28Seq||mask.hidden)return;
+  if(key!==nv28Key()){nv28Searching=false;return;}
+  const rows=attempts.filter(r=>r.status==='fulfilled').flatMap(r=>r.value);
+  const found=nv28Sort(rows.filter(nv28UsableWebPhoto),profile).slice(0,5);
+  if(found.length)nv28RenderPhotos(found);
+  if(found.length||localCount)
+   nv28Notice('Revisa marca, medida, modelo y presentación antes de elegir. No se guarda nada hasta confirmar.');
+  else if(attempts.length&&attempts.every(r=>r.status==='rejected'))
+   nv28Notice('No pudimos consultar las fuentes. Prueba Google Imágenes, cámara o galería.');
+  else nv28Notice('No encontramos una foto que coincida con los datos. No te mostramos productos parecidos. Prueba Google Imágenes, cámara o galería.');
+  nv28Searching=false;
+ }
+ nv28Search.addEventListener('click',nv28FindImages);
+
  form.addEventListener('reset',()=>{
   nv28Reset();
  });
@@ -838,5 +930,5 @@
   try{fields.name.focus({preventScroll:true})}catch{fields.name.focus()}
   return true;
  }
- window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,build:3132,recargar:load,validarEscaneoAlta,desdeEscaner});
+ window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,build:3232,recargar:load,validarEscaneoAlta,desdeEscaner});
 })();
