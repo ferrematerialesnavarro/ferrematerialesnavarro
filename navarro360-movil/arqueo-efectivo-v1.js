@@ -279,3 +279,60 @@ function init(){
 window.NAVARRO_ARQUEO_EFECTIVO_V1=Object.freeze({version:2,calcular:calculate,leerDia:getDay,leerMonto:parsePesos,fechaHoy:today});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
+/* Existing shared drawer opens in the private Panel. No cash data is written or read in the store. */
+(()=>{
+'use strict';
+const PANEL='https://navarro-reportes-movil.ferrematerialesnavar.chatgpt.site';
+const ORIGIN='https://ferrematerialesnavarro.github.io';
+const KEY='navarro-drawer-day-ui-v1';
+const dayFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+let bar=null,tab=null,ref='',badge='',state={};
+try{state=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch{}
+function at(){
+ const p=Object.fromEntries(dayFmt.formatToParts(new Date()).map(({type,value})=>[type,value]));
+ return {date:p.year+'-'+p.month+'-'+p.day,minute:Number(p.hour)*60+Number(p.minute)};
+}
+function mainBox(){
+ try{
+  const id=window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||localStorage.getItem('navarro360_codigo_caja_v1');
+  return window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true&&String(id||'').trim().toUpperCase()==='COMPUTADORA';
+ }catch{return false;}
+}
+function go(){
+ ref=globalThis.crypto?.randomUUID?.()||'';
+ const url=new URL('/?arqueo=1',PANEL);if(ref&&location.origin===ORIGIN)url.searchParams.set('ref',ref);
+ tab=window.open(url.href,'navarro-arqueo-panel');
+ if(!tab)location.assign(url.href);
+}
+function refresh(){
+ if(!mainBox()){if(bar){bar.remove();bar=null;badge='';}return;}
+ const {date,minute}=at();
+ const same=state.date===date;
+ const closed=same&&state.closed===true,opened=same&&state.opened===true;
+ const label=closed?'Consultar corte del día':minute>=1200?'Contar efectivo y guardar el corte':!opened?'¿Cuánto efectivo había al abrir?':minute>=1070?'Preparar el corte del día':'Consultar arqueo del día';
+ if(!bar){
+  const anchor=document.getElementById('catalogo');if(!anchor)return;
+  bar=document.createElement('button');bar.type='button';bar.id='navarro-drawer-main-launch';
+  bar.style.cssText='display:block;width:min(100% - 28px,1050px);margin:10px auto;min-height:48px;padding:12px;border:0;border-radius:12px;background:#1d613e;color:white;font:800 16px system-ui;cursor:pointer';
+  bar.addEventListener('click',go);anchor.before(bar);
+ }
+ if(badge!==label){badge=label;bar.textContent='💵 '+label;}
+ bar.hidden=false;
+}
+window.addEventListener('message',event=>{
+ const d=event.data;
+ if(event.origin!==PANEL||event.source!==tab||!ref||d?.type!=='navarro-arqueo-estado-v1'||d.ref!==ref||d.date!==at().date||
+    typeof d.opened!=='boolean'||typeof d.closed!=='boolean'||(d.closed&&!d.opened)||!mainBox())return;
+ state={date:d.date,opened:d.opened,closed:d.closed};
+ try{localStorage.setItem(KEY,JSON.stringify(state));}catch{}
+ refresh();
+});
+function start(){
+ refresh();
+ let tries=0;const timer=setInterval(()=>{refresh();if(++tries===18)clearInterval(timer)},600);
+ setInterval(refresh,30000);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+window.addEventListener('pageshow',refresh);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
+})();
