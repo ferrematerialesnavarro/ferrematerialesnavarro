@@ -204,13 +204,13 @@ function mount(){
  const corte=$('nv-corte-open');
  if(!corte||!corte.parentElement)return false;
  const button=document.createElement('button');button.id='nv-arq-open';button.type='button';
- button.textContent='💵 Arqueo de efectivo';button.className='nv-arq-open';
+ button.textContent='Historial de arqueo local (referencia)';button.className='nv-arq-open';
  corte.parentElement.insertBefore(button,corte.nextSibling);
  modal=document.createElement('div');modal.id='nv-arq-overlay';modal.hidden=true;
  modal.innerHTML=
  '<section class="nv-arq-dialog" role="dialog" aria-modal="true" aria-labelledby="nv-arq-title">'+
-  '<div class="nv-arq-heading"><h2 id="nv-arq-title">💵 Arqueo de efectivo</h2><button type="button" id="nv-arq-close" aria-label="Cerrar">✕</button></div>'+
-  '<p class="nv-arq-help">Cierre local del cajón: registra el fondo, movimientos de efectivo y cuenta el dinero real. No afecta tickets, pagos ni SIFO.</p>'+
+  '<div class="nv-arq-heading"><h2 id="nv-arq-title">Historial de arqueo local</h2><button type="button" id="nv-arq-close" aria-label="Cerrar">✕</button></div>'+
+  '<p class="nv-arq-help">Referencia de este dispositivo; no es el corte general. Para la apertura y el corte oficial del cajón compartido, usa el arqueo del Panel Navarro.</p>'+
   '<label>Fecha de caja<input type="date" id="nv-arq-day"></label>'+
   '<div class="nv-arq-stats">'+
    '<div><small>Fondo inicial</small><strong id="nv-arq-opening">—</strong></div>'+
@@ -286,7 +286,7 @@ const PANEL='https://navarro-reportes-movil.ferrematerialesnavar.chatgpt.site';
 const ORIGIN='https://ferrematerialesnavarro.github.io';
 const KEY='navarro-drawer-day-ui-v1';
 const dayFmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-let bar=null,tab=null,ref='',badge='',state={};
+let bar=null,notice=null,tab=null,ref='',badge='',state={},dismissed=new Set();
 try{state=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch{}
 function at(){
  const p=Object.fromEntries(dayFmt.formatToParts(new Date()).map(({type,value})=>[type,value]));
@@ -304,12 +304,40 @@ function go(){
  tab=window.open(url.href,'navarro-arqueo-panel');
  if(!tab)location.assign(url.href);
 }
+function clearNotice(){
+ if(notice){notice.remove();notice=null;}
+}
+function showNotice(anchor,key,phase){
+ if(!anchor||!phase||dismissed.has(key)){clearNotice();return;}
+ if(notice?.dataset.phase===key)return;
+ clearNotice();
+ notice=document.createElement('section');notice.id='navarro-drawer-main-notice';notice.dataset.phase=key;
+ notice.setAttribute('aria-label','Aviso del arqueo compartido');
+ notice.style.cssText='box-sizing:border-box;width:calc(100% - 24px);max-width:1050px;margin:10px auto;padding:12px 14px;border:1px solid #98c2a9;border-radius:12px;background:#edf7ef;color:#173b29;font:600 15px/1.4 system-ui;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px';
+ const info=document.createElement('div');info.style.cssText='flex:1 1 250px;min-width:0';
+ const heading=document.createElement('strong');heading.setAttribute('role','status');
+ const p=document.createElement('div');p.style.fontSize='13px';
+ const open=document.createElement('button');open.type='button';
+ open.style.cssText='min-height:42px;padding:7px 12px;border:0;border-radius:8px;background:#1d613e;color:white;font:750 14px system-ui;cursor:pointer';
+ const copy={
+  opening:['¿Cuánto efectivo había al abrir?','Captura el fondo real de la mañana en el Panel. Puedes seguir vendiendo.','Registrar fondo inicial'],
+  preview:['Prepara el corte del día','Revisa el efectivo esperado sin cerrar el cajón ni pausar ventas.','Revisar arqueo'],
+  closing:['Hora de contar el efectivo','Confirma que se sincronizaron las últimas ventas antes de guardar el corte.','Abrir corte compartido']
+ }[phase];
+ heading.textContent=copy[0];p.textContent=copy[1];open.textContent=copy[2];open.addEventListener('click',go);
+ const dismiss=document.createElement('button');dismiss.type='button';dismiss.textContent='Ahora no';
+ dismiss.style.cssText='min-height:42px;padding:7px 10px;border:1px solid #9bb8a7;border-radius:8px;background:white;color:#173b29;font:700 14px system-ui;cursor:pointer';
+ dismiss.addEventListener('click',()=>{dismissed.add(key);clearNotice();});
+ info.append(heading,p);notice.append(info,open,dismiss);anchor.after(notice);
+}
 function refresh(){
- if(!mainBox()){if(bar){bar.remove();bar=null;badge='';}return;}
+ if(!mainBox()){clearNotice();if(bar){bar.remove();bar=null;badge='';}return;}
  const {date,minute}=at();
  const same=state.date===date;
  const closed=same&&state.closed===true,opened=same&&state.opened===true;
- const label=closed?'Consultar corte del día':minute>=1200?'Contar efectivo y guardar el corte':!opened?'¿Cuánto efectivo había al abrir?':minute>=1070?'Preparar el corte del día':'Consultar arqueo del día';
+ const phase=closed?'':minute>=1200?'closing':minute>=1070?'preview':!opened?'opening':'';
+ const label=closed?'Consultar corte del día en el Panel':phase==='closing'?'Contar efectivo y guardar el corte':phase==='preview'?'Preparar el corte del día':phase==='opening'?'¿Cuánto efectivo había al abrir?':'Consultar arqueo compartido';
+ showNotice(document.querySelector('header'),date+'|'+phase,phase);
  if(!bar){
   const anchor=document.getElementById('catalogo');if(!anchor)return;
   bar=document.createElement('button');bar.type='button';bar.id='navarro-drawer-main-launch';
