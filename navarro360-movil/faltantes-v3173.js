@@ -115,6 +115,7 @@ function init(){
   for(const v of Object.values(local?.sections||{})){
    if(v?.providerName&&!names.has(supplierKey(v.providerName)))names.set(supplierKey(v.providerName),v.providerName);
   }
+  for(const n of familySuppliers([...names.values()]))if(!names.has(supplierKey(n)))names.set(supplierKey(n),n);
   if(!names.has('truper'))names.set('truper','Truper');
   providerLabels=new Map([...names].map(([key,name])=>[key==='truper'?'truper':'supplier:'+key,name]));
   const entries=[['all','Todos'],...[...providerLabels].sort((a,b)=>a[1].localeCompare(b[1],'es-MX')),['other','Sin proveedor']];
@@ -157,6 +158,18 @@ function init(){
  const truperAdd=el('button',null,'Agregar Truper a faltantes',truperEntry);truperAdd.type='button';truperAdd.disabled=true;
  const manualEntry=el('section','nv3187-entry',null,truper);manualEntry.hidden=true;
  const manualTitle=el('h3',null,null,manualEntry);
+ const familyLookup=el('section','nv3223-urrea',null,manualEntry);familyLookup.hidden=true;
+ el('h4',null,'Buscar en el catálogo de fabricante',familyLookup);
+ const familyBrandLabel=el('label',null,'Marca',familyLookup);
+ const familyBrand=el('select','nv3223-urrea-brand',null,familyBrandLabel);
+ for(const name of ['Todas','URREA','DICA','SURTEK','FOY'])el('option',null,name,familyBrand).value=name==='Todas'?'':name;
+ const familyField=el('div',null,null,familyLookup);
+ const familyQuery=el('input','nv3223-urrea-query',null,familyField);familyQuery.type='search';familyQuery.autocomplete='off';familyQuery.maxLength=90;familyQuery.placeholder='Nombre, modelo o código de barras';familyQuery.setAttribute('aria-label','Buscar en catálogo Urrea y sus marcas');
+ const familyResults=el('div','nv3223-urrea-results',null,familyLookup);familyResults.className='nv3223-urrea-results';
+ const familyHint=el('p',null,null,familyLookup);familyHint.setAttribute('role','status');
+ let familySearchId=0;
+ css.textContent+=' #nv3223-urrea:not([hidden]){background:#f1f8f3;border:1px solid #c9dbce;border-radius:10px;padding:10px;margin:8px 0}#nv3223-urrea h4{margin:0 0 5px}#nv3223-urrea-results{display:grid;gap:5px}#nv3223-urrea-results button{width:100%;text-align:left}#nv3223-urrea p{margin:5px 0}';
+
  const descriptionLabel=el('label',null,'Descripción del producto',manualEntry);descriptionLabel.htmlFor='nv3187-description';
  const description=el('input','nv3187-description',null,manualEntry);description.type='text';description.maxLength=160;description.autocomplete='off';
  const codeLabel=el('label',null,'Código del proveedor (opcional)',manualEntry);codeLabel.htmlFor='nv3187-code';
@@ -291,7 +304,7 @@ function init(){
  }
  function switchCategory(value){
   if(!keepManual())return false;
-  active=value;copyArea.hidden=true;copyArea.value='';preview.open=false;notice.textContent='';paintManual();return true;
+  active=value;familySearchId++;familyBrand.value='';familyQuery.value='';familyResults.replaceChildren();familyHint.textContent='';copyArea.hidden=true;copyArea.value='';preview.open=false;notice.textContent='';paintManual();return true;
  }
  for(const [key,node] of Object.entries(inputs))node.addEventListener(key==='unit'?'change':'input',()=>{
   if(keepManual())msg('Borrador guardado en este dispositivo.');render();
@@ -299,6 +312,8 @@ function init(){
  manualAdd.onclick=()=>{
   const c=credentials();if(!active.startsWith('supplier:')||!providerLabels.get(active)||!c||c.key!==ctx?.key||!local||conflict||local.clear||local.queue.length>=100)return;
   try{
+   if((brandOf(providerLabels.get(active))||brandOf(description.value))&&!asOrderKey(supplierCode.value))
+    throw Error('Escribe la clave del fabricante (no el código de barras) antes de guardar.');
    const text=noteApi().assignedSupplierLine(providerLabels.get(active),manualValues());
    const sections={...local.sections};delete sections[active];
    save({...local,sections,queue:[...local.queue,{id:crypto.randomUUID(),text}]});
@@ -398,6 +413,10 @@ function init(){
   paintShared(text,split.labels,includeLine);
   truper.hidden=!provider;truperEntry.hidden=active!=='truper';manualEntry.hidden=!active.startsWith('supplier:');manual.hidden=!!provider;
   manualTitle.textContent=provider?'Agregar faltante de '+provider:'';
+  familyLookup.hidden=!provider||!brandOf(provider);
+  if(!familyLookup.hidden){const allowed=familyGroup(provider);for(const opt of familyBrand.options)opt.hidden=!!opt.value&&!allowed.includes(opt.value);}
+  const requiresFamilyKey=!!provider&&!!(brandOf(provider)||brandOf(description.value));
+  codeLabel.textContent=requiresFamilyKey?'Clave del fabricante (obligatoria)':'Código del proveedor (opcional)';
   description.placeholder='Nombre o descripción del producto';
   label.textContent=(online?'Lista confirmada por Windows':remote?'Última lista sincronizada · puede haber cambios de otras cajas':'Todavía no hay una copia de la lista compartida en este teléfono')+(provider?' · '+provider:'');
   const n=local?.queue.length||0,sectionDrafts=Object.values(local?.sections||{}).some(hasDraft),draft=!!local?.draft.trim()||sectionDrafts;
@@ -438,7 +457,7 @@ function init(){
   if(copyAll.disabled)fullCopyArea.hidden=true;
   truperHint.textContent=unresolved?'Los renglones sin clave de pedido no se incluyen. Agrégalos con su clave para pedirlos.':active==='truper'&&sheet?.overflow.length?'Un código supera 99,999 piezas. Revisa el total antes de compartir.':onlyReady&&onlyUrl.length>12000?'La nota es larga. Usa «Copiar nota para proveedor» y pégala en WhatsApp.':rows.length&&!onlyReady?'Guarda los borradores y espera a que los faltantes estén sincronizados para compartir.':'';
   for(const node of Object.values(inputs))node.disabled=!local||conflict||!!local.clear;
-  manualAdd.disabled=!local||!description.value.trim()||!manualQty.value.trim()||conflict||!!local.clear||local.queue.length>=100;
+  manualAdd.disabled=!local||requiresFamilyKey&&!asOrderKey(supplierCode.value)||!description.value.trim()||!manualQty.value.trim()||conflict||!!local.clear||local.queue.length>=100;
   clear.disabled=!online||!clean||sectionDrafts||!unchangedManual()||!remote?.text||busy||shareRev!==remote.rev;
   add.hidden=!!provider;copy.hidden=active!=='truper';
   add.disabled=!local||!area.value.trim()||conflict||!!local.clear||local.queue.length>=100;
@@ -560,7 +579,22 @@ function init(){
  }
  function brandOf(text){
   const words=supplierKey(text).split(/[^a-z0-9]+/);
-  return words.includes('dica')?'DICA':words.includes('urrea')?'URREA':'';
+  return ['DICA','STANZA','SURTEK','FOY','URREA'].find(b=>words.includes(b.toLowerCase()))||'';
+ }
+ function familyGroup(name){
+  const names=supplierKey(name).split(/[^a-z0-9]+/);
+  if(names.includes('herramientas'))return ['URREA','SURTEK','FOY'];
+  const b=brandOf(name);
+  if(b==='DICA'&&names.includes('urrea'))return ['DICA','URREA','STANZA'];
+  if(b==='URREA')return ['URREA','DICA','SURTEK','FOY','STANZA'];
+  return b?[b]:[];
+ }
+ function familySuppliers(registered){
+  const names=[...registered];
+  const add=name=>{if(!names.some(n=>supplierKey(n)===supplierKey(name)))names.push(name)};
+  if(!registered.some(n=>familyGroup(n).includes('DICA')))add('Urrea / DICA');
+  if(!registered.some(n=>familyGroup(n).includes('SURTEK')&&familyGroup(n).includes('FOY')))add('Urrea Herramientas');
+  return names;
  }
  const selection=choice=>cardSelect.value==='none'?'':/^p\d+$/.test(cardSelect.value)?choice.names[Number(cardSelect.value.slice(1))]:undefined;
  const mappingId=choice=>choice.c.key+':clave-pedido-v3214:'+choice.code+':'+(choice.ean||'-');
@@ -569,20 +603,57 @@ function init(){
   try{localStorage.setItem(mappingId(choice),JSON.stringify({key,pending}));return remembered(choice)?.key===key}catch{return false;}
  }
  let orderIndex;
+ const catalogSearchText=raw=>String(raw||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\s|]+/g,' ').trim();
+ const catalogSources=new Set(['miautoparte.com','dicalidad.com.mx','urrea.mx','fmodelo.com','www.elferretero.com.mx','medios.urrea.com']);
  function loadOrderIndex(){
-  return orderIndex??=(fetch('./faltantes-urrea-indice-v1.json',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Índice no disponible');return r.json()}).then(rows=>{
+  return orderIndex??=(fetch('./faltantes-urrea-indice-v2.json',{credentials:'omit'}).then(r=>{if(!r.ok)throw Error('Índice no disponible');return r.json()}).then(rows=>{
    if(!Array.isArray(rows)||rows.length>10000)throw Error('Índice no válido');
    const map=new Map();
    for(const x of rows){
-    if(!Array.isArray(x)||x.length!==4||!x.every(v=>typeof v==='string'))continue;
-    const [code,key,brand,handle]=x,ean=asEAN(code);
-    if(!ean||!asOrderKey(key)||!['DICA','URREA'].includes(brand)||!/^[a-z0-9-]{1,140}$/.test(handle))continue;
+    if(!Array.isArray(x)||x.length!==5||!x.every(v=>typeof v==='string'))continue;
+    const [code,key,brand,name,source]=x,ean=asEAN(code);
+    if(!ean||!asOrderKey(key)||!['DICA','URREA','SURTEK','FOY','STANZA'].includes(brand)||!supplierName(name)||name.length>150||source.length>350)continue;
+    let url;try{url=new URL(source)}catch{continue}
+    if(url.protocol!=='https:'||!catalogSources.has(url.hostname)||url.username||url.password||url.port)continue;
     if(map.has(ean)){map.set(ean,null);continue;}
-    map.set(ean,{key,brand,url:handle==='official-3401cv'?'https://dicalidad.com.mx/cocina/elementos-de-instalacion-para-cocina/llave-angular-1-4-de-vuelta-3401cv-3':'https://miautoparte.com/products/'+handle});
+    map.set(ean,{ean,key,brand,name,url:url.href});
    }
    return map;
-  }).catch(()=>{orderIndex=null;return new Map()}));
+  }).catch(()=>{orderIndex=null;return null;}));
  }
+ async function searchFamilyCatalog(){
+  const n=++familySearchId,q=catalogSearchText(familyQuery.value),section=active,brand=familyBrand.value;
+  const provider=providerLabels.get(section),allowed=familyGroup(provider||'');
+  familyResults.replaceChildren();familyHint.textContent='';
+  if(!allowed.length||q.length<2)return;
+  familyHint.textContent='Buscando…';
+  const map=await loadOrderIndex();
+  if(n!==familySearchId||active!==section||!d.open)return;
+  if(!map){familyHint.textContent='No se pudo consultar el catálogo. Puedes escribir la clave confirmada del fabricante.';return;}
+  const exactBar=asEAN(q);
+  const barcodeInput=/^\d{12,14}$/.test(q);
+  const model=asOrderKey(q);
+  const terms=q.split(' ');
+  const fits=x=>!!x&&allowed.includes(x.brand)&&(!brand||x.brand===brand);
+  const matches=barcodeInput?(exactBar&&fits(map.get(exactBar))?[map.get(exactBar)]:[]):[...map.values()].filter(x=>fits(x)&&((model&&x.key===model)||terms.every(t=>catalogSearchText(x.name+' '+x.brand+' '+x.key).includes(t))))
+    .sort((a,b)=>Number(b.key===model)-Number(a.key===model)||a.name.localeCompare(b.name,'es-MX')).slice(0,10);
+  familyHint.textContent=matches.length?'Elige la medida y el modelo. Solo se agrega a la nota para el proveedor.':'Sin coincidencia verificada. Escribe la clave del fabricante si la conoces.';
+  for(const found of matches){
+   const b=el('button',null,found.brand+' · '+found.key+' · '+found.name,familyResults);b.type='button';
+   b.onclick=()=>{
+    if(active!==section||!sameDevice(ctx||{})||!local||conflict||local.clear)return;
+    const previous=manualValues();
+    if(!previous.qty||previous.code&&previous.code!==found.key)manualQty.value='1';
+    unit.value='pzas.';description.value=found.name;supplierCode.value=found.key;
+    if(!keepManual()){for(const [k,v] of Object.entries(previous))inputs[k].value=v;return;}
+    familyResults.replaceChildren();familyHint.textContent='Modelo '+found.key+' seleccionado. Revisa la cantidad antes de guardar.';
+    familyQuery.value='';familySearchId++;render();manualQty.focus();manualQty.select();
+   };
+  }
+ }
+ familyQuery.addEventListener('input',()=>void searchFamilyCatalog());
+ familyBrand.addEventListener('change',()=>void searchFamilyCatalog());
+ familyQuery.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void searchFamilyCatalog();}});
  function checkCardSave(){
   cardSave.disabled=!cardChoice||!!cardChoice.saving||cardSelect.value===''||(!orderEntry.hidden&&!asOrderKey(orderKey.value));
  }
@@ -598,21 +669,29 @@ function init(){
   if(localKey)orderKey.value=localKey.key;
   orderStatus.textContent=localKey?'Clave guardada anteriormente. Puedes corregirla.':'Buscando la clave por código de barras…';
   checkCardSave();
-  void (async()=>{
-   const [found,shared]=await Promise.all([
-    choice.ean?loadOrderIndex().then(x=>x.get(choice.ean)):null,
-    navigator.onLine===false?null:post({action:'supplierCodeRead',product:choice.code,barcode:choice.ean||'-'}).catch(()=>null)
-   ]);
-   if(cardChoice!==choice||choice.lookup!==ticket||!sameDevice(choice.c)||choice.typed)return;
-   choice.shared=shared?.canSupplierCodes===true;
-   choice.expected=asOrderKey(shared?.supplierCode);
-   const saved=choice.expected||localKey?.key;
-   const fits=found&&(!brandOf(choice.name)||brandOf(choice.name)===found.brand);
+  let found=null,sharedKey='',lookupComplete=false;
+  const current=()=>cardChoice===choice&&choice.lookup===ticket&&sameDevice(choice.c);
+  const paint=()=>{
+   if(!current()||choice.typed)return;
+   const saved=sharedKey||localKey?.key;
+   const primaryBrand=brandOf(choice.name);
+   const vendors=familyGroup(vendor);
+   const fits=found&&(!primaryBrand||primaryBrand===found.brand)&&(!vendors.length||vendors.includes(found.brand));
+   choice.referenceKey=fits?found.key:'';
    orderKey.value=saved||(fits?found.key:'');
    if(fits&&orderKey.value===found.key){orderSource.href=found.url;orderSource.hidden=false;}
-   orderStatus.textContent=saved?'Clave guardada anteriormente. Puedes corregirla.':fits?'Coincidencia exacta por código de barras.':'Por verificar. Captura la clave del fabricante para agregar el producto.';
+   else orderSource.hidden=true;
+   orderStatus.textContent=saved?'Clave guardada anteriormente. Puedes corregirla.':fits?'Coincidencia exacta por código de barras.':lookupComplete?'Por verificar. Captura la clave del fabricante para agregar el producto.':'Buscando la clave por código de barras…';
    checkCardSave();
-  })();
+  };
+  if(choice.ean)void loadOrderIndex().then(x=>{found=x?.get(choice.ean)||null;lookupComplete=true;paint();});
+  else{lookupComplete=true;paint();}
+  if(navigator.onLine!==false)void post({action:'supplierCodeRead',product:choice.code,barcode:choice.ean||'-'}).then(shared=>{
+   if(!current())return;
+   choice.shared=shared?.canSupplierCodes===true;
+   choice.expected=sharedKey=asOrderKey(shared?.supplierCode);
+   paint();
+  }).catch(()=>{});
  }
  function closeCardChoice(){
   const choice=cardChoice;cardChoice=null;
@@ -622,10 +701,10 @@ function init(){
  }
  function providerOption(label,value){const o=el('option',null,label,cardSelect);o.value=value;return o;}
  function paintProviderChoices(choice){
-  const selected=cardSelect.value;cardSelect.replaceChildren();
+  const selected=choice.selectedName;cardSelect.replaceChildren();
   providerOption('Elige un proveedor','');providerOption('Sin proveedor','none');
   choice.names.forEach((name,index)=>providerOption(name,'p'+index));
-  cardSelect.value=selected==='none'?'none':'';
+  const i=choice.names.indexOf(selected);cardSelect.value=selected===''?'none':i>=0?'p'+i:'';
   refreshOrder(choice);
  }
  async function requestPanelNames(c,signal){
@@ -649,18 +728,18 @@ function init(){
   catch{}finally{clearTimeout(timer);if(panelNamesRequest===controller)panelNamesRequest=null;}
  }
  async function loadCardProviders(choice){
-  const unavailable='No se pudo consultar el panel. Puedes elegir Urrea / DICA o Sin proveedor.';
+  const unavailable='No se pudo consultar el panel. Puedes usar las secciones de Urrea o elegir Sin proveedor.';
   if(navigator.onLine===false){cardStatus.textContent=unavailable;return;}
   const timer=setTimeout(()=>choice.controller.abort(),6500);
   try{
    const names=await requestPanelNames(choice.c,choice.controller.signal);
    if(cardChoice!==choice)return;
    // Keep the actual Panel names. Offer an order section if the brand isn't registered yet.
-   choice.names=names.some(n=>/\burrea\b/i.test(n))?names:[...names,'Urrea / DICA'];panelNames=names;panelNamesDevice=choice.c;
+   choice.names=familySuppliers(names);if(choice.selectedName&&!choice.names.includes(choice.selectedName))choice.names.push(choice.selectedName);panelNames=names;panelNamesDevice=choice.c;
    paintProviderChoices(choice);
    cardStatus.textContent=choice.names.length?'Lista del Panel Navarro.':'No hay proveedores registrados. Puedes elegir Sin proveedor.';
   }catch{
-   if(cardChoice===choice){if(!sameDevice(choice.c))closeCardChoice();else{choice.names=['Urrea / DICA'];paintProviderChoices(choice);cardStatus.textContent=unavailable;}}
+   if(cardChoice===choice){if(!sameDevice(choice.c))closeCardChoice();else{cardStatus.textContent=unavailable;}}
   }finally{clearTimeout(timer);}
  }
  function openCardChoice(card,button){
@@ -668,13 +747,12 @@ function init(){
   const name=card?.querySelector('h3')?.textContent.replace(/[\s|\u0000-\u001f]+/g,' ').trim().slice(0,155);
   if(!c||!code||!name||cardBusy.has(code)||cardChoice||d.open)return;
   const visualCode=card.querySelector('.product-code')?.textContent.trim().match(/^Código\s+(\d{12,14})$/i)?.[1];
-  const choice={code,c,name,button,ean:asEAN(visualCode||code),names:[],controller:new AbortController()};cardChoice=choice;cardProduct.textContent=name;
+  const choice={code,c,name,button,ean:asEAN(visualCode||code),names:familySuppliers(panelNamesDevice&&sameDevice(panelNamesDevice)?panelNames:[]),controller:new AbortController()};cardChoice=choice;cardProduct.textContent=name;
   cardStatus.textContent='Consultando proveedores del panel…';paintProviderChoices(choice);
   try{cardDialog.showModal();}catch{closeCardChoice();return;}
-  if(navigator.onLine===false&&brandOf(name)){choice.names=['Urrea / DICA'];paintProviderChoices(choice);}
   cardSelect.focus();void loadCardProviders(choice);
  }
- cardSelect.addEventListener('change',()=>{if(cardChoice)refreshOrder(cardChoice);});
+ cardSelect.addEventListener('change',()=>{if(cardChoice){cardChoice.selectedName=selection(cardChoice);refreshOrder(cardChoice);}});
  orderKey.addEventListener('input',()=>{if(cardChoice){cardChoice.typed=true;orderSource.hidden=true;orderStatus.textContent='La clave quedará lista para próximos pedidos.';}checkCardSave();});
  cardCancel.onclick=closeCardChoice;
  cardDialog.addEventListener('cancel',event=>{event.preventDefault();closeCardChoice();});
@@ -684,7 +762,8 @@ function init(){
   if(!choice||!sameDevice(choice.c)||cardSave.disabled||!value)return;
   const supplier=selection(choice),key=orderEntry.hidden?'':asOrderKey(orderKey.value);
   if(supplier===undefined||!orderEntry.hidden&&!key)return;
-  if(key){
+  // A verified public model remains available without writing a second record to Windows.
+  if(key&&(choice.typed||key!==choice.referenceKey)){
    if(choice.saving)return;
    choice.saving=true;cardSave.disabled=true;cardSelect.disabled=true;orderKey.disabled=true;
    try{

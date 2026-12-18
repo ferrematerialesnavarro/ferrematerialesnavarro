@@ -771,7 +771,7 @@ function attach(){
  for(var input of inputs){
   if(input.dataset.navarroScanAttached||input.dataset.noCartScanner==='1')continue;
   let host=input.parentElement;if(!host)continue;
-  const faltantes=input.id==='nv3184-truper-query'&&!!input.closest('#nv3172-note');
+  const faltantes=['nv3184-truper-query','nv3223-urrea-query'].includes(input.id)&&!!input.closest('#nv3172-note');
   if(faltantes){
    const field=document.createElement('div');host.insertBefore(field,input);field.appendChild(input);host=field;
   }
