@@ -82,6 +82,7 @@ function init(){
  const selectLabel=el('label',null,'Proveedor',cardDialog);selectLabel.htmlFor='nv3210-select';
  const cardSelect=el('select','nv3210-select',null,cardDialog);
  const cardStatus=el('p','nv3210-status',null,cardDialog);cardStatus.setAttribute('role','status');
+ const cardRefresh=el('button','nv3226-card-refresh','Actualizar proveedores',cardDialog);cardRefresh.type='button';
  const cardDestination=el('p','nv3225-card-destination',null,cardDialog);cardDestination.setAttribute('aria-live','polite');
  const orderEntry=el('section','nv3214-order',null,cardDialog);orderEntry.hidden=true;
  const orderLabel=el('label',null,'Clave de pedido (no código de barras)',orderEntry);orderLabel.htmlFor='nv3214-key';
@@ -94,6 +95,10 @@ function init(){
  let cardChoice=null;
 
  css.textContent+=`
+  #nv3226-supplier-sync{margin:8px 0 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  #nv3226-supplier-status{flex-basis:100%;margin:0}
+  #nv3226-supplier-sync select{flex:1;min-width:min(160px,100%);max-width:100%;min-height:44px;background:#f0f7f2;color:#16432e;border:1px solid #80a790;border-radius:8px;padding:8px;font:650 16px system-ui}
+  #nv3226-card-refresh{margin:0 0 8px}
   #products .nv3208-faltante{display:block;width:100%;min-height:44px;margin:7px 0 0;padding:6px 8px;border:1px solid #216142;border-radius:8px;background:#f0f8ef;color:#174e32;font:750 13px/1.2 system-ui;cursor:pointer;touch-action:manipulation}
   #products .nv3208-faltante:focus-visible{outline:2px solid #216142;outline-offset:2px}
   #products .nv3208-faltante:disabled{opacity:.7}
@@ -104,8 +109,18 @@ function init(){
  const d=el('dialog','nv3172-note',null,document.body);d.setAttribute('aria-labelledby','nv3172-title');
  const h=el('div',null,null,d);h.className='nv3172-row';el('h2','nv3172-title','Faltantes compartidos',h);const close=el('button',null,'Cerrar ✕',h);close.type='button';
  const filters=el('div',null,null,d);filters.className='nv3184-filtros';filters.setAttribute('role','group');filters.setAttribute('aria-label','Faltantes por proveedor');
+ const directoryBar=el('section','nv3226-supplier-sync',null,d);
+ d.insertBefore(directoryBar,filters);
+ const directoryStatus=el('p','nv3226-supplier-status',null,directoryBar);directoryStatus.setAttribute('role','status');
+ const directoryRefresh=el('button','nv3226-supplier-refresh','Actualizar proveedores',directoryBar);directoryRefresh.type='button';
+ const supplierFilter=el('select','nv3226-provider-filter',null,directoryBar);
+ supplierFilter.setAttribute('aria-label','Ver faltantes por proveedor');
+ supplierFilter.addEventListener('change',()=>{
+  if(!switchCategory(supplierFilter.value)){supplierFilter.value=active;return;}
+  rowLimit=75;render();if(active==='truper'||active==='other')void loadTruper();
+ });
  const tabs=new Map();
- let panelNames=[],panelNamesDevice=null,panelNamesRequest=null,providerLabels=new Map();
+ let panelNames=[],panelNamesDevice=null,panelNamesRequest=null,providerLabels=new Map(),directoryOKAt=0,directoryTriedAt=0,directoryIssue='';
  function paintTabs(allLines){
   const names=new Map();
   for(const candidate of panelNames)names.set(supplierKey(candidate),candidate);
@@ -122,13 +137,15 @@ function init(){
   const entries=[['all','Todos'],...[...providerLabels].sort((a,b)=>a[1].localeCompare(b[1],'es-MX')),['other','Sin proveedor']];
   if(!entries.some(([value])=>value===active))active='all';
   if(JSON.stringify(entries)!==filters.dataset.signature){
-   filters.dataset.signature=JSON.stringify(entries);filters.replaceChildren();tabs.clear();
+   filters.dataset.signature=JSON.stringify(entries);filters.replaceChildren();supplierFilter.replaceChildren();tabs.clear();
+   for(const [value,name] of entries)el('option',null,name,supplierFilter).value=value;
    for(const [value,name] of entries){
     const button=el('button',null,name,filters);button.type='button';
     button.onclick=()=>{if(!switchCategory(value))return;rowLimit=75;render();if(value==='truper'||value==='other')void loadTruper();};
     tabs.set(value,button);
    }
   }
+  supplierFilter.value=active;
   for(const [value,button] of tabs)button.setAttribute('aria-pressed',String(active===value));
  }
  const label=el('p',null,'Lista de todas las cajas',d);
@@ -406,7 +423,7 @@ function init(){
   const sheet=core?.classify(split.remaining);
   const shared=text.split(/\r?\n/).filter(x=>x.trim());
   const queuedLines=(local?.queue||[]).flatMap(q=>q.text.split(/\r?\n/));
-  paintTabs([...shared,...queuedLines]);
+  paintTabs([...shared,...queuedLines]);paintDirectoryStatus();
   const provider=providerLabels.get(active)||'';
   const groupOf=line=>{
    const row=api?.assignedSupplier?.(line);
@@ -754,7 +771,7 @@ function init(){
  }
  function closeCardChoice(){
   const choice=cardChoice;cardChoice=null;
-  choice?.controller.abort();cardSelect.disabled=false;orderKey.disabled=false;cardSelect.replaceChildren();cardSelect.value='';cardStatus.textContent='';cardProduct.textContent='';cardSave.disabled=true;
+  cardSelect.disabled=false;orderKey.disabled=false;cardSelect.replaceChildren();cardSelect.value='';cardStatus.textContent='';cardProduct.textContent='';cardSave.disabled=true;
   if(cardDialog.open)cardDialog.close();
   choice?.button.focus();
  }
@@ -773,46 +790,84 @@ function init(){
    headers:{Authorization:'Bearer '+p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},
    body:JSON.stringify({action:'proveedores-faltantes-v3210',deviceId:v.deviceId,deviceToken:v.deviceToken})
   });
+  if([401,403].includes(response.status))throw Error('caja-no-confirmada');
+  if([404,405].includes(response.status))throw Error('servicio-no-disponible');
   const data=await response.json();
   if(signal.aborted||!sameDevice(c)||!response.ok||data?.ok!==true||data.version!==3210||!Array.isArray(data.names)||data.names.length>1000)throw Error('No confirmado');
   const names=new Map();
   for(const raw of data.names){const s=supplierName(raw),k=supplierKey(s);if(s&&!names.has(k))names.set(k,s);}
   return [...names.values()].sort((a,b)=>a.localeCompare(b,'es-MX'));
  }
- async function loadSectionProviders(c){
-  if(!c||navigator.onLine===false||panelNamesRequest)return;
-  const controller=new AbortController();panelNamesRequest=controller;
-  const timer=setTimeout(()=>controller.abort(),6500);
-  try{const names=await requestPanelNames(c,controller.signal);if(!sameDevice(c))return;rememberDirectory(c,names);render();}
-  catch{}finally{clearTimeout(timer);if(panelNamesRequest===controller)panelNamesRequest=null;}
+ function paintDirectoryStatus(){
+  const loading=!!panelNamesRequest,connected=navigator.onLine!==false;
+  const usable=panelNames.length;
+  const message=loading?(usable?'Actualizando proveedores del Panel Navarro…':'Cargando proveedores del Panel Navarro…'):
+   connected&&directoryOKAt&&!directoryIssue?(usable?usable+' proveedores del Panel Navarro.':'El Panel Navarro no devolvió proveedores registrados.'):
+   usable?'Última lista guardada de proveedores del Panel Navarro.':
+   !connected?'Sin Internet. Todavía no hay una lista de proveedores guardada en esta caja.':
+   directoryIssue==='caja-no-confirmada'?'Windows no confirmó esta caja para consultar proveedores.':
+   directoryIssue==='servicio-no-disponible'?'El puente no confirmó el servicio de proveedores.':
+   directoryIssue?'No se pudo consultar el Panel Navarro. Se reintentará al reconectar.':'La lista se consulta desde el Panel Navarro.';
+  if(directoryStatus.textContent!==message)directoryStatus.textContent=message;
+  directoryRefresh.disabled=cardRefresh.disabled=loading||!connected;
+  if(cardChoice&&!cardChoice.saving){
+   if(!cardChoice.saveError&&cardStatus.textContent!==message)cardStatus.textContent=message;
+   cardSelect.disabled=loading&&!cardChoice.names.length;
+  }
  }
- async function loadCardProviders(choice){
-  const unavailable=choice.names.length?'Sin conexión al panel. Se muestra la última lista de proveedores confirmada.':'No se pudo consultar el panel y no hay proveedores guardados en esta caja. Puedes guardar Sin proveedor.';
-  if(navigator.onLine===false){cardStatus.textContent=unavailable;return;}
-  const timer=setTimeout(()=>choice.controller.abort(),6500);
-  try{
-   const names=await requestPanelNames(choice.c,choice.controller.signal);
-   if(cardChoice!==choice)return;
-   // Avoid changing native iPhone picker options while it is open.
-   rememberDirectory(choice.c,names);
-   if(cardSelect.matches(':focus')&&choice.names.length){choice.pendingNames=names;}
-   else{choice.names=names;paintProviderChoices(choice);}
-   cardStatus.textContent=names.length?'Lista del Panel Navarro.':'No hay proveedores registrados. Puedes elegir Sin proveedor.';
-  }catch{
-   if(cardChoice===choice){if(!sameDevice(choice.c))closeCardChoice();else{cardStatus.textContent=unavailable;}}
-  }finally{clearTimeout(timer);}
+ function applyDirectoryToCard(c,names){
+  const choice=cardChoice;
+  if(!choice||!sameDevice(choice.c)||choice.c.key!==c.key)return;
+  if(JSON.stringify(choice.names)===JSON.stringify(names))return;
+  // iOS cannot safely replace an open native picker. Keep stable name keys
+  // and apply a changed directory as soon as the current picker closes.
+  if(choice.saving||cardSelect.matches(':focus')&&choice.names.length){choice.pendingNames=names;return;}
+  if(choice.selectedName&&!names.some(n=>supplierKey(n)===supplierKey(choice.selectedName)))choice.selectedName=undefined;
+  choice.names=names;paintProviderChoices(choice);
  }
+ function restorePanelNames(c){
+  if(panelNamesDevice&&sameDevice(panelNamesDevice))return;
+  directoryOKAt=0;directoryTriedAt=0;directoryIssue='';
+  panelNames=confirmedDirectory(c);panelNamesDevice=c;
+ }
+ function loadSectionProviders(c,force=false){
+  if(!c||!sameDevice(c)||document.hidden)return;
+  restorePanelNames(c);
+  if(navigator.onLine===false){paintDirectoryStatus();return;}
+  if(panelNamesRequest){
+   if(sameDevice(panelNamesRequest.c))return;
+   panelNamesRequest.controller.abort();panelNamesRequest=null;
+  }
+  const now=Date.now();
+  if(!force&&(directoryOKAt&&now-directoryOKAt<90000||directoryTriedAt&&now-directoryTriedAt<20000)){paintDirectoryStatus();return;}
+  const controller=new AbortController(),req={c,controller};panelNamesRequest=req;directoryTriedAt=now;
+  paintDirectoryStatus();
+  const timer=setTimeout(()=>controller.abort(),16000);
+  void (async()=>{
+   try{
+    const names=await requestPanelNames(c,controller.signal);
+    if(panelNamesRequest!==req||!sameDevice(c))return;
+    rememberDirectory(c,names);directoryOKAt=Date.now();directoryIssue='';
+    applyDirectoryToCard(c,names);
+   }catch(e){if(panelNamesRequest===req&&sameDevice(c))directoryIssue=e.message||'conexión';}
+   finally{
+    clearTimeout(timer);
+    if(panelNamesRequest===req){panelNamesRequest=null;render();}
+   }
+  })();
+ }
+ cardRefresh.onclick=directoryRefresh.onclick=()=>loadSectionProviders(credentials(),true);
  function openCardChoice(card,button){
   const code=cardCode(card),c=credentials();
   const name=card?.querySelector('h3')?.textContent.replace(/[\s|\u0000-\u001f]+/g,' ').trim().slice(0,155);
   if(!c||!code||!name||cardBusy.has(code)||cardChoice||d.open)return;
   const visualCode=card.querySelector('.product-code')?.textContent.trim().match(/^Código\s+(\d{12,14})$/i)?.[1];
-  const choice={code,c,name,button,scanned:visualCode,ean:asEAN(visualCode||code),names:confirmedDirectory(c),controller:new AbortController()};cardChoice=choice;cardProduct.textContent=name;
+  const choice={code,c,name,button,scanned:visualCode,ean:asEAN(visualCode||code),names:confirmedDirectory(c)};cardChoice=choice;cardProduct.textContent=name;
   cardStatus.textContent='Consultando proveedores del panel…';paintProviderChoices(choice);
   try{cardDialog.showModal();}catch{closeCardChoice();return;}
-  cardCancel.focus();void loadCardProviders(choice);
+  cardCancel.focus();loadSectionProviders(c);paintDirectoryStatus();
  }
- cardSelect.addEventListener('change',()=>{if(cardChoice){cardChoice.selectedName=selection(cardChoice);refreshOrder(cardChoice);}});
+ cardSelect.addEventListener('change',()=>{if(cardChoice){cardChoice.saveError=false;cardChoice.selectedName=selection(cardChoice);refreshOrder(cardChoice);paintDirectoryStatus();}});
  cardSelect.addEventListener('blur',()=>{
   const choice=cardChoice;if(!choice?.pendingNames)return;
   const names=choice.pendingNames;choice.pendingNames=null;
@@ -901,7 +956,7 @@ function init(){
     cardOps.set(code,{key:c.key,id,supplier,state:'Guardado en '+(supplier||'Sin proveedor')+' · pendiente de sincronizar'});
    }
    closeCardChoice();cardLabel(button,cardOps.get(code).state);render();void sync(true);
-  }catch(e){cardStatus.textContent=e.message||'No se pudo guardar en Faltantes.';}
+  }catch(e){choice.saveError=true;cardStatus.textContent=e.message||'No se pudo guardar en Faltantes.';}
   finally{cardBusy.delete(code);button.disabled=false;}
  }
  cards?.addEventListener('click',event=>{
@@ -921,7 +976,7 @@ function init(){
    if(panelNamesDevice&&!sameDevice(panelNamesDevice)){panelNames=[];panelNamesDevice=null;}
    if(busy&&ctx?.key!==c.key){alert('Hay una sincronización en curso.');return}
    if(ctx?.key!==c.key){ctx=c;local=null;raw=null;remote=null;shareRev=null;online=false;active='all';query.value='';copyArea.value='';resetSelection();}
-   if(!panelNamesDevice){const cached=confirmedDirectory(c);if(cached.length){panelNames=cached;panelNamesDevice=c;}}
+   restorePanelNames(c);
    if(!busy)load(c);
    if(!online)waiting();render();d.showModal();void loadSectionProviders(c);void loadTruper();void sync(true);
   }catch(e){alert(e.message)}
@@ -946,13 +1001,18 @@ function init(){
  imp.onclick=()=>{const text=localStorage.getItem(LEGACY)||'';if(!text.trim()||!confirm('¿Agregar la nota anterior a la lista compartida? La copia anterior seguirá disponible en este dispositivo.'))return;try{if(!ctx||!local||text.length>MAX||local.queue.length>=100)throw Error('Nota anterior demasiado larga o cola llena. Copia el texto por partes.');const idKey=ctx.key+':legacy:'+text;let id=localStorage.getItem(idKey);if(!id){id=crypto.randomUUID();localStorage.setItem(idKey,id)}if(!local.queue.some(q=>q.id===id))save({...local,queue:[...local.queue,{id,text}]});void sync()}catch(e){msg(e.message,true)}};
  function refresh(){if(editChoice&&!sameDevice(editChoice.c))closeQuantity();if(panelNamesDevice&&!sameDevice(panelNamesDevice)){panelNames=[];panelNamesDevice=null;}if(cardChoice&&!sameDevice(cardChoice.c))closeCardChoice();scheduleCards();open.hidden=!linked();const c=credentials();if(!c||ctx&&ctx.key!==c.key){online=false;remote=null;shareRev=null;retryAt=0;failures=0;if(d.open){d.close();list.value='';area.value='';for(const node of Object.values(inputs))node.value='';copyArea.hidden=true;copyArea.value='';}if(busy)return;ctx=null;local=null;raw=null;render();if(!c)return}if(!ctx||ctx.key!==c.key){if(busy||d.open)return;try{ctx=c;remote=null;shareRev=null;online=false;load(c);render()}catch{return}}}
  window.addEventListener('storage',e=>{if(e.key===ctx?.key&&!busy){try{adoptOtherTab()}catch(e){msg(e.message,true)}render()}});
- function resume(force=false){if(document.hidden)return;refresh();if(d.open||local?.queue.length||local?.clear||local?.remove||local?.edit)void sync(force)}
- window.addEventListener('online',()=>{resume(true);if(d.open)void loadSectionProviders(credentials());});
+ function resume(force=false){
+  if(document.hidden)return;refresh();
+  const c=credentials();
+  if(c&&(force===true||d.open||cardChoice||!panelNamesDevice||!directoryOKAt))loadSectionProviders(c,force===true);
+  if(d.open||local?.queue.length||local?.clear||local?.remove||local?.edit)void sync(force);
+ }
+ window.addEventListener('online',()=>resume(true));
  window.addEventListener('offline',()=>{online=false;shareRev=null;if(d.open)waiting();render()});
  window.addEventListener('pageshow',()=>resume(true));
  document.addEventListener?.('visibilitychange',()=>resume(true));
  window.addEventListener('navarro:stock-refresh',refresh);
- setInterval(resume,4000);refresh();render();
+ setInterval(resume,4000);resume();render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
