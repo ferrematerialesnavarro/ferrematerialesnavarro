@@ -2,6 +2,11 @@
    NO ofrece operaciones de escritura ni lee la identidad de la impresora. */
 (()=>{'use strict';
  const URL_PUBLIC='./altas-publicas-v25/catalogo.json';
+ // Retoque verificado de la foto aportada. Una foto nueva del encargado siempre gana.
+ const retouch=(rows)=>rows.map(p=>p.code==='2900000000643'&&
+    p.photo==='./altas-publicas-v25/img/f00613e5-9748-492d-9032-d1bde7746e2a-4d4939ba41196fd97311.jpg'
+    ? {...p,photo:'./altas-publicas-v25/img/f00613e5-9748-492d-9032-d1bde7746e2a-e904a0ca47a6f3d66845.jpg'} : p);
+
  let loading=null,lastTime='',ready=false,lastSuccess=null,lastError=null,publicRows=new Map(),lastSignature='';
  async function update(){
   if(loading)return loading;
@@ -15,13 +20,14 @@
      !data.aliases||typeof data.aliases!=='object'||Array.isArray(data.aliases))
      throw Error('Catálogo público inválido');
    // Solo datos de catálogo, nunca scripts, imágenes externas ni metadatos privados.
-   const rows=data.products.filter(p=>p&&/^\d{5,30}$/.test(p.code)&&
+   const originalRows=data.products.filter(p=>p&&/^\d{5,30}$/.test(p.code)&&
       typeof p.name==='string'&&p.name.length>=3&&
       Number.isFinite(p.price)&&p.price>0&&
       Number.isFinite(p.stock)&&p.stock>=0&&
       ['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'].includes(p.cat)&&
       ['pieza','metro','kilo','litro'].includes(p.unit));
-   if(rows.length!==data.products.length)throw Error('Hay fichas públicas inválidas; se conserva el catálogo anterior.');
+   if(originalRows.length!==data.products.length)throw Error('Hay fichas públicas inválidas; se conserva el catálogo anterior.');
+   const rows=retouch(originalRows);
    const nextRows=new Map(rows.map(p=>[p.code,p]));
    if(nextRows.size!==rows.length)throw Error('Hay códigos públicos duplicados; se conserva el catálogo anterior.');
    if(typeof window.NAVARRO_NUEVOS_PRODUCTOS_V23?.replacePublished!=='function')throw Error('Catálogo principal aún no disponible.');
