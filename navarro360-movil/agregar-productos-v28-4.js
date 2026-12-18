@@ -379,6 +379,9 @@
  const nv28LocalGrid=nv28Local.querySelector('#nv28-local-grid');
 
  const nv28BrandField=mask.querySelector('#nv28-brand'),nv28ModelField=mask.querySelector('#nv28-model');
+ for(const field of [nv28BrandField,nv28ModelField])field.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();}
+ });
  const nv28Current=()=>nv28Profile(form.elements.name.value.trim(),codeField.value,nv28ModelField.value,nv28BrandField.value);
  const nv28Key=()=>JSON.stringify([String(codeField.value||'').trim(),nv28Lex(form.elements.name.value).join(' '),nv28Model(nv28ModelField.value),nv28Lex(nv28BrandField.value).join(' ')]);
  const nv28ExternalLink=document.createElement('a');
