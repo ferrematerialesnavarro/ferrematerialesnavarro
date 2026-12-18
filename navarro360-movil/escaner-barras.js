@@ -11,6 +11,7 @@ var session=0,lastCode='',lastProduct=null,sessionUnits=0,sessionCodes=new Set()
 var altLoading=null,altTimer=null,altEpoch=0,altState='sin iniciar';
 var altHits=0,altFrames=0,altCandidate='',altCandidateAt=0,altConfirmations=0,primaryHits=0,diagVisible=false;
 const MIN_BETWEEN_PRODUCTS_MS=220;
+let altCandidatePhase=null,altCandidateFrame=-1;
 let unknownCandidate='',unknownCandidateAt=0,lastPrimaryKnown=0,scanRevision=0,photoPicking=false,photoReturnTimer=0,cameraStarting=null;
 let quaggaBusy=false,quaggaTimedOut=false;
 let lensChoice='',lensList=[],controlQueue=Promise.resolve(),zoomTimer=0,returnTimer=0,smallCode=false,snapshotCanvas=null;
@@ -549,7 +550,7 @@ function loadAlternative(){
  altLoading=loadScript(urls[0],'Quagga').catch(()=>loadScript(urls[1],'Quagga')).then(()=>{altState='listo';showDiagnostic()}).catch(err=>{altLoading=null;altState='sin conexión';showDiagnostic();throw err});
  return altLoading;
 }
-function decodeAlternative(src,size){
+function decodeAlternative(src,size,dense=false){
  return new Promise(resolve=>{
   if(!window.Quagga||quaggaBusy||quaggaTimedOut){resolve('');return;}
   quaggaBusy=true;let done=false;
@@ -557,6 +558,7 @@ function decodeAlternative(src,size){
   try{
    window.Quagga.decodeSingle({
     src:src,numOfWorkers:0,locate:true,inputStream:{size:size||1200},
+    ...(dense?{locator:{halfSample:true,patchSize:'small'}}:{}),
     decoder:{readers:['code_128_reader','ean_reader','ean_8_reader','upc_reader','upc_e_reader','code_39_reader','i2of5_reader']}
    },result=>{
     if(done)return;done=true;quaggaBusy=false;clearTimeout(timer);
@@ -566,10 +568,10 @@ function decodeAlternative(src,size){
   }catch(_){if(!done){done=true;quaggaBusy=false;clearTimeout(timer);resolve('');}}
  });
 }
-function cameraSnapshot(){
+function cameraSnapshot(preferredPhase=null){
  const video=overlay?.querySelector('#nav-scan-camera video');
  if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return '';
- const w=video.videoWidth,h=video.videoHeight,phase=++altFrames%3;
+ const w=video.videoWidth,h=video.videoHeight,phase=preferredPhase??(++altFrames%3);
  const crop=isiPhone()?phase!==0:phase===0;
  const tight=isiPhone()&&phase===2;
  const cw=crop?w*(tight?(smallCode?.58:.68):(smallCode?.76:.9)):w;
@@ -580,7 +582,7 @@ function cameraSnapshot(){
  const ctx=canvas.getContext('2d');if(!ctx)return '';
  ctx.save();if(tight&&'filter' in ctx)ctx.filter='grayscale(1) contrast(1.28)';
  ctx.drawImage(video,(w-cw)/2,(h-ch)/2,cw,ch,0,0,canvas.width,canvas.height);ctx.restore();
- return canvas.toDataURL('image/jpeg',.94);
+ return {src:canvas.toDataURL('image/jpeg',.94),phase,dense:tight,time:video.currentTime};
 }
 function scheduleAlternative(token,epoch,ms){
  if(closed||token!==session||epoch!==altEpoch)return;
@@ -591,17 +593,21 @@ async function alternativeFrame(token,epoch){
  if(quaggaTimedOut){altState='en pausa por tiempo de lectura';showDiagnostic();return;}
  if(opening||busy||pendingAlta||countSelection||photoBusy||photoPicking||document.hidden||!reader||Date.now()-lastPrimaryKnown<1500){scheduleAlternative(token,epoch,700);return;}
  const revision=scanRevision;
+ const retryPhase=isiPhone()&&altCandidate&&altConfirmations===1&&Date.now()-altCandidateAt<1500?altCandidatePhase:null;
+ let fastConfirm=false;
  try{
-  const frame=cameraSnapshot();
+  const frame=cameraSnapshot(retryPhase);
   if(frame){
-   const code=await decodeAlternative(frame,isiPhone()?1600:1200);
+   if(retryPhase!==null&&frame.time===altCandidateFrame){scheduleAlternative(token,epoch,160);return;}
+   const code=await decodeAlternative(frame.src,isiPhone()?1600:1200,frame.dense);
    if(closed||token!==session||epoch!==altEpoch)return;
    if(revision!==scanRevision||countSelection||photoBusy||photoPicking||Date.now()-lastPrimaryKnown<1500){altCandidate='';altConfirmations=0;scheduleAlternative(token,epoch,700);return;}
    if(code){
     altHits++;showDiagnostic();
     const now=Date.now();
     if(code===altCandidate&&now-altCandidateAt<4000)altConfirmations++;
-    else{altCandidate=code;altConfirmations=1;}
+    else if(retryPhase===null){altCandidate=code;altConfirmations=1;altCandidatePhase=frame.phase;altCandidateFrame=frame.time;fastConfirm=isiPhone();}
+    else{altCandidate='';altConfirmations=0;}
     altCandidateAt=now;
     // Aceptar solamente 2 lecturas coincidentes para evitar falsos positivos.
     if(altConfirmations>=2){altCandidate='';altConfirmations=0;await decoded(code,'alternative');}
@@ -610,7 +616,7 @@ async function alternativeFrame(token,epoch){
   }
   altState='activo';showDiagnostic();
  }catch(_){altState='error de imagen';showDiagnostic();}
- scheduleAlternative(token,epoch,isiPhone()?580:800);
+ scheduleAlternative(token,epoch,fastConfirm?180:isiPhone()?580:800);
 }
 async function startAlternative(token){
  const epoch=++altEpoch;
