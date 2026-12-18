@@ -598,7 +598,10 @@ async function alternativeFrame(token,epoch){
  try{
   const frame=cameraSnapshot(retryPhase);
   if(frame){
-   if(retryPhase!==null&&frame.time===altCandidateFrame){scheduleAlternative(token,epoch,160);return;}
+   if(isiPhone()&&altCandidate&&altConfirmations===1&&frame.time===altCandidateFrame){
+    if(Date.now()-altCandidateAt<1500){scheduleAlternative(token,epoch,160);return;}
+    altCandidate='';altConfirmations=0;
+   }
    const code=await decodeAlternative(frame.src,isiPhone()?1600:1200,frame.dense);
    if(closed||token!==session||epoch!==altEpoch)return;
    if(revision!==scanRevision||countSelection||photoBusy||photoPicking||Date.now()-lastPrimaryKnown<1500){altCandidate='';altConfirmations=0;scheduleAlternative(token,epoch,700);return;}
