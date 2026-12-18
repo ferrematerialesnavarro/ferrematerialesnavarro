@@ -10,7 +10,8 @@ const dictionary=new Map(LIST.map(p=>[String(p[0]),{id:String(p[0]),name:String(
 // Clave interna inmutable. Las correcciones de código son alias de lectura, nunca migraciones.
 let fichaRows=new Map(),fichaAliases=new Map();
 function canonicalCode(raw){const code=String(raw??'').trim();if(dictionary.has(code))return code;const id=fichaAliases.get(code);return id&&dictionary.has(id)?id:code}
-function fichaName(id,original){return fichaRows.get(id)?.name||original}
+function shownName(name){return window.NAVARRO_FORMAT_MEDIDA?.(name)??name}
+function fichaName(id,original){return shownName(fichaRows.get(id)?.name||original)}
 function fichaBarcode(id){return fichaRows.get(id)?.barcode||id}
 function applyFichaNames(){
  for(const [id,r] of fichaRows){const item=dictionary.get(id);if(!item)continue;
@@ -98,7 +99,7 @@ function nameSearchSnapshot(raw){
  const key=value.normalize('NFC').trim().toUpperCase();
  if(nav3222QueryCache?.engine===engine&&nav3222QueryCache.key===key)return nav3222QueryCache.value;
  try{
-  const rows=engine.searchByName(value,dictionary,()=>null);
+  const rows=engine.searchByName(value,dictionary,()=>null).map(p=>({...p,name:shownName(p.name),display:shownName(p.display||p.name)}));
   const result=Object.freeze({ready:true,rows,correction:engine.correction?.()||'',partial:!!engine.partial?.(),alternatives:engine.alternatives?.()||[]});
   nav3222QueryCache={key,engine,value:result};
   return result;
@@ -106,7 +107,7 @@ function nameSearchSnapshot(raw){
   return {ready:false,rows:[],correction:'',partial:false,alternatives:[]};
  }
 }
-window.NAVARRO_CATALOGO_V3083=Object.freeze({search:raw=>nameSearchSnapshot(raw).rows,searchSnapshot:nameSearchSnapshot,get:code=>{const p=dictionary.get(canonicalCode(code));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null}});
+window.NAVARRO_CATALOGO_V3083=Object.freeze({search:raw=>nameSearchSnapshot(raw).rows,searchSnapshot:nameSearchSnapshot,get:code=>{const p=dictionary.get(canonicalCode(code));return p?{id:p.id,name:shownName(p.name),cents:Math.round(p.price*100)}:null}});
 const categories=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
 const subs=['Todos','Cementos y morteros','Pegapisos y acabados','Junteadores y boquillas','Arenas y agregados','Acero y estructuras','Ladrillos y paneles','Láminas y cubiertas'];
 const toolSubs=['Todos',...new Set(publicList.filter(p=>p.cat==='Herramientas').map(p=>p.sub).filter(Boolean))];
@@ -841,7 +842,7 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
    if(prior&&Number.isFinite(oldAt)&&Number.isFinite(newAt)&&newAt<oldAt)continue;
    if(!prior||JSON.stringify(prior)!==JSON.stringify(row))changed++;
    nv23Products.set(id,row);
-   dictionary.set(id,{id,name:fichaName(id,name),originalName:name,price,unit});
+   dictionary.set(id,{id,name:fichaRows.get(id)?.name||name,originalName:name,price,unit});
    if(Object.hasOwn(pendingExtraCart,id)){cart[id]=pendingExtraCart[id];delete pendingExtraCart[id];}
    if(!publicCodes.has(id)){publicList.unshift(row);publicCodes.add(id);}
    else{const idx=publicList.findIndex(x=>x.id===id);if(idx>=0)publicList[idx]=row;}

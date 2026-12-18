@@ -1,3 +1,33 @@
+function navarroMeasureName(value){
+ const original=String(value??'');
+ const diameter=/\b(?:AGUA|BALERO|BISAGRA|BROCA|CAMPANA|CINTA|CONDUIT|CLAVO|CODO|CONECTOR(?:ES)?|CONEXI[OÓ]N|COPLE|CPVC|CRUZ|DICA|FLEXIDUCTO|GALVANIZAD[OA]|GAS|HIDR[AÁ]ULIC[OA]|LLAVE|MANGUERA|MEZCLADORA|NIPLE|NUDO|PICHANCHA|POLIDUCTO|POLIMEX|PPR|PVC|REDUCCI[OÓ]N|ROSCA|TAP[OÓ]N|TEE|TUBO|TUERCA|URREA|V[AÁ]LVULA|VARILLA|YEE)\b/i.test(original);
+ const word={UN:1,UNO:1,UNA:1,DOS:2,TRES:3,CUATRO:4,CINCO:5,SEIS:6,SIETE:7,OCHO:8,NUEVE:9,DIEZ:10};
+ const n=x=>word[x.toUpperCase()]??x;
+ // inch suffixes only; a single apostrophe can indicate feet outside a known context.
+ let s=original.replace(/(^|[\s(,x×])((?:\d{1,3}|UN[OA]?|DOS|TRES|CUATRO|CINCO|SEIS|SIETE|OCHO|NUEVE|DIEZ))(?:\s+(PULGADAS?|PULG\.?|METROS?|LITROS?|KILOS?)|\s*(?:[´'′]{1,2}|["″”]))?\s+Y\s+(?:MEDIA|MEDIO)(?:\s+(PULGADAS?|PULG\.?|METROS?|LITROS?|KILOS?))?(?![\p{L}\d])/giu,
+ (_,pre,num,before,after)=>{const unit=before||after||'';return pre+n(num)+' y 1/2'+(unit&&!/^PULG/i.test(unit)?' '+unit:'');});
+ s=s.replace(/(^|[\s(,x×])(\d{1,3})(?:\s*PULGADAS?|\s*[´'′]{1,2}|\s*["″”])?\s+(?:(?:Y\s+)?(?:UN|UNO|UNA|1)\s+CUARTO|MEDIA)(?:\s+PULGADAS?)?\b(?!\s+(?:DE\s+)?(?:VUELTA|GIRO)\b)/gi,(m,pre,x)=>diameter||/^PIJAS?\b/i.test(original)?pre+x+' y '+(/CUARTO/i.test(m)?'1/4':'1/2'):m);
+ s=s.replace(/\b(?:TRES|3)\s+CUARTOS(?:\s+DE\s+PULGADA|\s+PULGADAS?)?\b/gi,'3/4')
+    .replace(/\b(?:CINCO|5)\s+OCTAVOS\b/gi,'5/8').replace(/\b(?:TRES|3)\s+OCTAVOS\b/gi,'3/8').replace(/\b(?:SIETE|7)\s+OCTAVOS\b/gi,'7/8')
+    .replace(/\b(?:UN[OA]?|1)\s+CUARTO(?=\s+(?:DE\s+)?PULGADAS?\b)/gi,'1/4')
+    .replace(/\b(?:MEDIO|MEDIA|MITAD)\s+(?:DE\s+)?PULGADAS?\b/gi,'1/2')
+    .replace(/\b(?:MEDIO|MEDIA)\s+(METROS?|LITROS?|KILOS?|CABALLO)\b/gi,'1/2 $1')
+    .replace(/(^|[\s(,])((?:UN[OA]?|DOS|TRES|CUATRO|CINCO|SEIS|SIETE|OCHO|NUEVE|DIEZ))\s+PULGADAS?\b/gi,(_,pre,x)=>pre+n(x)+'´´')
+    .replace(/(\d+(?:[.,]\d+)?)\s+(?:DE\s+)?PULGADAS?\b/gi,(m,x,at,all)=>/\/\s*$/.test(all.slice(0,at))||/\by\s+\d+\/$/i.test(all.slice(0,at))?x:x+'´´')
+    .replace(/\b(\d+)\s*\/\s*(\d+)\s*(?:["″”]|[´'′]{2})/g,'$1/$2')
+    .replace(/(\d)(?:["″”]|[´'′]{2})/g,'$1´´');
+ if(diameter){
+   s=s.replace(/\b(?:UN[OA]?|1)\s+(?:CUARTO|OCTAVO)(?!\s+(?:DE\s+)?(?:VUELTA|GIRO)\b)\b/gi,m=>/CUARTO/i.test(m)?'1/4':'1/8');
+   s=s.replace(/\bMEDIA\b(?=\s*(?:$|[,(]|\b(?:POR|A|X|URREA|DICA|ROTOPLAST|SOLVEX|GALVANIZADO|POLIMEX|MANGUERA|BY[P]|VUELTA COMPLETA)\b))(?!\s+(?:CA[NÑ]A|LUNA|CARA|LABOR|CARTULINA)\b)/gi,'1/2');
+   s=s.replace(/\b(\d{1,2})´(?![´\d])(?=\s|[,)]|$)/g,'$1´´');
+ }
+ if(/^(?:BROCHAS?|PIJAS?|CLAVOS?|MEZCLADORAS?|PICHANCHAS?|LLAVES?|NIPLES?)/i.test(original)){
+   s=s.replace(/(\d{1,2})´(?![´\d])(?=\s|[,)]|$)/g,'$1´´');
+   s=s.replace(/\bDE MEDIA(?=\s|$)/gi,(m,at,all)=>/\b(?:CA[NÑ]A|LUNA|CARA|LABOR|VUELTA)\b/i.test(all.slice(at+m.length).trim().split(/\s+/,1)[0])?m:'DE 1/2');
+ }
+ return s===original?s:s.replace(/(\b(?:HIDR[AÁ]ULIC[OA]|CPVC|PVC|PPR))(?=\d)/gi,'$1 ').replace(/\s{2,}/g,' ');
+}
+window.NAVARRO_FORMAT_MEDIDA=navarroMeasureName;
 /* NAVARRO 360 — Buscador completo V4, 09-nov-2026.
    Consulta solamente la copia de NAVARRO_DB; no altera precios, carrito, escáner ni SIFO.
    Por nombre: primero artículos ajenos al Grupo Truper, después artículos relacionados
@@ -24,7 +54,8 @@
     });
   }
   function normalize(s,fromCatalog=false) {
-    return String(fromCatalog?plumbingSizes(s):(s == null ? '' : s)).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()
+    return navarroMeasureName(fromCatalog?plumbingSizes(s):s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()
+      .replace(/\b(\d+)\s+Y\s+(\d+\s*\/\s*\d+)\b/g,'$1 $2')
       .replace(/½/g,' 1/2 ').replace(/¼/g,' 1/4 ').replace(/¾/g,' 3/4 ')
       .replace(/⅛/g,' 1/8 ').replace(/⅜/g,' 3/8 ').replace(/⅝/g,' 5/8 ').replace(/⅞/g,' 7/8 ')
       .replace(/\b(\d+)\s*[-–]\s*(\d+\s*\/\s*\d+)\b/g,'$1 $2')
