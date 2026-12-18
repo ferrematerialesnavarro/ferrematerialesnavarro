@@ -20,19 +20,146 @@ try{acceptShared(JSON.parse(localStorage.getItem(CACHE)||'[]'))}catch{}
 const input=document.createElement('input');
 input.type='file';input.accept='image/*';input.style.display='none';input.setAttribute('aria-label','Fotografía del producto');
 document.addEventListener('DOMContentLoaded',()=>document.body.appendChild(input),{once:true});
-let target='',query='';
+let query='';
 const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
 function db(){return new Promise((ok,no)=>{const r=indexedDB.open('navarro360-fotos-personales-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function toast(s){const node=document.getElementById('toast');if(node){node.textContent=s;node.classList.add('show');setTimeout(()=>node.classList.remove('show'),3200)}else console.info(s)}
 async function bootPhotos(){try{const d=await db();await new Promise(done=>{const tx=d.transaction('photos');const r=tx.objectStore('photos').openCursor();r.onsuccess=()=>{const c=r.result;if(c){if(c.value instanceof Blob)photos.set(String(c.key),URL.createObjectURL(c.value));c.continue()}};tx.oncomplete=done;tx.onerror=done});d.close();syncCards()}catch(e){console.warn('NAVARRO 360: fotos locales no disponibles',e);lastError='No se pudieron leer las fotos locales.'}finally{localReady=true;updateStatus()}}
 function compress(file){return new Promise((ok,no)=>{if(!file||!file.type.startsWith('image/'))return no(Error('Selecciona una imagen'));const url=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(url);const scale=Math.min(1,640/Math.max(im.naturalWidth,im.naturalHeight));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*scale));c.height=Math.max(1,Math.round(im.naturalHeight*scale));const ctx=c.getContext('2d');if(!ctx)return no(Error('No fue posible procesar la imagen'));ctx.drawImage(im,0,0,c.width,c.height);c.toBlob(b=>b?ok(b):no(Error('No se pudo comprimir la foto')),'image/jpeg',.8)};im.onerror=()=>{URL.revokeObjectURL(url);no(Error('No se pudo abrir la foto'))};im.src=url})}
-input.addEventListener('change',async()=>{const file=input.files&&input.files[0],id=target;input.value='';if(!file||!id||!credentials()||writing)return;try{const blob=await compress(file);const d=await db();await new Promise((ok,no)=>{const tx=d.transaction('photos','readwrite');tx.objectStore('photos').put(blob,id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)});d.close();const prior=photos.get(id);if(prior)URL.revokeObjectURL(prior);photos.set(id,URL.createObjectURL(blob));syncCards();try{await sendPhoto(id,blob);toast('✓ Fotografía compartida para todas las cajas.')}catch(e){alert('La foto quedó respaldada en este dispositivo. No se confirmó la sincronización: '+e.message)}}catch(e){alert('No se pudo guardar la foto: '+e.message)}});
+// Photo choices belong to the exact card that opened the menu. Browsing never saves.
+const cameraInput=document.createElement('input');
+cameraInput.type='file';cameraInput.accept='image/*';cameraInput.setAttribute('capture','environment');cameraInput.hidden=true;
+let selectedFile=null,photoMenu=null,photoSession=null,chooseSeq=0;
+function mayEdit(inquiry){
+ return inquiry&&validCode(inquiry.id)&&!!credentials()&&!writing&&
+  (!!window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(inquiry.id)?.uid===inquiry.official)&&
+  (!inquiry.official||window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()===true);
+}
+function menuHide(restore=true){
+ if(!photoMenu||photoMenu.hidden)return;
+ const old=photoSession;photoSession=null;
+ photoMenu.hidden=true;photoMenu.querySelector('[data-foto-results]').replaceChildren();
+ const image=photoMenu.querySelector('[data-foto-preview]');image.hidden=true;image.removeAttribute('src');
+ if(restore&&old?.opener?.isConnected)old.opener.focus();
+}
+function menuInit(){
+ if(photoMenu)return;
+ const box=document.createElement('div');box.hidden=true;box.id='nav-card-foto-menu';
+ box.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="nav-card-foto-title"><h2 id="nav-card-foto-title">Fotografía del producto</h2>'+
+  '<p data-foto-product></p><div class="nav-card-foto-choices"><button type="button" data-foto-action="camera">📷 Tomar foto</button><button type="button" data-foto-action="file">Seleccionar foto</button><button type="button" data-foto-action="recommend">Recomendar foto</button></div>'+
+  '<p data-foto-message role="status"></p><div data-foto-results></div><a data-foto-google target="_blank" rel="noopener noreferrer" hidden>Buscar en Google Imágenes</a><p data-foto-note hidden>Si tienes permiso para usar la foto exacta, descárgala y vuelve a «Seleccionar foto».</p>'+
+  '<img data-foto-preview hidden alt="Vista previa de la fotografía"><button type="button" data-foto-action="save" hidden>Guardar fotografía</button><button type="button" data-foto-action="close">Cerrar</button></section>';
+ const css=document.createElement('style');
+ css.textContent='#nav-card-foto-menu[hidden],#nav-card-foto-menu [hidden]{display:none!important}#nav-card-foto-menu{position:fixed;inset:0;z-index:2147483645;background:#09261acf;display:grid;place-items:center;padding:12px}#nav-card-foto-menu section{width:min(100%,500px);box-sizing:border-box;max-height:92dvh;overflow:auto;background:#fff;border-radius:16px;padding:16px;color:#123d2c;font:15px system-ui}#nav-card-foto-menu h2{font-size:20px;margin:0}#nav-card-foto-menu p{margin:8px 0}#nav-card-foto-menu button{cursor:pointer;border:1px solid #a9cbb9;border-radius:9px;min-height:42px;padding:8px 10px;background:#eaf5ee;color:#16593b;font:750 14px system-ui;margin:3px}#nav-card-foto-menu button[data-foto-action="recommend"],#nav-card-foto-menu button[data-foto-action="save"]{background:#186641;color:white}#nav-card-foto-menu a{display:block;margin:10px 0;color:#16593b;font-weight:750}#nav-card-foto-menu [data-foto-results]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}#nav-card-foto-menu [data-foto-results] button{margin:0;text-align:left;overflow-wrap:anywhere}#nav-card-foto-menu img{width:100%;height:100px;object-fit:contain;background:#fff}#nav-card-foto-menu [data-foto-preview]{width:min(100%,220px);height:180px;display:block;margin:6px auto}';
+ document.head.append(css);document.body.append(box,cameraInput);photoMenu=box;
+ box.addEventListener('click',e=>{
+  if(e.target===box){menuHide();return}
+  const action=e.target.closest('[data-foto-action]')?.dataset.fotoAction;
+  if(action==='close'){menuHide();return}
+  const s=photoSession;if(!mayEdit(s)){if(action)menuMessage('La caja o la ficha cambió. Cierra y abre de nuevo.');return}
+  if(action==='camera'||action==='file'){selectedFile=s;const chooser=action==='camera'?cameraInput:input;chooser.value='';chooser.click()}
+  if(action==='recommend')void cardRecommend(s);
+  if(action==='save'&&s.blob&&!s.saving)void cardSave(s);
+ });
+ box.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();menuHide();return}
+  if(e.key!=='Tab')return;
+  const focus=[...box.querySelectorAll('button:not([hidden]):not(:disabled),a[href]:not([hidden])')];
+  if(focus.length&&((e.shiftKey&&document.activeElement===focus[0])||(!e.shiftKey&&document.activeElement===focus.at(-1)))){e.preventDefault();focus[e.shiftKey?focus.length-1:0].focus();}
+ });
+}
+function menuMessage(text){photoMenu.querySelector('[data-foto-message]').textContent=text}
+function openCardPhoto(b){
+ const s={id:b.dataset.id,official:b.dataset.mode==='official',opener:b};
+ if(!mayEdit(s))return false;
+ const p=window.NAVARRO_COTIZAR_DATOS_V3101?.get?.(s.id)||window.NAVARRO_CATALOGO_V3083?.get?.(s.id);
+ if(!p||String(p.id)!==s.id)return false;
+ s.name=String(p.name||'').trim();
+ if(s.name.length<3)return false;
+ s.existing=[sharedPhoto(s.id),p.photo&&new URL(p.photo,location.href).href,p.img&&new URL('./assets/'+p.img,location.href).href].filter(Boolean);
+ menuInit();menuHide(false);photoSession=s;
+ photoMenu.querySelector('[data-foto-product]').textContent=s.name+' · '+s.id;
+ photoMenu.querySelector('[data-foto-google]').hidden=true;
+ photoMenu.querySelector('[data-foto-note]').hidden=true;
+ photoMenu.querySelector('[data-foto-action="recommend"]').disabled=false;
+ const save=photoMenu.querySelector('[data-foto-action="save"]');save.hidden=true;save.disabled=false;save.textContent=s.official?'Usar esta foto':'Guardar fotografía';
+ menuMessage('Elige cómo quieres obtener la foto.');photoMenu.hidden=false;
+ photoMenu.querySelector('[data-foto-action="recommend"]').focus();return true;
+}
+async function cardRecommend(s){
+ const api=window.NAVARRO_RECOMENDAR_FOTO_V1;
+ if(!api){menuMessage('El buscador de fotos no cargó. Recarga NAVARRO o usa cámara o galería.');return}
+ if(s.searching)return;
+ s.searching=true;const button=photoMenu.querySelector('[data-foto-action="recommend"]');button.disabled=true;
+ const grid=photoMenu.querySelector('[data-foto-results]');grid.replaceChildren();
+ const link=photoMenu.querySelector('[data-foto-google]');link.href=api.google(s.name,s.id);link.hidden=false;
+ photoMenu.querySelector('[data-foto-note]').hidden=false;
+ menuMessage('Buscando fotos por código, nombre y detalles…');
+ let entries=[];
+ const show=list=>{
+  if(photoSession!==s||!mayEdit(s))return;
+  entries=list.filter(x=>!s.existing.includes(x.url)&&!s.existing.includes(x.thumbnail)).slice(0,7);
+  grid.replaceChildren();
+  for(const p of entries){
+   const choice=document.createElement('button');choice.type='button';
+   const img=document.createElement('img');img.src=p.thumbnail||p.url;img.alt=p.title;img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>choice.remove();
+   const title=document.createElement('span');title.textContent=p.reason+' · '+p.title;
+   choice.append(img,title);choice.addEventListener('click',()=>void stageCandidate(s,api,p));grid.append(choice);
+  }
+ };
+ try{await api.search(s.name,s.id,show,s.existing);if(photoSession===s&&mayEdit(s)&&!s.blob)menuMessage(entries.length?'Elige la foto correcta. No se guarda hasta confirmar.':'No encontré una coincidencia confiable. Prueba Google Imágenes, cámara o galería.');}
+ catch{if(photoSession===s&&!s.blob)menuMessage('No se pudieron consultar las fotos. Puedes probar Google Imágenes, cámara o galería.');}
+ finally{if(photoSession===s){s.searching=false;button.disabled=false}}
+}
+async function stageCandidate(s,api,p){
+ if(photoSession!==s||!mayEdit(s)||s.saving)return;
+ const seq=++chooseSeq;
+ s.blob=null;photoMenu.querySelector('[data-foto-action="save"]').hidden=true;
+ const img=photoMenu.querySelector('[data-foto-preview]');img.hidden=true;img.removeAttribute('src');
+ menuMessage('Preparando la vista previa…');
+ try{
+  const uri=await api.prepare(p,s.name,s.id);if(photoSession!==s||seq!==chooseSeq||!mayEdit(s))return;
+  const blob=await (await fetch(uri)).blob();if(photoSession!==s||seq!==chooseSeq||!mayEdit(s))return;s.blob=blob;
+  img.src=uri;img.hidden=false;photoMenu.querySelector('[data-foto-action="save"]').hidden=false;
+  menuMessage('Revisa que sea el producto correcto antes de guardar.');
+ }catch{if(photoSession===s&&seq===chooseSeq)menuMessage('La fuente no permite importar esa foto. Prueba otra o usa «Seleccionar foto».');}
+}
+async function cardSave(s){
+ if(!mayEdit(s)||photoSession!==s||!s.blob)return;
+ if(s.official){
+  if(!window.NAVARRO_EDITOR_V25?.recuperarFoto?.(s.id,s.blob)){menuMessage('No se pudo abrir el editor. Se conservó la fotografía anterior.');return}
+  menuHide(false);return
+ }
+ s.saving=true;const save=photoMenu.querySelector('[data-foto-action="save"]');save.disabled=true;
+ menuMessage('Guardando fotografía…');
+ const ok=await storePicked(s,s.blob);
+ if(photoSession===s){s.saving=false;save.disabled=false;if(ok)menuHide();}
+}
+async function storePicked(s,file){
+ if(!file||!mayEdit(s))return false;
+ try{
+  const blob=await compress(file);
+  if(!mayEdit(s))return false;
+  const d=await db();
+  try{await new Promise((ok,no)=>{const tx=d.transaction('photos','readwrite');tx.objectStore('photos').put(blob,s.id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}finally{d.close()}
+  const prior=photos.get(s.id);if(prior)URL.revokeObjectURL(prior);
+  photos.set(s.id,URL.createObjectURL(blob));syncCards();
+  try{await sendPhoto(s.id,blob);toast('✓ Fotografía compartida para todas las cajas.')}catch(e){alert('La foto quedó respaldada en este dispositivo. No se confirmó la sincronización: '+e.message)}
+  return true;
+ }catch(e){alert('No se pudo guardar la foto: '+e.message);return false}
+}
+for(const chooser of [input,cameraInput])chooser.addEventListener('change',e=>{
+ const file=e.target.files?.[0],s=selectedFile;selectedFile=null;chooser.value='';
+ if(!file||s!==photoSession||!mayEdit(s))return;
+ if(s.official){if(window.NAVARRO_EDITOR_V25?.recuperarFoto?.(s.id,file))menuHide(false);else menuMessage('No se pudo abrir el editor de fotografía.');return}
+ menuHide();void storePicked(s,file);
+});
 function syncCards(){const host=document.getElementById('products');if(!host)return;for(const card of host.querySelectorAll('article[data-card]')){const id=card.getAttribute('data-card'),visual=card.querySelector('.product-visual');if(!validCode(id)||!visual)continue;const official=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id);const authorized=!!credentials();const isNew=!!official?.uid;const local=photos.get(id);const remote=isNew?'':sharedPhoto(id);const saved=isNew?null:(remote||local);const sprite=visual.querySelector('.product-sprite');let img=visual.querySelector('.nav-v40-photo');if(saved){if(!img){img=document.createElement('img');img.className='nav-v40-photo';img.alt='Fotografía del producto';visual.prepend(img)}if(img.src!==saved)img.src=saved}else if(img)img.remove();let btn=visual.querySelector('.nav-v40-camera');let share=card.querySelector('[data-nv3141-share]');if(authorized&&local&&(!remote||isNew)){if(!share){share=document.createElement('button');share.type='button';share.dataset.nv3141Share=id;share.textContent=isNew?'Recuperar foto guardada':'Compartir foto guardada';share.style.cssText='border:1px solid #b6d2bd;background:#eff8f1;color:#176a45;border-radius:8px;padding:7px;font:700 12px system-ui;margin:4px';(card.querySelector('.product-info')||card).append(share)}}else if(share)share.remove();if(!authorized){if(btn)btn.remove();continue}if(!btn){btn=document.createElement('button');btn.type='button';btn.className='nav-v40-camera';visual.append(btn)}if(btn.textContent!=='📷')btn.textContent='📷';btn.title=saved||isNew?'Cambiar fotografía oficial':'Tomar o elegir fotografía compartida';btn.setAttribute('aria-label',btn.title);btn.dataset.id=id;btn.dataset.mode=isNew?'official':'add'}
 filterCards();updateStatus()}
 function filterCards(){const host=document.getElementById('products');if(!host)return;const words=normalize(query).trim().split(/\s+/).filter(Boolean);for(const card of host.querySelectorAll('article[data-card]')){const hay=normalize(card.textContent+' '+card.dataset.card);card.hidden=!!words.length&&!words.every(w=>hay.includes(w))}}
 function syncSearch(){const panel=document.getElementById('plumbing-panel');if(!panel)return;const material=panel.querySelector('[data-pl-nav="material"].is-selected');let field=panel.querySelector('#nav-v40-subsearch');if(!material){if(field)field.parentElement.remove();query='';return}if(!field){const wrap=document.createElement('div');wrap.className='nav-v40-subsearch-wrap';field=document.createElement('input');field.id='nav-v40-subsearch';field.type='search';field.inputMode='search';field.placeholder='Buscar por nombre, código o medida';field.setAttribute('aria-label','Buscar dentro de esta subcategoría');const label=document.createElement('label');label.htmlFor=field.id;label.textContent='🔎 Buscar en esta subcategoría';wrap.append(label,field);panel.appendChild(wrap)}if(field.value!==query)field.value=query;filterCards()}
 document.addEventListener('input',e=>{if(e.target.id==='nav-v40-subsearch'){query=e.target.value;filterCards()}},true);
-document.addEventListener('click',e=>{const share=e.target.closest('[data-nv3141-share]');if(share){e.preventDefault();e.stopImmediatePropagation();if(!credentials()||writing||share.disabled)return;share.disabled=true;void(async()=>{try{const id=share.dataset.nv3141Share,blob=await readLocal(id);if(!(blob instanceof Blob))throw Error('No se encontró la fotografía local.');if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id)?.uid){if(!window.NAVARRO_EDITOR_V25?.recuperarFoto?.(id,blob))throw Error('No se pudo abrir el editor de fotos.');return}await sendPhoto(id,blob,true);toast('✓ Fotografía compartida para todas las cajas.')}catch(e){alert(e.message)}finally{share.disabled=false}})();return}const b=e.target.closest('.nav-v40-camera');if(b){e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();const id=b.dataset.id;if(b.dataset.mode==='official'){if(window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()!==true)return;if(!window.NAVARRO_EDITOR_V25?.editarFoto?.(id))alert('No se pudo abrir la edición de fotografía. Verifica la conexión y la caja.')}else{if(!credentials()||writing)return;target=id;input.click()}return}if(e.target.closest('[data-pl-nav],[data-pl-reset],[data-pl-back]')){query='';const f=document.getElementById('nav-v40-subsearch');if(f)f.value=''}},true);
+document.addEventListener('click',e=>{const share=e.target.closest('[data-nv3141-share]');if(share){e.preventDefault();e.stopImmediatePropagation();if(!credentials()||writing||share.disabled)return;share.disabled=true;void(async()=>{try{const id=share.dataset.nv3141Share,blob=await readLocal(id);if(!(blob instanceof Blob))throw Error('No se encontró la fotografía local.');if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id)?.uid){if(!window.NAVARRO_EDITOR_V25?.recuperarFoto?.(id,blob))throw Error('No se pudo abrir el editor de fotos.');return}await sendPhoto(id,blob,true);toast('✓ Fotografía compartida para todas las cajas.')}catch(e){alert(e.message)}finally{share.disabled=false}})();return}const b=e.target.closest('.nav-v40-camera');if(b){e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();if(!openCardPhoto(b)&&credentials())toast('No se pudo abrir la foto de esta ficha.');return}if(e.target.closest('[data-pl-nav],[data-pl-reset],[data-pl-back]')){query='';const f=document.getElementById('nav-v40-subsearch');if(f)f.value=''}},true);
 async function syncLocalPhotos(){
  if(syncing||writing||!credentials())return;
  syncing=true;updateStatus();

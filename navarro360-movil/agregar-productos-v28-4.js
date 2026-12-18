@@ -399,15 +399,15 @@
   google.searchParams.set('tbm','isch');google.searchParams.set('q',nv28ExactQuery(p));
   nv28ExternalLink.href=google.href;
  }
- function nv28Sort(list,p) {
-  const used=new Set(), key=nv28Key();
+ function nv28Sort(list,p,key=nv28Key()) {
+  const used=new Set();
   return list.map(x=>{const rank=nv28Rank(x,p);return rank&&{...x,score:rank.points,kind:rank.kind,searchKey:key};})
    .filter(Boolean).sort((a,b)=>b.score-a.score).filter(x=>{
     const u=nv28SafeUrl(x.url)||nv28SafeUrl(x.thumbnail);
     if(!u||used.has(u))return false;used.add(u);return true;
    });
  }
- function nv28ExistingPhotos(profile){
+ function nv28ExistingPhotos(profile,exclude=[],key=nv28Key()){
   const db=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
   const pics=window.NAVARRO_FOTOS_PAGINA||{};
   const featured=new Map((window.NAVARRO_DESTACADOS||[]).map(x=>[String(x.id||''),String(x.img||'')]));
@@ -421,7 +421,7 @@
    if(url.origin!==location.origin)continue;
    out.push({source:'navarro',code,title:productName,url:url.href,thumbnail:url.href,license:'fotografía del catálogo'});
   }
-  return nv28Sort(out,profile).slice(0,4);
+  return nv28Sort(out.filter(p=>!exclude.includes(p.url)),profile,key).slice(0,4);
  }
  function nv28ShowLocal(profile){
   const list=nv28ExistingPhotos(profile);
@@ -486,6 +486,36 @@
   return p&&['cc0','pdm'].includes(String(p.license||'').toLowerCase())&&p.mature!==true&&
    (nv28SafeUrl(p.thumbnail)||nv28SafeUrl(p.url));
  }
+ // The linked product card reuses the very same match and license rules as Alta.
+ const nv28CardProfile=(name,code)=>nv28Profile(String(name||'').slice(0,160),String(code||''),'','');
+ function nv28GoogleUrl(profile){
+  const u=new URL('https://www.google.com/search');u.searchParams.set('tbm','isch');u.searchParams.set('q',nv28ExactQuery(profile));
+  return u.href;
+ }
+ window.NAVARRO_RECOMENDAR_FOTO_V1=Object.freeze({
+  google:(name,code)=>nv28GoogleUrl(nv28CardProfile(name,code)),
+  async search(name,code,show,exclude=[]){
+   const p=nv28CardProfile(name,code);const key='tarjeta:'+String(code)+'|'+p.name;
+   const label=items=>items.map(x=>({...x,reason:nv28Reason(x)}));
+   const local=nv28ExistingPhotos(p,exclude,key);
+   show(label(local));
+   const attempts=await Promise.allSettled(nv28Queries(p).flatMap(q=>[nv28SearchOpenverse(q),nv28Commons(q)]));
+   const web=nv28Sort(attempts.filter(r=>r.status==='fulfilled').flatMap(r=>r.value)
+    .filter(x=>nv28UsableWebPhoto(x)&&!exclude.includes(x.url)&&!exclude.includes(x.thumbnail)),p,key).slice(0,5);
+   const seen=new Set();show(label([...local,...web].filter(x=>{const url=nv28SafeUrl(x.url)||nv28SafeUrl(x.thumbnail);return !!url&&!seen.has(url)&&!!seen.add(url)})));
+  },
+  async prepare(p,name,code){
+   const current=nv28CardProfile(name,code);
+   if(!p||p.searchKey!=='tarjeta:'+String(code)+'|'+current.name||!nv28Rank(p,current))throw Error('La foto no coincide con la ficha.');
+   if(p.source!=='navarro'&&!nv28UsableWebPhoto(p))throw Error('El permiso de uso no se confirmó.');
+   let last;
+   for(const source of [...new Set([p.url,p.thumbnail].map(nv28SafeUrl).filter(Boolean))]){
+    if(p.source==='navarro'&&new URL(source).origin!==location.origin)continue;
+    try{return await nv28FromWeb(source)}catch(e){last=e}
+   }
+   throw last||Error('No se pudo abrir la fotografía');
+  }
+ });
  let nv28IdentityKey=nv28Key();
  for(const input of [form.elements.name,codeField,nv28BrandField,nv28ModelField]){
   input.addEventListener('input',()=>{
