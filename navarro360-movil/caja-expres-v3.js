@@ -436,6 +436,15 @@ function prepareFinalPayment(){
  paymentConfirmation={method:result.method,requested:result.requested,tag:fingerprint(),received:result.received,change:result.change};
  return result;
 }
+function prepareCounterClose(){
+ const method=view?.method.value||'cash';
+ if(enviarDomicilio(method)){
+  const confirm=$('nv-ce-v2-apply');
+  confirm?.focus();
+  throw Error('Entrega a domicilio: usa «Confirmar pedido» para enviarlo a Avisos, también con flete gratis.');
+ }
+ return prepareFinalPayment();
+}
 function applyPayment(){
  try{
   const result=prepareFinalPayment();
@@ -682,6 +691,6 @@ function init(){
  let attempts=0;
  const timer=setInterval(()=>{if(mount()||++attempts>=20)clearInterval(timer)},350);
 }
-window.NAVARRO_CAJA_EXPRES_V3=Object.freeze({version:5,build:3142,modo:'carrito-visible',prepararFinalizacion:prepareFinalPayment,calcular:quote,calcularDinero:parseMoney,notaPedido,metodoConfirmado:confirmedMethodForTicket,limpiarMetodo:clearPayment,guardarTicketPedido,guardarTicketVenta,compartirTicketHistorial});
+window.NAVARRO_CAJA_EXPRES_V3=Object.freeze({version:5,build:3142,modo:'carrito-visible',prepararFinalizacion:prepareCounterClose,calcular:quote,calcularDinero:parseMoney,notaPedido,metodoConfirmado:confirmedMethodForTicket,limpiarMetodo:clearPayment,guardarTicketPedido,guardarTicketVenta,compartirTicketHistorial});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
