@@ -21,6 +21,7 @@ function zoomTarget(caps,value){if(!caps||!Number.isFinite(caps.min)||!Number.is
 async function listLenses(token){try{const list=await navigator.mediaDevices.enumerateDevices();if(!activeSession(token))return; lensList=rearLenses(list);if(lensChoice&&!lensList.some(d=>d.deviceId===lensChoice))lensChoice='';return list}catch{return []}}
 const activeSession=token=>!closed&&!closing&&token===session;
 const cameraSource=s=>s==='camera'||s==='alternative';
+let faltantesInput=null,faltantesLayer=null;
 let inventoryMode=false,closing=false,pendingAlta='',ignoredAlta='';
 let countSelection=null,countWorking=false,countLookup=0,countConfirmed=0,countDrafts=0;
 const continuousMode=()=>inventoryMode==='continuous';
@@ -189,6 +190,9 @@ async function close(){
  await stop();
  if(photoReader){try{await photoReader.clear()}catch(_){}photoReader=null;}
  if(overlay)overlay.hidden=true;
+ const target=faltantesInput;faltantesInput=null;
+ if(faltantesLayer?.open)faltantesLayer.close();
+ if(target&&overlay){document.body.appendChild(overlay);if(target.isConnected&&target.closest('#nv3172-note')?.open)target.focus({preventScroll:true});}
  document.body.classList.remove('nav-scan-open');
  inventoryMode=false;closing=false;
 }
@@ -211,8 +215,9 @@ function toast(message){
  else window.alert(message);
 }
 function updateProgress(){
- const pay=document.getElementById('nv3115-scan-pay');if(pay){const allowed=!inventoryMode&&window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()===true&&!!window.NAVARRO_COBRO_RAPIDO_V3079?.count?.();pay.hidden=!allowed;pay.disabled=closed||busy||opening||!!pendingAlta;}
+ const pay=document.getElementById('nv3115-scan-pay');if(pay){const allowed=!faltantesInput&&!inventoryMode&&window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()===true&&!!window.NAVARRO_COBRO_RAPIDO_V3079?.count?.();pay.hidden=!allowed;pay.disabled=closed||busy||opening||!!pendingAlta;}
  var node=document.getElementById('nav-scan-summary');
+ if(node)node.hidden=!!faltantesInput;
  if(node)node.textContent=continuousMode()?countConfirmed+' confirmados en Windows · '+countDrafts+' guardados en borrador':sessionUnits+' '+(sessionUnits===1?'unidad añadida':'unidades añadidas')+' · '+sessionCodes.size+' '+(sessionCodes.size===1?'producto distinto':'productos distintos');
  var repeat=document.getElementById('nav-scan-repeat');
  if(repeat){
@@ -246,6 +251,19 @@ async function decoded(value,source='camera'){
  if(!/^\d{5,30}$/.test(normalized))return;
  if(ignoredAlta===normalized&&(source==='camera'||source==='alternative'))return;
  if(ignoredAlta!==normalized)ignoredAlta='';
+ if(faltantesInput){
+  if(source==='camera'){
+   const now=Date.now();
+   if(unknownCandidate!==normalized||now-unknownCandidateAt>2200){unknownCandidate=normalized;unknownCandidateAt=now;return;}
+  }
+  const input=faltantesInput;
+  await close();
+  if(input.isConnected&&input.closest('#nv3172-note')?.open){
+   input.value=normalized;
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  return;
+ }
  var p=productFor(normalized);
  if(p&&source==='camera'){lastPrimaryKnown=Date.now();unknownCandidate='';}
  if(!p){
@@ -609,7 +627,7 @@ async function scanPhoto(file){
   if(activeSession(token)&&!reader)void restartCamera(true);
  }
 }
-async function open(mode=false){
+async function open(mode=false,target=null){
  if(opening||busy||closing||cameraStarting||!closed)return;
  if(mode&&!(mode==='receipt'?window.NAVARRO_RECEPCION:window.NAVARRO_CONTEO_FISICO)?.activo?.())return;
  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){
@@ -617,17 +635,31 @@ async function open(mode=false){
   return;
  }
  ensureOverlay();
+ if(target){
+  if(!target.isConnected||!target.closest('#nv3172-note')?.open)return;
+  if(!faltantesLayer){
+   faltantesLayer=document.createElement('dialog');
+   faltantesLayer.id='nv3218-scan-layer';
+   faltantesLayer.setAttribute('aria-label','Escáner de Faltantes');
+   faltantesLayer.addEventListener('cancel',e=>{e.preventDefault();void close();});
+   document.body.appendChild(faltantesLayer);
+  }
+  faltantesLayer.appendChild(overlay);
+  try{faltantesLayer.showModal()}catch{document.body.appendChild(overlay);return;}
+  faltantesInput=target;
+ }
  inventoryMode=mode==='receipt'?'receipt':mode==='continuous'?'continuous':mode===true;
  countSelection=null;countWorking=false;countLookup++;countConfirmed=0;countDrafts=0;countEl('count').hidden=true;overlay.classList.remove('nv3153-capturing');
  overlay.style.zIndex=inventoryMode?'2147483646':'';
- overlay.querySelector('.nav-scan-head strong').textContent=continuousMode()?'📷 INVENTARIO CONTINUO':inventoryMode==='receipt'?'📷 Recibir mercancía · Solo borrador':inventoryMode?'📷 Inventario físico · Solo conteo':'📷 Escáner rápido V3151';
- overlay.querySelector('#nav-scan-manual button').textContent=continuousMode()?'Buscar código':'Agregar y seguir';
- overlay.querySelector('.nav-scan-help').textContent=continuousMode()?'Escanea, captura el total físico, confirma en Windows o guarda borrador. Continúa sin cerrar la cámara.':inventoryMode==='receipt'?'Escanea para sumar unidades recibidas. Pulsa +1 para repetir el mismo código. No se actualiza el stock hasta confirmar.':inventoryMode?'Cada código distinto suma una unidad al borrador. Para repetir el mismo producto, pulsa +1. No se modifica el carrito ni las existencias.':'Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.';
+ overlay.querySelector('.nav-scan-head strong').textContent=faltantesInput?'📷 Escanear para Faltantes':continuousMode()?'📷 INVENTARIO CONTINUO':inventoryMode==='receipt'?'📷 Recibir mercancía · Solo borrador':inventoryMode?'📷 Inventario físico · Solo conteo':'📷 Escáner rápido V3151';
+ overlay.querySelector('#nav-scan-manual button').textContent=faltantesInput||continuousMode()?'Buscar código':'Agregar y seguir';
+ overlay.querySelector('.nav-scan-help').textContent=faltantesInput?'Escanea o escribe un código para buscar en Faltantes. No se agrega al carrito.':continuousMode()?'Escanea, captura el total físico, confirma en Windows o guarda borrador. Continúa sin cerrar la cámara.':inventoryMode==='receipt'?'Escanea para sumar unidades recibidas. Pulsa +1 para repetir el mismo código. No se actualiza el stock hasta confirmar.':inventoryMode?'Cada código distinto suma una unidad al borrador. Para repetir el mismo producto, pulsa +1. No se modifica el carrito ni las existencias.':'Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.';
  var token=++session;
  opening=true;closed=false;lastCode='';lastProduct=null;sessionUnits=0;sessionCodes=new Set();
  primaryHits=0;altHits=0;altFrames=0;altCandidate='';altConfirmations=0;altState='esperando';diagVisible=false;
  unknownCandidate='';unknownCandidateAt=0;lastPrimaryKnown=0;scanRevision++;photoPicking=false;quaggaTimedOut=false;smallCode=false;lensList=[];lensChoice='';
  nextAllowedAt=0;unknown='';unknownAt=0;ignoredAlta='';clearAlta();overlay.hidden=false;
+ if(faltantesInput)overlay.querySelector('#nav-scan-close').focus({preventScroll:true});
  document.body.classList.add('nav-scan-open');setStatus('Preparando cámara…');updateProgress();
  await startCamera(token);
 }
@@ -685,7 +717,11 @@ function attach(){
  var inputs=[...new Set([...document.querySelectorAll('#search,#search-mobile,input[type="search"]')])];
  for(var input of inputs){
   if(input.dataset.navarroScanAttached||input.dataset.noCartScanner==='1')continue;
-  var host=input.parentElement;if(!host)continue;
+  let host=input.parentElement;if(!host)continue;
+  const faltantes=input.id==='nv3184-truper-query'&&!!input.closest('#nv3172-note');
+  if(faltantes){
+   const field=document.createElement('div');host.insertBefore(field,input);field.appendChild(input);host=field;
+  }
   input.dataset.navarroScanAttached='1';
   host.style.position='relative';
   var padding=parseFloat(getComputedStyle(input).paddingRight)||0;
@@ -693,8 +729,9 @@ function attach(){
   var btn=document.createElement('button');
   btn.type='button';btn.className='nav-scan-launch';btn.dataset.navarroScanLaunch='1';
   btn.textContent='📷';btn.title='Escanear código de barras';
-  btn.setAttribute('aria-label','Abrir escáner de código de barras');
-  btn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();unlockAudio();void open()});
+  btn.setAttribute('aria-label',faltantes?'Abrir escáner de Faltantes':'Abrir escáner de código de barras');
+  if(faltantes){btn.classList.add('nav-scan-faltantes');btn.title='Escanear para Faltantes';}
+  btn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();unlockAudio();if(faltantes)void open(false,input);else void open()});
   host.appendChild(btn);
  }
 }
@@ -703,6 +740,7 @@ function install(){
  style.textContent='.nav-scan-launch{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:44px;height:44px;z-index:8;border:0;border-radius:12px;background:#102b54;color:white;font-size:22px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;box-shadow:0 2px 9px #071a3933}#nav-scan-overlay[hidden]{display:none!important}#nav-scan-overlay{position:fixed;inset:0;background:#071a39df;z-index:2147483000;display:flex;align-items:end;justify-content:center;box-sizing:border-box;padding:10px 8px max(14px,env(safe-area-inset-bottom))} .nav-scan-panel{max-width:570px;max-height:calc(100dvh - 24px);overflow-y:auto;width:100%;background:white;border-radius:22px;padding:16px;box-sizing:border-box;box-shadow:0 12px 50px #0005}.nav-scan-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;color:#102b54;margin-bottom:10px}.nav-scan-head strong{font-size:18px}.nav-scan-head p{color:#66748a;font-size:12px;line-height:1.4;margin:5px 0}#nav-scan-close{width:44px;height:44px;border:0;border-radius:11px;background:#edf1f8;color:#102b54;font-size:20px;flex-shrink:0}#nav-scan-camera{background:#071a39;border-radius:12px;overflow:hidden;min-height:180px}#nav-scan-camera video{max-width:100%}#nav-scan-status{margin:14px 0 7px;text-align:center;font-size:14px;font-weight:700;color:#163859;overflow-wrap:anywhere}#nav-scan-status.error{color:#a52e2e}.nav-scan-help{color:#68788a;font-size:12px;text-align:center;line-height:1.4;margin:0}body.nav-scan-open{overflow:hidden}.nav-scan-pro-tools{display:flex;align-items:center;gap:8px;margin:7px 0;flex-wrap:wrap}.nav-scan-pro-tools button{border:0;border-radius:9px;background:#eaf0fa;color:#173453;padding:9px 10px;min-height:40px;font-weight:750}.nav-scan-pro-tools button[hidden],.nav-scan-pro-tools label[hidden]{display:none!important}.nav-scan-pro-tools label{display:flex;align-items:center;gap:5px;font-size:12px;color:#173453;font-weight:700;flex:1;min-width:140px}.nav-scan-pro-tools input{min-width:70px;width:100%;accent-color:#102b54}.nav-scan-tools{display:flex;gap:8px;margin:9px 0}.nav-scan-tools button{flex:1;background:#102b54;color:#fff;border:0;border-radius:10px;min-height:44px;font-weight:750;font-size:12px}.nav-scan-file-input{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}#nav-scan-photo-reader{position:absolute;left:-10000px;top:0;width:320px;height:240px;opacity:0;pointer-events:none}#nav-scan-manual{display:flex;gap:7px;margin:7px 0 10px}#nav-scan-manual input{min-width:0;flex:1;min-height:43px;border:1px solid #ccd6e6;border-radius:10px;font-size:16px;padding:0 10px}#nav-scan-manual button{border:0;border-radius:10px;background:#e7b549;color:#142842;min-height:43px;padding:0 10px;font-size:12px;font-weight:800}#nav-scan-camera video{min-height:210px;object-fit:contain}#nav-scan-diagnostic{font-size:11px;line-height:1.5;background:#eff4f9;border:1px solid #c9d8e9;border-radius:9px;color:#30485f;padding:8px;margin:4px 0 8px;overflow-wrap:anywhere}#nav-scan-diagnostic[hidden]{display:none!important}.nav-scan-summary{background:#edf4fd;border:1px solid #d3e4f7;color:#122f52;border-radius:11px;padding:11px;font-weight:800;font-size:13px;text-align:center;margin:8px 0}#nav-scan-repeat{border:0;border-radius:12px;background:#e7b549;color:#142842;font-size:13px;font-weight:850;min-height:44px;padding:10px 12px;width:100%;margin-bottom:9px;white-space:normal;overflow-wrap:anywhere}#nav-scan-repeat[hidden]{display:none!important}#nav-scan-repeat:disabled{opacity:.6}';
  style.textContent+=' #nv3151-lens-wrap[hidden],#nv3151-focus[hidden],#nv3151-small[hidden]{display:none!important}#nv3151-lens{min-width:0;max-width:100%;font:inherit;padding:8px;border:1px solid #ccd6e6;border-radius:8px;background:white}#nv3151-small[aria-pressed=true]{background:#205e40;color:white}#nav-scan-camera{position:relative}#nav-scan-camera:after{content:"";position:absolute;left:7%;right:7%;top:34%;height:32%;border:2px solid #70e9a2;border-radius:10px;pointer-events:none;box-sizing:border-box;z-index:1}';
  style.textContent+=' #nv3153-count[hidden]{display:none!important}#nv3153-count{padding:12px;background:#f4faf6;border:1px solid #b7d9c8;border-radius:12px;color:#173c29;margin:8px 0}#nv3153-count strong{display:block;font-size:18px;overflow-wrap:anywhere}#nv3153-count p{font-size:14px;margin:8px 0}#nv3153-qty{display:block;box-sizing:border-box;width:100%;min-height:54px;font-size:26px;border:1px solid #a8cdb7;border-radius:9px;padding:8px 12px;margin:6px 0}#nv3153-count button{display:block;width:100%;min-height:46px;font:700 15px system-ui;border:1px solid #b7d9c8;border-radius:9px;margin:7px 0;background:white;color:#205e40}#nv3153-count button[hidden]{display:none!important}#nv3153-count button:disabled{opacity:.55}#nv3153-count #nv3153-confirm{background:#205e40;color:white;border:0}#nv3153-difference{font-weight:800;margin:7px 0}.nv3153-capturing #nav-scan-camera{max-height:96px;min-height:0}.nv3153-capturing #nav-scan-camera video{min-height:0;max-height:96px}.nv3153-capturing .nav-scan-pro-tools,.nv3153-capturing .nav-scan-tools,.nv3153-capturing #nav-scan-manual,.nv3153-capturing .nav-scan-help{display:none!important}';
+ style.textContent+=' #nv3218-scan-layer{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:hidden}#nv3218-scan-layer::backdrop{background:transparent}';
  document.head.appendChild(style);attach();
  // Solo buscar barras nuevas: las mutaciones de fichas, totales y avisos no son entradas de escaneo.
  const selector='#search,#search-mobile,input[type="search"]';
