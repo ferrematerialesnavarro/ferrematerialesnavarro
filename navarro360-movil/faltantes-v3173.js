@@ -6,6 +6,7 @@ const LEGACY='navarro360_faltantes_v3172',MAX=2000;
 const linked=()=>window.NAVARRO_COBRO_RAPIDO_V3079?.linked?.()===true&&window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()===true;
 const noteApi=()=>window.NAVARRO_FALTANTES_TRUPER_V3184;
 const CATEGORIES={plomeria:'Plomería',electricidad:'Electricidad'};
+const URREA_CATALOG='supplier:__catalogo_urrea__';
 const BLANK={code:'',qty:'',unit:'',description:''};
 function shareUrl(note){if(!note)return '';try{return 'https://wa.me/?text='+encodeURIComponent(note.toWellFormed?.()||note)}catch{return ''}}
 function init(){
@@ -98,6 +99,7 @@ function init(){
   #nv3226-supplier-sync{margin:8px 0 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   #nv3226-supplier-status{flex-basis:100%;margin:0}
   #nv3226-supplier-sync select{flex:1;min-width:min(160px,100%);max-width:100%;min-height:44px;background:#f0f7f2;color:#16432e;border:1px solid #80a790;border-radius:8px;padding:8px;font:650 16px system-ui}
+  #nv3227-urrea-shortcut{width:100%;min-height:46px;margin:6px 0;background:#205e40;color:white;border:1px solid #205e40;border-radius:9px;padding:7px 10px;font:750 16px system-ui}
   #nv3226-card-refresh{margin:0 0 8px}
   #products .nv3208-faltante{display:block;width:100%;min-height:44px;margin:7px 0 0;padding:6px 8px;border:1px solid #216142;border-radius:8px;background:#f0f8ef;color:#174e32;font:750 13px/1.2 system-ui;cursor:pointer;touch-action:manipulation}
   #products .nv3208-faltante:focus-visible{outline:2px solid #216142;outline-offset:2px}
@@ -109,8 +111,9 @@ function init(){
  const d=el('dialog','nv3172-note',null,document.body);d.setAttribute('aria-labelledby','nv3172-title');
  const h=el('div',null,null,d);h.className='nv3172-row';el('h2','nv3172-title','Faltantes compartidos',h);const close=el('button',null,'Cerrar ✕',h);close.type='button';
  const filters=el('div',null,null,d);filters.className='nv3184-filtros';filters.setAttribute('role','group');filters.setAttribute('aria-label','Faltantes por proveedor');
+ const familyShortcut=el('button','nv3227-urrea-shortcut','Buscar en Urrea y sus marcas',d);familyShortcut.type='button';familyShortcut.setAttribute('aria-controls','nv3223-urrea');
  const directoryBar=el('section','nv3226-supplier-sync',null,d);
- d.insertBefore(directoryBar,filters);
+ d.insertBefore(familyShortcut,filters);d.insertBefore(directoryBar,filters);
  const directoryStatus=el('p','nv3226-supplier-status',null,directoryBar);directoryStatus.setAttribute('role','status');
  const directoryRefresh=el('button','nv3226-supplier-refresh','Actualizar proveedores',directoryBar);directoryRefresh.type='button';
  const supplierFilter=el('select','nv3226-provider-filter',null,directoryBar);
@@ -128,24 +131,27 @@ function init(){
    const row=noteApi()?.assignedSupplier?.(line);
    if(row&&!names.has(supplierKey(row.supplier)))names.set(supplierKey(row.supplier),row.supplier);
   }
-  for(const v of Object.values(local?.sections||{})){
+  for(const [section,v] of Object.entries(local?.sections||{})){
+   if(section===URREA_CATALOG)continue;
    if(v?.providerName&&!names.has(supplierKey(v.providerName)))names.set(supplierKey(v.providerName),v.providerName);
   }
   for(const n of familySuppliers([...names.values()]))if(!names.has(supplierKey(n)))names.set(supplierKey(n),n);
   if(!names.has('truper'))names.set('truper','Truper');
   providerLabels=new Map([...names].map(([key,name])=>[key==='truper'?'truper':'supplier:'+key,name]));
+  providerLabels.set(URREA_CATALOG,'Catálogo Urrea');
   const entries=[['all','Todos'],...[...providerLabels].sort((a,b)=>a[1].localeCompare(b[1],'es-MX')),['other','Sin proveedor']];
   if(!entries.some(([value])=>value===active))active='all';
   if(JSON.stringify(entries)!==filters.dataset.signature){
    filters.dataset.signature=JSON.stringify(entries);filters.replaceChildren();supplierFilter.replaceChildren();tabs.clear();
    for(const [value,name] of entries)el('option',null,name,supplierFilter).value=value;
    for(const [value,name] of entries){
+    if(value===URREA_CATALOG)continue;
     const button=el('button',null,name,filters);button.type='button';
     button.onclick=()=>{if(!switchCategory(value))return;rowLimit=75;render();if(value==='truper'||value==='other')void loadTruper();};
     tabs.set(value,button);
    }
   }
-  supplierFilter.value=active;
+  supplierFilter.value=active;familyShortcut.setAttribute('aria-pressed',String(active===URREA_CATALOG));
   for(const [value,button] of tabs)button.setAttribute('aria-pressed',String(active===value));
  }
  const label=el('p',null,'Lista de todas las cajas',d);
@@ -176,6 +182,7 @@ function init(){
  const truperAdd=el('button',null,'Agregar Truper a faltantes',truperEntry);truperAdd.type='button';truperAdd.disabled=true;
  const manualEntry=el('section','nv3187-entry',null,truper);manualEntry.hidden=true;
  const manualTitle=el('h3',null,null,manualEntry);
+ const searchSlot=el('div','nv3227-search-slot',null,d);d.insertBefore(searchSlot,directoryBar);
  const familyLookup=el('section','nv3223-urrea',null,manualEntry);familyLookup.hidden=true;
  el('h4',null,'Buscar en el catálogo de fabricante',familyLookup);
  const familyBrandLabel=el('label',null,'Marca',familyLookup);
@@ -438,9 +445,12 @@ function init(){
   const rows=active==='truper'?[...(sheet?.rows||[]),...namedRows]:namedRows;
   list.value=friendly(shared.filter(includeLine).join('\n'));
   list.placeholder=!remote?'Lista aún no consultada':provider?'Sin faltantes de '+provider:active==='other'?'No hay notas sin proveedor':'Sin faltantes compartidos';
-  paintShared(text,split.labels,includeLine);
+  paintShared(text,split.labels,includeLine);if(active===URREA_CATALOG){list.hidden=true;label.textContent='';}
   truper.hidden=!provider;truperEntry.hidden=active!=='truper';manualEntry.hidden=!active.startsWith('supplier:');manual.hidden=!!provider;
-  manualTitle.textContent=provider?'Agregar faltante de '+provider:'';
+  manualTitle.textContent=active===URREA_CATALOG?'Agregar el producto a un proveedor':provider?'Agregar faltante de '+provider:'';
+  const catalogOnly=active===URREA_CATALOG;
+  const lookupParent=catalogOnly?searchSlot:manualEntry;
+  if(familyLookup.parentNode!==lookupParent)lookupParent.prepend(familyLookup);
   familyLookup.hidden=!provider||!brandOf(provider);
   if(!familyLookup.hidden){const allowed=familyGroup(provider);for(const opt of familyBrand.options)opt.hidden=!!opt.value&&!allowed.includes(opt.value);}
   paintManualDestination(provider);
@@ -449,6 +459,7 @@ function init(){
   manualAdd.textContent=target?'Guardar en '+target:'Guardar faltante';
   codeLabel.textContent=requiresFamilyKey?'Clave del fabricante (obligatoria)':'Código del proveedor (opcional)';
   description.placeholder='Nombre o descripción del producto';
+  label.hidden=active===URREA_CATALOG;
   label.textContent=(online?'Lista confirmada por Windows':remote?'Última lista sincronizada · puede haber cambios de otras cajas':'Todavía no hay una copia de la lista compartida en este teléfono')+(provider?' · '+provider:'');
   const n=local?.queue.length||0,sectionDrafts=Object.values(local?.sections||{}).some(hasDraft),draft=!!local?.draft.trim()||sectionDrafts;
   title.children[0].textContent=n?n+' '+(n===1?'nota pendiente':'notas pendientes')+' de sincronizar':draft?'Borrador guardado aquí':'Bloc de notas · mercancía por resurtir';
@@ -725,6 +736,11 @@ function init(){
    };
   }
  }
+ familyShortcut.onclick=()=>{
+  if(!d.open||!credentials())return;
+  if(active!==URREA_CATALOG&&!switchCategory(URREA_CATALOG))return;
+  rowLimit=75;render();void loadOrderIndex();familyQuery.focus();
+ };
  familyQuery.addEventListener('input',()=>void searchFamilyCatalog());
  familyBrand.addEventListener('change',()=>void searchFamilyCatalog());
  familyQuery.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();void searchFamilyCatalog();}});
