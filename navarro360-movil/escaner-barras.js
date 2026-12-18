@@ -15,8 +15,33 @@ let unknownCandidate='',unknownCandidateAt=0,lastPrimaryKnown=0,scanRevision=0,p
 let quaggaBusy=false,quaggaTimedOut=false;
 let lensChoice='',lensList=[],controlQueue=Promise.resolve(),zoomTimer=0,returnTimer=0,smallCode=false,snapshotCanvas=null;
 const isiPhone=()=>/iPhone|iPod/i.test(navigator.userAgent);
+let assistTimer=0,assistManual=false,assistDone=false,assistRead=false,tapFocusAt=0;
 function rearLenses(devices){return devices.filter(d=>d.kind==='videoinput'&&d.deviceId&&/(back|rear|environment|traser|posterior|rück|arrière)/i.test(d.label||'')&&!/(front|frontal|delantera|true.?depth)/i.test(d.label||''))}
-function mainLens(devices){const rear=rearLenses(devices);return rear.find(d=>!/(ultra|tele|macro|dual|triple|0[.,]5|0[.,]5x)/i.test(d.label||'')&&/(wide|angular|principal|main|back camera$|rear camera$|cámara trasera$)/i.test(d.label||''))||null}
+const secondaryLens=/ultra|tele|macro|dual|triple|0[.,]5/i;
+function mainLens(devices){
+ const rear=rearLenses(devices).filter(d=>!secondaryLens.test(d.label||''));
+ return rear.find(d=>/(?:wide|angular|principal|main|^back camera$|^rear camera$|cámara (?:trasera|posterior)$)/i.test(d.label||''))||(rear.length===1?rear[0]:null);
+}
+function stopAutoAssist(){assistManual=true;clearTimeout(assistTimer);}
+function scheduleAutoAssist(track){
+ clearTimeout(assistTimer);
+ if(!isiPhone()||assistManual||assistDone||assistRead||!track)return;
+ const token=session, rev=scanRevision;
+ assistTimer=setTimeout(async()=>{
+  if(!activeSession(token)||track!==activeTrack||assistRead||assistManual||assistDone||scanRevision!==rev||busy||opening||photoBusy||photoPicking||pendingAlta||countSelection||document.hidden)return;
+  assistDone=true;
+  const caps=zoomCaps?.zoom,settings=track.getSettings?.()||{};
+  if(caps&&Number.isFinite(settings.zoom)&&settings.zoom<1.45&&caps.max>=1.5&&!secondaryLens.test(track.label||'')){
+   const target=zoomTarget(caps,1.55);
+   try{if(target!==null&&await applyControl(track,{zoom:target},()=>!assistManual&&!assistRead&&scanRevision===rev&&!busy&&!photoPicking&&!photoBusy&&!document.hidden)){
+    const range=overlay?.querySelector('#nav-scan-zoom');
+    const actual=track.getSettings?.().zoom;
+    if(range&&Number.isFinite(actual))range.value=String(actual);
+   }}catch{}
+  }
+  if(activeSession(token)&&track===activeTrack&&!assistRead&&scanRevision===rev&&!busy&&!photoPicking&&!photoBusy&&!document.hidden)await refocus(false);
+ },2600);
+}
 function zoomTarget(caps,value){if(!caps||!Number.isFinite(caps.min)||!Number.isFinite(caps.max)||caps.max<caps.min||!Number.isFinite(value))return null;const step=Number.isFinite(caps.step)&&caps.step>0?caps.step:0.01;return Math.min(caps.max,Math.max(caps.min,Math.round((caps.min+Math.round((value-caps.min)/step)*step)*1000)/1000))}
 async function listLenses(token){try{const list=await navigator.mediaDevices.enumerateDevices();if(!activeSession(token))return; lensList=rearLenses(list);if(lensChoice&&!lensList.some(d=>d.deviceId===lensChoice))lensChoice='';return list}catch{return []}}
 const activeSession=token=>!closed&&!closing&&token===session;
@@ -143,9 +168,13 @@ function ensureOverlay(){
   requestAnimationFrame(()=>{const p=document.getElementById('nv-ce-v2');if(p&&!p.hidden)p.scrollIntoView({block:'start',behavior:'auto'})});
  });
  overlay.querySelector('#nav-scan-torch').addEventListener('click',()=>void toggleTorch());
- overlay.querySelector('#nav-scan-zoom').addEventListener('input',e=>{clearTimeout(zoomTimer);const value=Number(e.target.value),track=activeTrack;zoomTimer=setTimeout(()=>{if(track===activeTrack)void changeZoom(value)},110)});
- overlay.querySelector('#nv3151-lens').addEventListener('change',e=>{if(closed||busy||opening||photoBusy||photoPicking)return;const next=e.target.value;if(next&&!lensList.some(d=>d.deviceId===next))return;lensChoice=next;void restartCamera()});
+ overlay.querySelector('#nav-scan-zoom').addEventListener('input',e=>{stopAutoAssist();clearTimeout(zoomTimer);const value=Number(e.target.value),track=activeTrack;zoomTimer=setTimeout(()=>{if(track===activeTrack)void changeZoom(value)},110)});
+ overlay.querySelector('#nv3151-lens').addEventListener('change',e=>{if(closed||busy||opening||photoBusy||photoPicking)return;const next=e.target.value;if(next&&!lensList.some(d=>d.deviceId===next))return;stopAutoAssist();lensChoice=next;void restartCamera()});
  overlay.querySelector('#nv3151-focus').addEventListener('click',()=>void refocus(true));
+ overlay.querySelector('#nav-scan-camera').addEventListener('click',()=>{
+  if(!isiPhone()||closed||opening||busy||photoBusy||photoPicking||countSelection||!activeTrack||Date.now()-tapFocusAt<850)return;
+  tapFocusAt=Date.now();if(zoomCaps?.focus?.length)void refocus(true);
+ });
  overlay.querySelector('#nv3151-small').addEventListener('click',()=>void toggleSmallCode());
  document.addEventListener('visibilitychange',()=>{clearTimeout(returnTimer);if(!document.hidden)returnTimer=setTimeout(()=>void recoverCamera(),800)});
  overlay.querySelector('#nav-scan-sound').addEventListener('click',e=>{const enabled=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',String(enabled));e.currentTarget.textContent=enabled?'🔊 Sonido':'🔇 Silencio';if(enabled)unlockAudio();});
@@ -161,7 +190,7 @@ function ensureOverlay(){
 }
 async function stop(){
  altEpoch++;if(altTimer){clearTimeout(altTimer);altTimer=null;}
- clearTimeout(zoomTimer);clearTimeout(returnTimer);activeTrack=null;zoomCaps=null;torchOn=false;controlQueue=Promise.resolve();updateCameraControls();
+ clearTimeout(zoomTimer);clearTimeout(returnTimer);clearTimeout(assistTimer);activeTrack=null;zoomCaps=null;torchOn=false;controlQueue=Promise.resolve();updateCameraControls();
  var prev=reader;reader=null;if(!prev)return;
  try{await prev.stop()}catch(_){}
  try{await prev.clear()}catch(_){}
@@ -256,6 +285,7 @@ async function decoded(value,source='camera'){
    const now=Date.now();
    if(unknownCandidate!==normalized||now-unknownCandidateAt>2200){unknownCandidate=normalized;unknownCandidateAt=now;return;}
   }
+  assistRead=true;
   const input=faltantesInput;
   await close();
   if(input.isConnected&&input.closest('#nv3172-note')?.open){
@@ -265,6 +295,7 @@ async function decoded(value,source='camera'){
   return;
  }
  var p=productFor(normalized);
+ if(p)assistRead=true;
  if(p&&source==='camera'){lastPrimaryKnown=Date.now();unknownCandidate='';}
  if(!p){
   if(source==='camera'){const now=Date.now();if(unknownCandidate!==normalized||now-unknownCandidateAt>2200){unknownCandidate=normalized;unknownCandidateAt=now;return}}
@@ -423,6 +454,7 @@ function setupCameraControls(){
  try{
   const video=overlay?.querySelector('#nav-scan-camera video');
   const track=video?.srcObject?.getVideoTracks?.()[0];
+  if(video){video.playsInline=true;video.setAttribute('playsinline','');}
   if(track&&track.readyState==='live'){
    activeTrack=track;
    const caps=typeof track.getCapabilities==='function'?track.getCapabilities():{};
@@ -435,14 +467,14 @@ function setupCameraControls(){
     const settings=track.getSettings?.()||{};
     range.value=String(Math.min(caps.zoom.max,Math.max(caps.zoom.min,settings.zoom||caps.zoom.min)));
     // Solo en iPhone con zoom real expuesto; evita acercar físicamente el lente.
-    if(isiPhone()&&Number.isFinite(settings.zoom)&&settings.zoom<=1.05&&caps.zoom.min<=1&&caps.zoom.max>=1.25){const target=zoomTarget(caps.zoom,smallCode?1.5:1.25);if(target!==null)void applyControl(track,{zoom:target}).then(ok=>{if(ok&&track===activeTrack)range.value=String(track.getSettings?.().zoom??target)}).catch(()=>{});}
+    if(isiPhone()&&!assistManual&&!assistRead&&!secondaryLens.test(track.label||'')&&Number.isFinite(settings.zoom)&&settings.zoom<=1.05&&caps.zoom.min<=1&&caps.zoom.max>=1.25){const target=zoomTarget(caps.zoom,smallCode?1.5:1.25);if(target!==null)void applyControl(track,{zoom:target},()=>!assistManual&&!assistRead&&!photoPicking&&!photoBusy&&!document.hidden).then(ok=>{const actual=track.getSettings?.().zoom;if(ok&&track===activeTrack&&Number.isFinite(actual))range.value=String(actual)}).catch(()=>{});}
    }
   }
  }catch(_){}
- updateCameraControls();
+ updateCameraControls();scheduleAutoAssist(activeTrack);
 }
-function applyControl(track,values){
- const run=async()=>{if(closed||track!==activeTrack||track.readyState!=='live')return false;
+function applyControl(track,values,allowed=()=>true){
+ const run=async()=>{if(!allowed()||closed||track!==activeTrack||track.readyState!=='live')return false;
  const existing=track.getConstraints?.()||{},advanced=(existing.advanced||[]).map(a=>Object.fromEntries(Object.entries(a).filter(([k])=>!(k in values)))).filter(a=>Object.keys(a).length);
  await track.applyConstraints({...existing,advanced:[...advanced,values]});
  return !closed&&track===activeTrack;
@@ -451,13 +483,21 @@ function applyControl(track,values){
 }
 async function refocus(manual){
  const track=activeTrack,focus=zoomCaps?.focus||[];if(!track||closed)return;
- const mode=focus.includes('continuous')?'continuous':manual&&focus.includes('single-shot')?'single-shot':null;
+ const mode=manual&&focus.includes('single-shot')?'single-shot':focus.includes('continuous')?'continuous':null;
  if(!mode)return;
- try{if(await applyControl(track,{focusMode:mode})&&manual)setStatus('Enfoque solicitado. Mantén el código quieto un instante.')}catch{if(manual)setStatus('Aleja un poco el iPhone hasta que las barras se vean nítidas.')}
+ try{
+  if(await applyControl(track,{focusMode:mode})&&manual){
+   setStatus('Enfoque solicitado. Mantén el código quieto un instante.');
+   if(mode==='single-shot'&&focus.includes('continuous')){
+    await pause(650);
+    if(track===activeTrack&&!closed)await applyControl(track,{focusMode:'continuous'});
+   }
+  }
+ }catch{if(manual&&!closed&&track===activeTrack)setStatus('Aleja un poco el iPhone hasta que las barras se vean nítidas.')}
 }
 async function toggleSmallCode(){
  if(closed||busy||opening||!activeTrack)return;
- smallCode=!smallCode;altCandidate='';altConfirmations=0;scanRevision++;updateCameraControls();
+ stopAutoAssist();smallCode=!smallCode;altCandidate='';altConfirmations=0;scanRevision++;updateCameraControls();
  const token=session,caps=zoomCaps?.zoom;
  if(caps){const target=zoomTarget(caps,smallCode?Math.max(1.5,caps.min):Math.max(1,caps.min));if(target!==null){await changeZoom(target);const input=overlay?.querySelector('#nav-scan-zoom');if(input&&activeTrack)input.value=String(activeTrack.getSettings?.().zoom??target)}}
  if(!activeSession(token))return;await refocus(false);if(!activeSession(token))return;setStatus(smallCode?'Código pequeño: alinea las barras completas, sin acercar demasiado el iPhone.':'Modo normal. Escanea el siguiente código.');
@@ -531,11 +571,14 @@ function cameraSnapshot(){
  if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return '';
  const w=video.videoWidth,h=video.videoHeight,phase=++altFrames%3;
  const crop=isiPhone()?phase!==0:phase===0;
- const cw=crop?w*(smallCode?.76:.88):w,ch=crop?h*(isiPhone()?(smallCode?.40:.50):.78):h,scale=Math.min(1,(isiPhone()?1600:1280)/cw);
+ const tight=isiPhone()&&phase===2;
+ const cw=crop?w*(tight?(smallCode?.58:.68):(smallCode?.76:.9)):w;
+ const ch=crop?h*(isiPhone()?(tight?.38:.58):.78):h;
+ const scale=Math.min(tight?1.35:1,(isiPhone()?1600:1280)/cw);
  const canvas=snapshotCanvas||(snapshotCanvas=document.createElement('canvas'));
  canvas.width=Math.max(1,Math.round(cw*scale));canvas.height=Math.max(1,Math.round(ch*scale));
  const ctx=canvas.getContext('2d');if(!ctx)return '';
- ctx.save();if(isiPhone()&&phase===2&&'filter' in ctx)ctx.filter='grayscale(1) contrast(1.35)';
+ ctx.save();if(tight&&'filter' in ctx)ctx.filter='grayscale(1) contrast(1.28)';
  ctx.drawImage(video,(w-cw)/2,(h-ch)/2,cw,ch,0,0,canvas.width,canvas.height);ctx.restore();
  return canvas.toDataURL('image/jpeg',.94);
 }
@@ -567,11 +610,11 @@ async function alternativeFrame(token,epoch){
   }
   altState='activo';showDiagnostic();
  }catch(_){altState='error de imagen';showDiagnostic();}
- scheduleAlternative(token,epoch,800);
+ scheduleAlternative(token,epoch,isiPhone()?580:800);
 }
 async function startAlternative(token){
  const epoch=++altEpoch;
- await pause(1100);
+ await pause(isiPhone()?460:1100);
  if(closed||token!==session||epoch!==altEpoch)return;
  try{
   await loadAlternative();
@@ -655,6 +698,7 @@ async function open(mode=false,target=null){
  overlay.querySelector('#nav-scan-manual button').textContent=faltantesInput||continuousMode()?'Buscar código':'Agregar y seguir';
  overlay.querySelector('.nav-scan-help').textContent=faltantesInput?'Escanea o escribe un código para buscar en Faltantes. No se agrega al carrito.':continuousMode()?'Escanea, captura el total físico, confirma en Windows o guarda borrador. Continúa sin cerrar la cámara.':inventoryMode==='receipt'?'Escanea para sumar unidades recibidas. Pulsa +1 para repetir el mismo código. No se actualiza el stock hasta confirmar.':inventoryMode?'Cada código distinto suma una unidad al borrador. Para repetir el mismo producto, pulsa +1. No se modifica el carrito ni las existencias.':'Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.';
  var token=++session;
+ assistManual=false;assistDone=false;assistRead=false;tapFocusAt=0;
  opening=true;closed=false;lastCode='';lastProduct=null;sessionUnits=0;sessionCodes=new Set();
  primaryHits=0;altHits=0;altFrames=0;altCandidate='';altConfirmations=0;altState='esperando';diagVisible=false;
  unknownCandidate='';unknownCandidateAt=0;lastPrimaryKnown=0;scanRevision++;photoPicking=false;quaggaTimedOut=false;smallCode=false;lensList=[];lensChoice='';
@@ -686,7 +730,7 @@ async function startCamera(token,preserveStatus=false){
   }catch(e){
    await disposeReader(instance);
    if(!activeSession(token))return;
-   if(/denied|NotAllowed|Permission|NotFound/i.test(String(e?.message||e)))throw e;
+   if(/denied|NotAllowed|Permission/i.test(String(e?.message||e)))throw e;
    lensChoice='';instance=createBarcodeReader('nav-scan-camera',supported);reader=instance;
    await instance.start({facingMode:'environment'},{fps:10,disableFlip:true},onFound,()=>{});
   }
@@ -694,7 +738,7 @@ async function startCamera(token,preserveStatus=false){
   if(isiPhone()){
    const devices=await listLenses(token);if(!activeSession(token)){await disposeReader(instance);return}
    const track=overlay?.querySelector('#nav-scan-camera video')?.srcObject?.getVideoTracks?.()[0],preferred=mainLens(devices||[]);
-   if(!lensChoice&&preferred&&/(ultra|tele|0[.,]5)/i.test(track?.label||'')&&track?.getSettings?.()?.deviceId!==preferred.deviceId){
+   if(!lensChoice&&preferred&&track&&secondaryLens.test(track.label||'')&&track.getSettings?.()?.deviceId!==preferred.deviceId){
     await disposeReader(instance);if(!activeSession(token))return;
     instance=createBarcodeReader('nav-scan-camera',supported);reader=instance;
     try{await instance.start({deviceId:{exact:preferred.deviceId}},{fps:12,disableFlip:true,videoConstraints:{deviceId:{exact:preferred.deviceId},width:{ideal:1920},height:{ideal:1080}}},onFound,()=>{});lensChoice=preferred.deviceId;}
@@ -703,7 +747,7 @@ async function startCamera(token,preserveStatus=false){
   }
   if(!activeSession(token)){await disposeReader(instance);return}
   setupCameraControls();showDiagnostic();void startAlternative(token);
-  if(!preserveStatus&&!countSelection)setStatus(continuousMode()?'Escanea un producto para capturar su existencia física.':inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':isiPhone()?'Escáner iPhone listo. Empieza a unos 15–25 cm; usa Código pequeño si hace falta.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
+  if(!preserveStatus&&!countSelection)setStatus(continuousMode()?'Escanea un producto para capturar su existencia física.':inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':isiPhone()?'Centra todas las barras a unos 15–25 cm. Si se ven borrosas, aléjate un poco.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
  }catch(err){
   if(!activeSession(token)){await disposeReader(instance);return}
   const msg=String(err?.message||err||'');
