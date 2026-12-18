@@ -441,6 +441,7 @@
   return [...new Set([p.barcode,detailed].filter(q=>q.length>=3))];
  }
  nv28UpdateGoogle();
+ nv28ExternalLink.addEventListener('click',event=>{nv28UpdateGoogle();if(nv28ExternalLink.hidden)event.preventDefault();});
 
  async function nv28SearchOpenverse(term){
   const query=new URL('https://api.openverse.org/v1/images/');
@@ -672,6 +673,7 @@
   if(!stages.includes(step))step='code';
   if(mask.dataset.altaStep!==step)clearApproval();
   mask.dataset.altaStep=step;
+  if(step==='photo')nv28UpdateGoogle();
   title.textContent=titles[step];
   const i=stages.indexOf(step);
   progress.querySelector('small').textContent='PASO '+(i+1)+' DE '+stages.length+' · V3207';
@@ -819,7 +821,7 @@
  form.addEventListener('submit',e=>{
   if(mask.dataset.altaStep&&mask.dataset.altaStep!=='photo'){e.preventDefault();e.stopImmediatePropagation();runAlta()}
  },true);
- button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();setAltaStep('code');paintedStatus();});
+ button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();nv28UpdateGoogle();setAltaStep('code');paintedStatus();});
  mask.querySelector('#nv23-cancel').addEventListener('click',close);
  mask.addEventListener('click',e=>{if(e.target===mask)close();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!mask.hidden){e.stopPropagation();close();}});
