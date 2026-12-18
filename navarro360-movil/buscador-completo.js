@@ -408,11 +408,13 @@ function suggest(raw){
  }
  if(/^\d+$/.test(normalized))return [];
  const tk=tokens(raw);if(!tk.length)return [];
- const consistent=window.NAVARRO_CATALOGO_V3083?.search?.(raw)??buscador.searchByName(raw,suggestDictionary,()=>null);
- const correction=buscador.correction?.()||'';
+ const snapshot=window.NAVARRO_CATALOGO_V3083?.searchSnapshot?.(raw);
+ if(snapshot&&!snapshot.ready)return [];
+ const consistent=snapshot?.rows??window.NAVARRO_CATALOGO_V3083?.search?.(raw)??buscador.searchByName(raw,suggestDictionary,()=>null);
+ const correction=snapshot?.correction??(buscador.correction?.()||'');
  if(consistent.some(p=>p.searchRelated))return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name),related:p.searchRelated||''}));
- if(buscador.partial?.())return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name),partial:p.searchPartial||[]}));
- if(!consistent.length){const alternatives=buscador.alternatives?.()||[];if(alternatives.length)return alternatives.map(text=>({type:'word',text,corrected:true}));}
+ if(snapshot?.partial??buscador.partial?.())return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name),partial:p.searchPartial||[]}));
+ if(!consistent.length){const alternatives=snapshot?.alternatives??(buscador.alternatives?.()||[]);if(alternatives.length)return alternatives.map(text=>({type:'word',text,corrected:true}));}
  // Medidas y correcciones siguen el motor principal, sin sugerir otra dimensión.
  if(correction||/\d|[½¼¾]|\b(?:MEDIA|MEDIO|OCTAVO|OCTAVOS|CUARTO|CUARTOS)\b/i.test(raw)){
    return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));

@@ -75,6 +75,15 @@ function bottomButton(label,key,fn){
 bottomButton('Buscar','search',search);bottomButton('Escanear','scan',scan);bottomButton('Alta','add',add);bottomButton('Tickets','history',tickets);bottomButton('Devolución','returns',returnsPreview);
 const bottomCart=bottomButton('Carrito','cart',cart),bottomAmount=el('small','$0',bottomCart);
 bottomAmount.title='Subtotal en pesos enteros; el carrito conserva los centavos';
+function makePayShortcut(parent){
+ const button=el('button','Ir a cobrar',parent);button.type='button';button.className='nv3222-pay';button.hidden=true;
+ button.title='Abrir métodos de pago sin cobrar';
+ button.addEventListener('click',()=>{if(ready()&&linked()&&api()?.count?.()>0&&menu.hidden&&!$('drawer')?.classList.contains('open'))payment();});
+ return button;
+}
+const barPay=makePayShortcut(bar),bottomPay=makePayShortcut(bottom);
+style.textContent+=' .nv3222-pay[hidden]{display:none!important}#nv3097-bar .nv3222-pay,#nv3118-bottom .nv3222-pay{position:absolute;right:8px;bottom:calc(100% + 4px);min-height:44px;width:auto;min-width:106px;padding:6px 12px;box-sizing:border-box;background:#205e40;color:#fff;border:2px solid #f2c573;border-radius:12px;font:700 14px system-ui;box-shadow:0 3px 10px #0003} html.nv3118-fixed.nv3222-has-pay body{padding-bottom:calc(135px + env(safe-area-inset-bottom,0px))!important} html.nv3097-trial.nv3222-has-pay:not(.nv3118-fixed) body{padding-bottom:calc(165px + env(safe-area-inset-bottom,0px))!important} html.nv3073-cart-open .nv3222-pay, body.nav-scan-open .nv3222-pay, html.nv3097-keyboard .nv3222-pay{display:none!important}';
+
 style.textContent+='\n#nv3118-bottom{grid-template-columns:repeat(6,minmax(0,1fr))!important}#nv3118-bottom [data-shortcut=returns] span{font-size:10px;letter-spacing:-.3px}#nv3097-bar .nv3097-grid:has([data-shortcut=returns]:not([hidden])){grid-template-columns:repeat(6,minmax(0,1fr))}#nv3097-bar [data-shortcut=returns][hidden]{display:none!important}#nv3097-bar [data-shortcut=returns] span{font-size:10px;letter-spacing:-.3px}#nv3156-returns-preview::backdrop{background:#071a39aa}';
 const bottomMoney=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',minimumFractionDigits:0,maximumFractionDigits:0});
 
@@ -174,12 +183,12 @@ let lastFixed=false;
 function refresh(){
  desktopReturns.hidden=phone()||!linked();
  const allow=permitted(),was=root.classList.contains('nv3097-trial');root.classList.toggle('nv3097-trial',allow);bar.hidden=!allow;
- if(!allow){root.classList.remove('nv3118-fixed');bottom.hidden=true;lastFixed=false;cancelHold();guard=null;closeMenu(false);if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();return}
+ if(!allow){barPay.hidden=true;bottomPay.hidden=true;root.classList.remove('nv3222-has-pay');root.classList.remove('nv3118-fixed');bottom.hidden=true;lastFixed=false;cancelHold();guard=null;closeMenu(false);if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();return}
  returnsBar.hidden=false;
  root.classList.toggle('nv3118-fixed',fixed());bottom.hidden=!fixed();
  if(!was||fixed()!==lastFixed){lastFixed=fixed();syncCardQuantities();if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();}
  const value=money(api()?.subtotal?.()||0);if(amount.textContent!==value)amount.textContent=value;
- const n=api()?.count?.()||0,aria='Abrir carrito, '+n+' unidades, '+value;if(cartBtn.getAttribute('aria-label')!==aria)cartBtn.setAttribute('aria-label',aria);
+ const n=api()?.count?.()||0;barPay.hidden=!n||fixed();bottomPay.hidden=!n||!fixed();root.classList.toggle('nv3222-has-pay',n>0);const aria='Abrir carrito, '+n+' unidades, '+value;if(cartBtn.getAttribute('aria-label')!==aria)cartBtn.setAttribute('aria-label',aria);
  const shortValue=bottomMoney.format((api()?.subtotal?.()||0)/100);if(bottomAmount.textContent!==shortValue)bottomAmount.textContent=shortValue;const cartLabel='Abrir carrito, subtotal '+value;if(bottomCart.getAttribute('aria-label')!==cartLabel)bottomCart.setAttribute('aria-label',cartLabel);
 }
 function viewport(){const v=window.visualViewport;root.classList.toggle('nv3097-keyboard',!!v&&window.innerHeight-v.height>140)}
@@ -189,5 +198,5 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelHold
 const productHost=$('products');let cardFrame=0;if(productHost)new MutationObserver(()=>{if(!cardFrame)cardFrame=requestAnimationFrame(()=>{cardFrame=0;syncCardQuantities()})}).observe(productHost,{childList:true});
 $('nv3103-loading')?.remove();bar.dataset.ready='1';
 setInterval(()=>{if(!document.hidden)refresh()},1500);refresh();viewport();
-window.NAVARRO_ATAJOS_PRUEBA_V3097=Object.freeze({active:()=>active(),version:3216});
+window.NAVARRO_ATAJOS_PRUEBA_V3097=Object.freeze({active:()=>active(),version:3222});
 })();
