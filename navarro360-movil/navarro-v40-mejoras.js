@@ -46,11 +46,27 @@ function menuInit(){
  const box=document.createElement('div');box.hidden=true;box.id='nav-card-foto-menu';
  box.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="nav-card-foto-title"><h2 id="nav-card-foto-title">Fotografía del producto</h2>'+
   '<p data-foto-product></p><div class="nav-card-foto-choices"><button type="button" data-foto-action="camera">📷 Tomar foto</button><button type="button" data-foto-action="file">Seleccionar foto</button><button type="button" data-foto-action="recommend">Recomendar foto</button></div>'+
-  '<p data-foto-message role="status"></p><div data-foto-results></div><a data-foto-google target="_blank" rel="noopener noreferrer" hidden>Buscar en Google Imágenes</a><p data-foto-note hidden>Si tienes permiso para usar la foto exacta, descárgala y vuelve a «Seleccionar foto».</p>'+
+  '<p data-foto-message role="status"></p><div data-foto-results></div>'+
+  '<div class="nav-card-foto-google"><a data-foto-google target="_blank" rel="noopener noreferrer">Buscar en Google Imágenes</a>'+
+  '<p>Mantén apretada la imagen en Google o en su página y elige «Copiar imagen», no «Copiar enlace». Vuelve aquí y pégala. Usa solo una foto que tengas permiso de publicar.</p>'+
+  '<button type="button" data-foto-action="paste">Pegar foto copiada</button>'+
+  '<div data-foto-paste hidden><div data-foto-paste-field role="textbox" aria-label="Pegar la imagen copiada" contenteditable="true" inputmode="none" spellcheck="false">Mantén apretado aquí y toca Pegar</div></div></div>'+
   '<button type="button" data-foto-action="close">Cerrar</button></section>';
  const css=document.createElement('style');
  css.textContent='#nav-card-foto-menu[hidden],#nav-card-foto-menu [hidden]{display:none!important}#nav-card-foto-menu{position:fixed;inset:0;z-index:2147483645;background:#09261acf;display:grid;place-items:center;padding:12px}#nav-card-foto-menu section{width:min(100%,500px);box-sizing:border-box;max-height:92dvh;overflow:auto;background:#fff;border-radius:16px;padding:16px;color:#123d2c;font:15px system-ui}#nav-card-foto-menu h2{font-size:20px;margin:0}#nav-card-foto-menu p{margin:8px 0}#nav-card-foto-menu button{cursor:pointer;border:1px solid #a9cbb9;border-radius:9px;min-height:42px;padding:8px 10px;background:#eaf5ee;color:#16593b;font:750 14px system-ui;margin:3px}#nav-card-foto-menu button[data-foto-action="recommend"]{background:#186641;color:white}#nav-card-foto-menu a{display:block;margin:10px 0;color:#16593b;font-weight:750}#nav-card-foto-menu [data-foto-results]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}#nav-card-foto-menu [data-foto-results] button{margin:0;text-align:left;overflow-wrap:anywhere}#nav-card-foto-menu img{width:100%;height:100px;object-fit:contain;background:#fff}';
+ 
+ css.textContent+='#nav-card-foto-menu .nav-card-foto-google{border-top:1px solid #bdd4c6;margin-top:12px;padding-top:2px}#nav-card-foto-menu [data-foto-paste-field]{padding:12px;border:1px dashed #578b72;border-radius:9px;margin:6px 3px;user-select:text;-webkit-user-select:text}';
  document.head.append(css);document.body.append(box,cameraInput);photoMenu=box;
+ const pasteField=box.querySelector('[data-foto-paste-field]');
+ pasteField.addEventListener('beforeinput',e=>e.preventDefault());
+ pasteField.addEventListener('paste',e=>{
+  e.preventDefault();
+  const s=photoSession;if(!mayEdit(s)||s.saving||s.done)return;
+  const data=e.clipboardData;
+  const image=[...data?.items||[]].find(x=>x.kind==='file'&&rasterPaste(x.type))?.getAsFile()||[...data?.files||[]].find(x=>rasterPaste(x.type));
+  if(!image){menuMessage('Se copió un enlace o texto, no la foto. Abre la imagen y elige «Copiar imagen».');return}
+  void importPastedPhoto(s,image);
+ });
  box.addEventListener('click',e=>{
   if(e.target===box){menuHide();return}
   const action=e.target.closest('[data-foto-action]')?.dataset.fotoAction;
@@ -59,11 +75,12 @@ function menuInit(){
   if(s.saving)return;
   if(action==='camera'||action==='file'){selectedFile=s;const chooser=action==='camera'?cameraInput:input;chooser.value='';chooser.click()}
   if(action==='recommend')void cardRecommend(s);
+  if(action==='paste')void readPastedPhoto(s);
  });
  box.addEventListener('keydown',e=>{
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();menuHide();return}
   if(e.key!=='Tab')return;
-  const focus=[...box.querySelectorAll('button:not([hidden]):not(:disabled),a[href]:not([hidden])')];
+  const focus=[...box.querySelectorAll('button:not([hidden]):not(:disabled),a[href]:not([hidden]),[data-foto-paste]:not([hidden]) [data-foto-paste-field]')];
   if(focus.length&&((e.shiftKey&&document.activeElement===focus[0])||(!e.shiftKey&&document.activeElement===focus.at(-1)))){e.preventDefault();focus[e.shiftKey?focus.length-1:0].focus();}
  });
 }
@@ -80,8 +97,10 @@ function openCardPhoto(b){
  s.existing=[sharedPhoto(s.id),p.photo&&new URL(p.photo,location.href).href,p.img&&new URL('./assets/'+p.img,location.href).href].filter(Boolean);
  menuInit();menuHide(false);photoSession=s;
  photoMenu.querySelector('[data-foto-product]').textContent=s.name+' · '+s.id;
- photoMenu.querySelector('[data-foto-google]').hidden=true;
- photoMenu.querySelector('[data-foto-note]').hidden=true;
+
+ photoMenu.querySelector('[data-foto-google]').href=cardGoogle(s);
+ photoMenu.querySelector('[data-foto-paste]').hidden=true;
+ photoMenu.querySelector('[data-foto-action="paste"]').disabled=false;
  photoMenu.querySelector('[data-foto-action="recommend"]').disabled=false;
  menuMessage('Elige cómo quieres obtener la foto.');photoMenu.hidden=false;
  photoMenu.querySelector('[data-foto-action="recommend"]').focus();return true;
@@ -92,8 +111,6 @@ async function cardRecommend(s){
  if(s.searching||s.done)return;
  s.searching=true;const button=photoMenu.querySelector('[data-foto-action="recommend"]');button.disabled=true;
  const grid=photoMenu.querySelector('[data-foto-results]');grid.replaceChildren();
- const link=photoMenu.querySelector('[data-foto-google]');link.href=api.google(s.name,s.id);link.hidden=false;
- photoMenu.querySelector('[data-foto-note]').hidden=false;
  menuMessage('Buscando fotos por código, nombre y detalles…');
  let entries=[];
  const show=list=>{
@@ -112,20 +129,62 @@ async function cardRecommend(s){
  catch{if(photoSession===s&&!s.saving&&!s.attempted)menuMessage('No se pudieron consultar las fotos. Puedes probar Google Imágenes, cámara o galería.');}
  finally{if(photoSession===s){s.searching=false;button.disabled=!!(s.saving||s.done)}}
 }
-async function applyCandidate(s,api,p){
- if(photoSession!==s||!mayEdit(s)||s.saving)return;
+
+function cardGoogle(s){
+ const name=s.name.replace(/\bEXTENCION\b/ig,'EXTENSIÓN');
+ const code=/^777700\d{4}$/.test(s.id)?'':s.id;
+ const api=window.NAVARRO_RECOMENDAR_FOTO_V1;
+ if(api)return api.google(name,code);
+ const url=new URL('https://www.google.com/search');url.searchParams.set('tbm','isch');url.searchParams.set('q',name+' '+code);return url.href;
+}
+function rasterPaste(type){return /^image\/(?:png|jpeg|webp|avif|gif|bmp)$/i.test(type||'')}
+function showPasteField(s,message){
+ if(photoSession!==s||s.saving||s.done||!mayEdit(s))return;
+ photoMenu.querySelector('[data-foto-paste]').hidden=false;
+ photoMenu.querySelector('[data-foto-paste-field]').focus();
+ menuMessage(message);
+}
+async function readPastedPhoto(s){
+ if(!mayEdit(s)||s.saving||s.pasting||s.done)return;
+ s.pasting=true;
+ try{
+  if(!navigator.clipboard?.read)throw Error('Use paste field');
+  const items=await navigator.clipboard.read();
+  if(photoSession!==s||!mayEdit(s)||s.saving||s.done)return;
+  for(const item of items){
+   const type=item.types.find(rasterPaste);if(!type)continue;
+   const blob=await item.getType(type);
+   if(photoSession===s)await importPastedPhoto(s,blob);
+   return;
+  }
+  showPasteField(s,'No se encontró una foto copiada. Elige «Copiar imagen», no «Copiar enlace».');
+ }catch{
+  showPasteField(s,'Mantén apretado el recuadro y toca «Pegar».');
+ }finally{s.pasting=false;}
+}
+async function importPastedPhoto(s,blob){
+ if(photoSession!==s||!mayEdit(s)||s.saving||s.done)return;
+ if(!rasterPaste(blob?.type)||!(blob?.size>0)||blob.size>20*1024*1024){
+  menuMessage('No se pudo usar esa imagen. Copia una imagen más pequeña o elige «Seleccionar foto».');return;
+ }
+ return savePhotoChoice(s,()=>compress(blob));
+}
+function applyCandidate(s,api,p){
+ return savePhotoChoice(s,async()=>{const uri=await api.prepare(p,s.name,s.id);return (await fetch(uri)).blob();});
+}
+async function savePhotoChoice(s,prepare){
+ if(photoSession!==s||!mayEdit(s)||s.saving||s.done)return;
  const c=credentials();
  const active=()=>{
   const now=credentials();
   return photoSession===s&&mayEdit(s)&&now?.d.deviceId===c?.d.deviceId&&now?.d.deviceToken===c?.d.deviceToken&&now?.p.token===c?.p.token&&now?.p.url===c?.p.url;
  };
  s.saving=true;s.attempted=true;
- const lock=state=>photoMenu.querySelectorAll('button').forEach(b=>{b.disabled=state||(b.dataset.fotoAction==='recommend'&&(s.searching||s.done))});
+ const lock=state=>photoMenu.querySelectorAll('button').forEach(b=>{b.disabled=state||((b.dataset.fotoAction==='recommend'&&(s.searching||s.done))||(b.dataset.fotoAction==='paste'&&s.done))});
  lock(true);menuMessage('Preparando la foto seleccionada…');
  let complete=false;
  try{
-  const uri=await api.prepare(p,s.name,s.id);
-  const blob=await (await fetch(uri)).blob();
+  const blob=await prepare();
   if(!active())throw Error('Cambió la caja o la ficha. Vuelve a abrirla.');
   if(!blob.size||blob.type!=='image/jpeg')throw Error('No se pudo importar esta imagen. Prueba otra sugerencia.');
   menuMessage('Guardando fotografía…');
@@ -135,6 +194,7 @@ async function applyCandidate(s,api,p){
    const result=await save(s.id,blob,s.version,active);
    if(!result.published){
     s.done=true;
+    photoMenu.querySelector('[data-foto-paste]').hidden=true;
     photoMenu.querySelector('[data-foto-results]').replaceChildren();
     menuMessage('Foto guardada en Windows. Aún no se publica en la tienda. No hace falta volver a elegirla.');
     return;
@@ -146,7 +206,7 @@ async function applyCandidate(s,api,p){
    if(!complete)menuMessage('No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
   }
  }catch(error){
-  if(photoSession===s)menuMessage(error?.message||'No se pudo usar esa foto. Prueba otra sugerencia.');
+  if(photoSession===s)menuMessage(error?.message||'No se pudo usar esa foto. Prueba otra imagen.');
  }finally{
   if(photoSession===s){s.saving=false;lock(false);if(complete)menuHide();}
  }
