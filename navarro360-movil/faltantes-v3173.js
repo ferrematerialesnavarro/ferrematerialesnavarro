@@ -448,7 +448,7 @@ function init(){
   catch{out.value=value;out.setAttribute('aria-label',label);out.hidden=false;out.focus();out.select();feedback('Mantén pulsado el texto seleccionado y toca Copiar.')}
  }
  function resetSelection(){qty.hidden=truperAdd.hidden=true;selected=null;results.replaceChildren();qty.value='1';copyArea.hidden=true;notice.textContent='';}
- function selectProduct(x){qty.hidden=truperAdd.hidden=false;selected=x;query.value=x.name||x.key;results.replaceChildren();el('p',null,'Código Truper '+x.code+' · '+x.key,results);qty.focus();qty.select();render();}
+ function selectProduct(x){qty.hidden=truperAdd.hidden=false;selected=x;query.value=x.name||x.key;results.replaceChildren();el('p',null,'Código Truper '+x.code+' · '+x.key,results);qty.focus();qty.select();render();const c=credentials();void loadPurchaseVendor(c,[x.ean]).then(()=>{if(d.open&&selected===x&&sameDevice(c||{}))render();});}
  function matches(){
   results.replaceChildren();selected=null;qty.hidden=truperAdd.hidden=true;
   if(!core||query.value.trim().length<2){render();return;}
@@ -533,8 +533,9 @@ function init(){
   paintTabs([...shared,...queuedLines]);paintDirectoryStatus();notebookSupplierMatches();cardSupplierMatches();
   const provider=providerLabels.get(active)||'';
   truperAdd.textContent=provider&&active!==URREA_CATALOG?'Agregar a '+provider:'Elige proveedor para agregar';
-  const preferred=truperOpen&&selected?usualSupplier('truper:'+selected.code):'';
-  truperHabit.hidden=!preferred;truperHabitButton.textContent=preferred?'Proveedor habitual: '+preferred:'';
+  const purchase=truperOpen&&selected?currentPurchaseVendor(ctx,[selected.ean]):'';
+  const preferred=purchase||(truperOpen&&selected?usualSupplier('truper:'+selected.code):'');
+  truperHabit.hidden=!preferred;truperHabitButton.textContent=preferred?(purchase?'Proveedor de la última compra: ':'Proveedor habitual: ')+preferred:'';
   truperHabitButton.onclick=()=>{if(!preferred||!d.open||!sameDevice(ctx||{}))return;
    const key='supplier:'+supplierKey(preferred);if(!switchCategory(key))return;
    customProvider=preferred;customRow.hidden=true;render();qty.focus();
@@ -853,7 +854,50 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   if(!ctx||credentials()?.key!==ctx.key||!trainingKey.test(key))return '';
   const rows=supplierHabitRows(local?.supplierHabits?.[key]?.rows,Date.now());
   rows.sort((a,b)=>b.dates.length-a.dates.length||b.dates[0]-a.dates[0]||a.name.localeCompare(b.name,'es-MX'));
-  return rows[0]?.dates.length>=2?canonicalSupplier(rows[0].name):'';
+  return rows[0]?canonicalSupplier(rows[0].name):'';
+ }
+ // A linked caja may read only the supplier and timestamp of the last confirmed Panel receipt.
+ function purchaseCodes(codes){return [...new Set(codes.filter(x=>typeof x==='string'&&/^\d{5,30}$/.test(x)&&!['00000','7777000010'].includes(x)))].sort().slice(0,3);}
+ const purchaseRequests=new Map(),purchaseMemory=new Map();
+ function purchaseID(c,codes){return c.key+'|'+purchaseCodes(codes).join(',');}
+ function purchaseCacheKey(c){return c.key+':proveedor-confirmado-panel-v3250';}
+ function purchaseStore(c){try{const v=read(purchaseCacheKey(c));return v&&typeof v==='object'&&!Array.isArray(v)?v:{};}catch{return {};}}
+ function currentPurchaseVendor(c,codes){
+  if(!c||!sameDevice(c)||!purchaseCodes(codes).length)return '';
+  const value=purchaseMemory.get(purchaseID(c,codes))||purchaseStore(c)[purchaseCodes(codes).join(',')];
+  return value?.supplier&&Number.isFinite(value.checked)&&Date.now()-value.checked<45*86400000?supplierName(value.supplier):'';
+ }
+ function loadPurchaseVendor(c,codes){
+  if(!c||!sameDevice(c)||navigator.onLine===false)return Promise.resolve();
+  const valid=purchaseCodes(codes);if(!valid.length)return Promise.resolve();
+  const id=purchaseID(c,valid),old=purchaseMemory.get(id);
+  if(old&&Date.now()-old.checked<12000)return Promise.resolve();
+  if(purchaseRequests.has(id))return purchaseRequests.get(id);
+  const task=(async()=>{
+   try{
+    const res=await fetch('https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/proveedor-caja',{
+     method:'POST',cache:'no-store',credentials:'omit',redirect:'error',signal:typeof AbortSignal.timeout==='function'?AbortSignal.timeout(16000):undefined,
+     headers:{'Content-Type':'application/json'},body:JSON.stringify({codes:valid,deviceId:c.v.deviceId,deviceToken:c.v.deviceToken,pairToken:c.p.token})
+    });
+    if(!sameDevice(c)||!res.ok)return;
+    const data=await res.json();if(!sameDevice(c)||data?.ok!==true)return;
+    const supplier=data.supplier===null?null:supplierName(data.supplier),at=data.at;
+    if(data.supplier!==null&&(!supplier||!Number.isFinite(Date.parse(at)))||data.supplier===null&&at!==null)return;
+    const found={supplier,at,checked:Date.now()};
+    purchaseMemory.set(id,found);
+    if(purchaseMemory.size>180)purchaseMemory.delete(purchaseMemory.keys().next().value);
+    try{
+     const entries={...purchaseStore(c),[valid.join(',')]:found};
+     localStorage.setItem(purchaseCacheKey(c),JSON.stringify(Object.fromEntries(Object.entries(entries).sort((a,b)=>b[1].checked-a[1].checked).slice(0,120))));
+    }catch{}
+   }catch{}
+  })().finally(()=>purchaseRequests.delete(id));
+  purchaseRequests.set(id,task);return task;
+ }
+ function cardPurchaseCodes(choice){return [choice.code,choice.scanned,truperForCard(choice)?.ean];}
+ function refreshCardPurchase(choice){
+  if(cardChoice!==choice)return;
+  void loadPurchaseVendor(choice.c,cardPurchaseCodes(choice)).then(()=>{if(cardChoice===choice&&sameDevice(choice.c))checkCardSave();});
  }
  function supplierCandidates(){
   const names=new Map();
@@ -1078,9 +1122,10 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
  function checkCardSave(){
   const choice=cardChoice;
   quickProviders(cardFavorites,(choice?.names||[]).map(n=>['p:'+supplierKey(n),n]),cardSelect,!!choice?.saving);
-  const preferred=choice?usualSupplier(cardTrainingKey(choice)):'';
+  const purchase=choice?currentPurchaseVendor(choice.c,cardPurchaseCodes(choice)):'';
+  const preferred=purchase||(choice?usualSupplier(cardTrainingKey(choice)):'');
   cardHabit.hidden=!preferred;
-  cardHabitButton.textContent=preferred?'Proveedor habitual: '+preferred:'';
+  cardHabitButton.textContent=preferred?(purchase?'Proveedor de la última compra: ':'Proveedor habitual: ')+preferred:'';
   cardHabitButton.disabled=!!choice?.saving;
   cardHabitButton.onclick=()=>{
    if(!preferred||cardChoice!==choice||!sameDevice(choice.c))return;
@@ -1237,9 +1282,9 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   if(!c||!code||!name||cardBusy.has(code)||cardChoice||d.open)return;
   const visualCode=card.querySelector('.product-code')?.textContent.trim().match(/^Código\s+(\d{12,14})$/i)?.[1];
   const choice={code,c,name,button,scanned:visualCode,ean:asEAN(visualCode||code),names:cardProviders()};cardChoice=choice;cardProduct.textContent=name;
-  resetCardFamily();cardStatus.textContent='';paintProviderChoices(choice);void Promise.resolve(loadTruper()).then(()=>{if(cardChoice===choice){cardStatus.textContent=core?'':'No se pudo cargar el catálogo Truper. Cierra y vuelve a intentar.';refreshOrder(choice,true);}});
+  resetCardFamily();cardStatus.textContent='';paintProviderChoices(choice);void Promise.resolve(loadTruper()).then(()=>{if(cardChoice===choice){cardStatus.textContent=core?'':'No se pudo cargar el catálogo Truper. Cierra y vuelve a intentar.';refreshOrder(choice,true);refreshCardPurchase(choice);}});
   try{cardDialog.showModal();}catch{closeCardChoice();return;}
-  cardCancel.focus();loadSectionProviders(c);paintDirectoryStatus();
+  cardCancel.focus();loadSectionProviders(c);paintDirectoryStatus();refreshCardPurchase(choice);
  }
  cardSelect.addEventListener('change',()=>{if(cardChoice){
   cardChoice.saveError=false;cardOther.hidden=cardSelect.value!=='__write';refreshOrder(cardChoice,true);
@@ -1375,6 +1420,7 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   if(document.hidden)return;refresh();
   const c=credentials();
   if(c&&(force===true||d.open||cardChoice||!panelNamesDevice||!directoryOKAt))loadSectionProviders(c,force===true);
+  if(c&&cardChoice&&!cardChoice.saving)refreshCardPurchase(cardChoice);
   if(d.open||local?.queue.length||local?.clear||local?.remove||local?.edit)void sync(force);
  }
  window.addEventListener('online',()=>resume(true));
