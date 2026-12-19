@@ -29,17 +29,16 @@ function compress(file){return new Promise((ok,no)=>{if(!file||!file.type.starts
 // Photo choices belong to the exact card that opened the menu. Browsing never saves.
 const cameraInput=document.createElement('input');
 cameraInput.type='file';cameraInput.accept='image/*';cameraInput.setAttribute('capture','environment');cameraInput.hidden=true;
-let selectedFile=null,photoMenu=null,photoSession=null,chooseSeq=0;
+let selectedFile=null,photoMenu=null,photoSession=null;
 function mayEdit(inquiry){
  return inquiry&&validCode(inquiry.id)&&!!credentials()&&!writing&&
   (!!window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(inquiry.id)?.uid===inquiry.official)&&
   (!inquiry.official||window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()===true);
 }
 function menuHide(restore=true){
- if(!photoMenu||photoMenu.hidden)return;
+ if(!photoMenu||photoMenu.hidden||photoSession?.saving)return;
  const old=photoSession;photoSession=null;
  photoMenu.hidden=true;photoMenu.querySelector('[data-foto-results]').replaceChildren();
- const image=photoMenu.querySelector('[data-foto-preview]');image.hidden=true;image.removeAttribute('src');
  if(restore&&old?.opener?.isConnected)old.opener.focus();
 }
 function menuInit(){
@@ -48,18 +47,18 @@ function menuInit(){
  box.innerHTML='<section role="dialog" aria-modal="true" aria-labelledby="nav-card-foto-title"><h2 id="nav-card-foto-title">Fotografía del producto</h2>'+
   '<p data-foto-product></p><div class="nav-card-foto-choices"><button type="button" data-foto-action="camera">📷 Tomar foto</button><button type="button" data-foto-action="file">Seleccionar foto</button><button type="button" data-foto-action="recommend">Recomendar foto</button></div>'+
   '<p data-foto-message role="status"></p><div data-foto-results></div><a data-foto-google target="_blank" rel="noopener noreferrer" hidden>Buscar en Google Imágenes</a><p data-foto-note hidden>Si tienes permiso para usar la foto exacta, descárgala y vuelve a «Seleccionar foto».</p>'+
-  '<img data-foto-preview hidden alt="Vista previa de la fotografía"><button type="button" data-foto-action="save" hidden>Guardar fotografía</button><button type="button" data-foto-action="close">Cerrar</button></section>';
+  '<button type="button" data-foto-action="close">Cerrar</button></section>';
  const css=document.createElement('style');
- css.textContent='#nav-card-foto-menu[hidden],#nav-card-foto-menu [hidden]{display:none!important}#nav-card-foto-menu{position:fixed;inset:0;z-index:2147483645;background:#09261acf;display:grid;place-items:center;padding:12px}#nav-card-foto-menu section{width:min(100%,500px);box-sizing:border-box;max-height:92dvh;overflow:auto;background:#fff;border-radius:16px;padding:16px;color:#123d2c;font:15px system-ui}#nav-card-foto-menu h2{font-size:20px;margin:0}#nav-card-foto-menu p{margin:8px 0}#nav-card-foto-menu button{cursor:pointer;border:1px solid #a9cbb9;border-radius:9px;min-height:42px;padding:8px 10px;background:#eaf5ee;color:#16593b;font:750 14px system-ui;margin:3px}#nav-card-foto-menu button[data-foto-action="recommend"],#nav-card-foto-menu button[data-foto-action="save"]{background:#186641;color:white}#nav-card-foto-menu a{display:block;margin:10px 0;color:#16593b;font-weight:750}#nav-card-foto-menu [data-foto-results]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}#nav-card-foto-menu [data-foto-results] button{margin:0;text-align:left;overflow-wrap:anywhere}#nav-card-foto-menu img{width:100%;height:100px;object-fit:contain;background:#fff}#nav-card-foto-menu [data-foto-preview]{width:min(100%,220px);height:180px;display:block;margin:6px auto}';
+ css.textContent='#nav-card-foto-menu[hidden],#nav-card-foto-menu [hidden]{display:none!important}#nav-card-foto-menu{position:fixed;inset:0;z-index:2147483645;background:#09261acf;display:grid;place-items:center;padding:12px}#nav-card-foto-menu section{width:min(100%,500px);box-sizing:border-box;max-height:92dvh;overflow:auto;background:#fff;border-radius:16px;padding:16px;color:#123d2c;font:15px system-ui}#nav-card-foto-menu h2{font-size:20px;margin:0}#nav-card-foto-menu p{margin:8px 0}#nav-card-foto-menu button{cursor:pointer;border:1px solid #a9cbb9;border-radius:9px;min-height:42px;padding:8px 10px;background:#eaf5ee;color:#16593b;font:750 14px system-ui;margin:3px}#nav-card-foto-menu button[data-foto-action="recommend"]{background:#186641;color:white}#nav-card-foto-menu a{display:block;margin:10px 0;color:#16593b;font-weight:750}#nav-card-foto-menu [data-foto-results]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}#nav-card-foto-menu [data-foto-results] button{margin:0;text-align:left;overflow-wrap:anywhere}#nav-card-foto-menu img{width:100%;height:100px;object-fit:contain;background:#fff}';
  document.head.append(css);document.body.append(box,cameraInput);photoMenu=box;
  box.addEventListener('click',e=>{
   if(e.target===box){menuHide();return}
   const action=e.target.closest('[data-foto-action]')?.dataset.fotoAction;
   if(action==='close'){menuHide();return}
   const s=photoSession;if(!mayEdit(s)){if(action)menuMessage('La caja o la ficha cambió. Cierra y abre de nuevo.');return}
+  if(s.saving)return;
   if(action==='camera'||action==='file'){selectedFile=s;const chooser=action==='camera'?cameraInput:input;chooser.value='';chooser.click()}
   if(action==='recommend')void cardRecommend(s);
-  if(action==='save'&&s.blob&&!s.saving)void cardSave(s);
  });
  box.addEventListener('keydown',e=>{
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();menuHide();return}
@@ -70,11 +69,13 @@ function menuInit(){
 }
 function menuMessage(text){photoMenu.querySelector('[data-foto-message]').textContent=text}
 function openCardPhoto(b){
+ if(photoSession?.saving)return false;
  const s={id:b.dataset.id,official:b.dataset.mode==='official',opener:b};
  if(!mayEdit(s))return false;
  const p=window.NAVARRO_COTIZAR_DATOS_V3101?.get?.(s.id)||window.NAVARRO_CATALOGO_V3083?.get?.(s.id);
  if(!p||String(p.id)!==s.id)return false;
  s.name=String(p.name||'').trim();
+ if(s.official)s.version=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(s.id)?.updatedAt;
  if(s.name.length<3)return false;
  s.existing=[sharedPhoto(s.id),p.photo&&new URL(p.photo,location.href).href,p.img&&new URL('./assets/'+p.img,location.href).href].filter(Boolean);
  menuInit();menuHide(false);photoSession=s;
@@ -82,14 +83,13 @@ function openCardPhoto(b){
  photoMenu.querySelector('[data-foto-google]').hidden=true;
  photoMenu.querySelector('[data-foto-note]').hidden=true;
  photoMenu.querySelector('[data-foto-action="recommend"]').disabled=false;
- const save=photoMenu.querySelector('[data-foto-action="save"]');save.hidden=true;save.disabled=false;save.textContent=s.official?'Usar esta foto':'Guardar fotografía';
  menuMessage('Elige cómo quieres obtener la foto.');photoMenu.hidden=false;
  photoMenu.querySelector('[data-foto-action="recommend"]').focus();return true;
 }
 async function cardRecommend(s){
  const api=window.NAVARRO_RECOMENDAR_FOTO_V1;
  if(!api){menuMessage('El buscador de fotos no cargó. Recarga NAVARRO o usa cámara o galería.');return}
- if(s.searching)return;
+ if(s.searching||s.done)return;
  s.searching=true;const button=photoMenu.querySelector('[data-foto-action="recommend"]');button.disabled=true;
  const grid=photoMenu.querySelector('[data-foto-results]');grid.replaceChildren();
  const link=photoMenu.querySelector('[data-foto-google]');link.href=api.google(s.name,s.id);link.hidden=false;
@@ -97,51 +97,67 @@ async function cardRecommend(s){
  menuMessage('Buscando fotos por código, nombre y detalles…');
  let entries=[];
  const show=list=>{
-  if(photoSession!==s||!mayEdit(s))return;
+  if(photoSession!==s||!mayEdit(s)||s.saving||s.done)return;
   entries=list.filter(x=>!s.existing.includes(x.url)&&!s.existing.includes(x.thumbnail)).slice(0,7);
   grid.replaceChildren();
   for(const p of entries){
    const choice=document.createElement('button');choice.type='button';
    const img=document.createElement('img');img.src=p.thumbnail||p.url;img.alt=p.title;img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>choice.remove();
    const title=document.createElement('span');title.textContent=p.reason+' · '+p.title;
-   choice.append(img,title);choice.addEventListener('click',()=>void stageCandidate(s,api,p));grid.append(choice);
+   choice.disabled=!!s.saving;choice.setAttribute('aria-label','Usar esta foto: '+p.title);
+   choice.append(img,title);choice.addEventListener('click',()=>void applyCandidate(s,api,p));grid.append(choice);
   }
  };
- try{await api.search(s.name,s.id,show,s.existing);if(photoSession===s&&mayEdit(s)&&!s.blob)menuMessage(entries.length?'Elige la foto correcta. No se guarda hasta confirmar.':'No encontré una coincidencia confiable. Prueba Google Imágenes, cámara o galería.');}
- catch{if(photoSession===s&&!s.blob)menuMessage('No se pudieron consultar las fotos. Puedes probar Google Imágenes, cámara o galería.');}
- finally{if(photoSession===s){s.searching=false;button.disabled=false}}
+ try{await api.search(s.name,s.id,show,s.existing);if(photoSession===s&&mayEdit(s)&&!s.saving&&!s.attempted)menuMessage(entries.length?'Toca la foto correcta para guardarla en este producto.':'No encontré una coincidencia confiable. Prueba Google Imágenes, cámara o galería.');}
+ catch{if(photoSession===s&&!s.saving&&!s.attempted)menuMessage('No se pudieron consultar las fotos. Puedes probar Google Imágenes, cámara o galería.');}
+ finally{if(photoSession===s){s.searching=false;button.disabled=!!(s.saving||s.done)}}
 }
-async function stageCandidate(s,api,p){
+async function applyCandidate(s,api,p){
  if(photoSession!==s||!mayEdit(s)||s.saving)return;
- const seq=++chooseSeq;
- s.blob=null;photoMenu.querySelector('[data-foto-action="save"]').hidden=true;
- const img=photoMenu.querySelector('[data-foto-preview]');img.hidden=true;img.removeAttribute('src');
- menuMessage('Preparando la vista previa…');
+ const c=credentials();
+ const active=()=>{
+  const now=credentials();
+  return photoSession===s&&mayEdit(s)&&now?.d.deviceId===c?.d.deviceId&&now?.d.deviceToken===c?.d.deviceToken&&now?.p.token===c?.p.token&&now?.p.url===c?.p.url;
+ };
+ s.saving=true;s.attempted=true;
+ const lock=state=>photoMenu.querySelectorAll('button').forEach(b=>{b.disabled=state||(b.dataset.fotoAction==='recommend'&&(s.searching||s.done))});
+ lock(true);menuMessage('Preparando la foto seleccionada…');
+ let complete=false;
  try{
-  const uri=await api.prepare(p,s.name,s.id);if(photoSession!==s||seq!==chooseSeq||!mayEdit(s))return;
-  const blob=await (await fetch(uri)).blob();if(photoSession!==s||seq!==chooseSeq||!mayEdit(s))return;s.blob=blob;
-  img.src=uri;img.hidden=false;photoMenu.querySelector('[data-foto-action="save"]').hidden=false;
-  menuMessage('Revisa que sea el producto correcto antes de guardar.');
- }catch{if(photoSession===s&&seq===chooseSeq)menuMessage('La fuente no permite importar esa foto. Prueba otra o usa «Seleccionar foto».');}
-}
-async function cardSave(s){
- if(!mayEdit(s)||photoSession!==s||!s.blob)return;
- if(s.official){
-  if(!window.NAVARRO_EDITOR_V25?.recuperarFoto?.(s.id,s.blob)){menuMessage('No se pudo abrir el editor. Se conservó la fotografía anterior.');return}
-  menuHide(false);return
+  const uri=await api.prepare(p,s.name,s.id);
+  const blob=await (await fetch(uri)).blob();
+  if(!active())throw Error('Cambió la caja o la ficha. Vuelve a abrirla.');
+  if(!blob.size||blob.type!=='image/jpeg')throw Error('No se pudo importar esta imagen. Prueba otra sugerencia.');
+  menuMessage('Guardando fotografía…');
+  if(s.official){
+   const save=window.NAVARRO_EDITOR_V25?.guardarFotoDirecta;
+   if(!save)throw Error('El módulo de fotos no está actualizado. Recarga la página.');
+   const result=await save(s.id,blob,s.version,active);
+   if(!result.published){
+    s.done=true;
+    photoMenu.querySelector('[data-foto-results]').replaceChildren();
+    menuMessage('Foto guardada en Windows. Aún no se publica en la tienda. No hace falta volver a elegirla.');
+    return;
+   }
+   toast('✓ Foto guardada. La tienda puede tardar en mostrarla.');
+   complete=true;
+  }else{
+   complete=await storePicked(s,blob,active);
+   if(!complete)menuMessage('No se pudo guardar. Revisa la conexión e inténtalo de nuevo.');
+  }
+ }catch(error){
+  if(photoSession===s)menuMessage(error?.message||'No se pudo usar esa foto. Prueba otra sugerencia.');
+ }finally{
+  if(photoSession===s){s.saving=false;lock(false);if(complete)menuHide();}
  }
- s.saving=true;const save=photoMenu.querySelector('[data-foto-action="save"]');save.disabled=true;
- menuMessage('Guardando fotografía…');
- const ok=await storePicked(s,s.blob);
- if(photoSession===s){s.saving=false;save.disabled=false;if(ok)menuHide();}
 }
-async function storePicked(s,file){
- if(!file||!mayEdit(s))return false;
+async function storePicked(s,file,active=()=>mayEdit(s)){
+ if(!file||!active())return false;
  try{
   const blob=await compress(file);
-  if(!mayEdit(s))return false;
+  if(!active())return false;
   const d=await db();
-  try{await new Promise((ok,no)=>{const tx=d.transaction('photos','readwrite');tx.objectStore('photos').put(blob,s.id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}finally{d.close()}
+  try{if(!active())return false;await new Promise((ok,no)=>{const tx=d.transaction('photos','readwrite');tx.objectStore('photos').put(blob,s.id);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}finally{d.close()}
   const prior=photos.get(s.id);if(prior)URL.revokeObjectURL(prior);
   photos.set(s.id,URL.createObjectURL(blob));syncCards();
   try{await sendPhoto(s.id,blob);toast('✓ Fotografía compartida para todas las cajas.')}catch(e){alert('La foto quedó respaldada en este dispositivo. No se confirmó la sincronización: '+e.message)}

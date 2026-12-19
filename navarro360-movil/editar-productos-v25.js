@@ -75,6 +75,22 @@
    throw Error('La imagen no pudo comprimirse lo suficiente');
   }finally{URL.revokeObjectURL(uri);}
  }
+ async function guardarFotoDirecta(code,blob,version,active){
+  if(!credentials()||busy||!dialog.hidden||!active())throw Error('La caja no está disponible para guardar una foto.');
+  const original=store()?.get(code);
+  if(!version||!original?.uid||original.updatedAt!==version)throw Error('La ficha cambió. Vuelve a abrirla antes de elegir la foto.');
+  busy=true;
+  try{
+   const image=await photo(blob),current=store()?.get(code);
+   if(!active()||!current||current.updatedAt!==version||current.uid!==original.uid)throw Error('La ficha o la caja cambió. Vuelve a abrir la tarjeta.');
+   const result=await post({action:'edit',oldCode:code,expectedVersion:version,code,name:current.name,price:current.price,stock:window.NAVARRO_EXISTENCIAS?.[code]?.[0]??0,cat:current.cat,unit:current.unit,photo:image});
+   if(!result.product||String(result.product.code)!==code||!validPhoto(result.product.photo)||result.product.photo===original.photo)throw Error('Windows no confirmó una foto nueva. Revisa la ficha antes de repetir.');
+   store()?.apply([result.product]);
+   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Fotografía aceptada por Windows',code,name:current.name,before:code,after:code}}));
+   if(result.published)void window.NAVARRO_PUBLICOS_V25?.recargar();
+   return {published:result.published===true};
+  }finally{busy=false;}
+ }
  function openEdit(code,photoOnly=false){
   if(!credentials()||busy)return false;
   const p=store()?.get(String(code));
@@ -159,5 +175,5 @@
   finally{busy=false;form.querySelector('[data-save]').disabled=false;}
  });
  editButtons();setInterval(()=>{if(!document.hidden)editButtons();},3000);
- window.NAVARRO_EDITOR_V25=Object.freeze({version:25,editar:openEdit,editarFoto:code=>openEdit(code,true),recuperarFoto:(code,blob)=>{if(!(blob instanceof Blob)||!openEdit(code,true))return false;void choosePhoto(blob);return true}});
+ window.NAVARRO_EDITOR_V25=Object.freeze({version:25,editar:openEdit,editarFoto:code=>openEdit(code,true),guardarFotoDirecta,recuperarFoto:(code,blob)=>{if(!(blob instanceof Blob)||!openEdit(code,true))return false;void choosePhoto(blob);return true}});
 })();
