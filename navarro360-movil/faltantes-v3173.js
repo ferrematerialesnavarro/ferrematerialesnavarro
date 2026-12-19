@@ -81,7 +81,10 @@ function init(){
  el('h2','nv3210-title','Proveedor del faltante',cardDialog);
  const cardProduct=el('p','nv3210-product',null,cardDialog);
  const selectLabel=el('label',null,'Proveedor',cardDialog);selectLabel.htmlFor='nv3210-select';
- const cardSelect=el('select','nv3210-select',null,cardDialog);
+ const cardSelect=el('select','nv3210-select',null,cardDialog);cardSelect.hidden=true;
+ const cardFavorites=el('div','nv3249-card-providers',null,cardDialog);cardFavorites.className='nv3249-providers';cardFavorites.setAttribute('role','group');cardFavorites.setAttribute('aria-label','Proveedores principales');
+ const cardHabit=el('div','nv3249-card-habit',null,cardDialog);cardHabit.className='nv3249-habit';cardHabit.hidden=true;
+ const cardHabitButton=el('button',null,null,cardHabit);cardHabitButton.type='button';
  const cardOther=el('input','nv3247-card-other',null,cardDialog);cardOther.placeholder='Buscar o escribir otro proveedor';cardOther.setAttribute('aria-label','Buscar otro proveedor');cardOther.maxLength=160;cardOther.autocomplete='off';cardOther.hidden=true;
  const cardSupplierMatches=makeSupplierLookup(cardOther,cardDialog,'nv3248-card-matches',()=>cardOther.dispatchEvent(new Event('input')));
  const cardStatus=el('p','nv3210-status',null,cardDialog);cardStatus.setAttribute('role','status');
@@ -135,7 +138,10 @@ function init(){
  d.insertBefore(truperShortcut,filters);d.insertBefore(searchTruperSlot,filters);d.insertBefore(familyShortcut,filters);d.insertBefore(directoryBar,filters);
  const directoryStatus=el('p','nv3226-supplier-status',null,directoryBar);directoryStatus.setAttribute('role','status');
  const directoryRefresh=el('button','nv3226-supplier-refresh','Actualizar proveedores',directoryBar);directoryRefresh.type='button';
- const supplierFilter=el('select','nv3226-provider-filter',null,directoryBar);
+ const supplierFilter=el('select','nv3226-provider-filter',null,directoryBar);supplierFilter.hidden=true;
+ const noteFavorites=el('div','nv3249-note-providers',null,directoryBar);noteFavorites.className='nv3249-providers';noteFavorites.setAttribute('role','group');noteFavorites.setAttribute('aria-label','Proveedores principales');
+ const noteAll=el('button','nv3249-note-all','Todas las notas',directoryBar);noteAll.type='button';
+ noteAll.onclick=()=>chooseProvider(supplierFilter,'all');
  supplierFilter.setAttribute('aria-label','Ver faltantes por proveedor');
  supplierFilter.addEventListener('change',()=>{
   if(supplierFilter.value==='__write'){customRow.hidden=false;notebookSupplierMatches();customName.focus();return;}
@@ -171,6 +177,11 @@ function init(){
   .nv3248-supplier-matches{flex-basis:100%;width:100%;display:grid;gap:4px;max-height:180px;overflow:auto}
  .nv3248-supplier-matches[hidden]{display:none!important}
  #nv3172-note .nv3248-supplier-matches button,#nv3210-proveedor .nv3248-supplier-matches button{width:100%;margin:0;text-align:left;background:#f4f8f4;color:#205e40;border:1px solid #b9d0be;font-size:14px}
+ .nv3249-providers{display:flex;flex-wrap:wrap;gap:6px;width:100%;margin:4px 0}
+ #nv3172-note .nv3249-providers button,#nv3210-proveedor .nv3249-providers button{background:#f1f7ed;color:#16432e;border:1px solid #b9d0be;flex:1 1 9rem}
+ #nv3172-note .nv3249-providers [aria-pressed=true],#nv3210-proveedor .nv3249-providers [aria-pressed=true]{background:#205e40;color:white}
+ .nv3249-habit{margin:6px 0;background:#fff9df;border-left:3px solid #d2a74c;padding:5px 8px}
+ #nv3172-note .nv3249-habit button,#nv3210-proveedor .nv3249-habit button{background:transparent;color:#23492a;border:0;text-align:left;padding:6px}
  #nv3172-note #nv3247-add{background:#205e40;color:white}
  #nv3172-note #nv3247-add:disabled{opacity:.5}
  #nv3247-more{margin-top:10px;font-size:13px}#nv3247-more summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
@@ -198,6 +209,8 @@ function init(){
    for(const [value,name] of entries)el('option',null,name,supplierFilter).value=value;
   }
   supplierFilter.value=customRow.hidden?(active===URREA_CATALOG?'all':active):'__write';
+  quickProviders(noteFavorites,pins.map(n=>['supplier:'+supplierKey(n),n]),supplierFilter);
+  noteAll.hidden=active==='all'&&customRow.hidden;
   familyShortcut.setAttribute('aria-pressed',String(active===URREA_CATALOG));
  }
  const label=el('p',null,'Lista de todas las cajas',d);
@@ -223,7 +236,10 @@ function init(){
  const truper=el('section','nv3184-truper',null,d);truper.hidden=true;
  const truperEntry=el('div',null,null,searchTruperSlot);el('h3',null,'Agregar faltante de Truper',truperEntry);
  const query=el('input','nv3184-truper-query',null,truperEntry);query.type='search';query.placeholder='Nombre, código Truper o código de barras';query.setAttribute('aria-label','Buscar producto Truper');query.autocomplete='off';
- const results=el('div','nv3184-truper-results',null,truperEntry),searchNotice=el('p',null,'',truperEntry),notice=el('p',null,'',truper);searchNotice.setAttribute('role','status');notice.setAttribute('role','status');
+ const results=el('div','nv3184-truper-results',null,truperEntry);
+ const truperHabit=el('div','nv3249-truper-habit',null,truperEntry);truperHabit.className='nv3249-habit';truperHabit.hidden=true;
+ const truperHabitButton=el('button',null,null,truperHabit);truperHabitButton.type='button';
+ const searchNotice=el('p',null,'',truperEntry),notice=el('p',null,'',truper);searchNotice.setAttribute('role','status');notice.setAttribute('role','status');
  const qty=el('input','nv3184-truper-qty',null,truperEntry);qty.type='number';qty.min='1';qty.max='99999';qty.step='1';qty.inputMode='numeric';qty.value='1';qty.setAttribute('aria-label','Cantidad de piezas');
  const truperAdd=el('button','nv3184-truper-add','Agregar Truper a faltantes',truperEntry);truperAdd.type='button';truperAdd.disabled=true;
  const manualEntry=el('section','nv3187-entry',null,truper);manualEntry.hidden=true;
@@ -461,7 +477,8 @@ function init(){
    if(!provider||active===URREA_CATALOG)throw Error('Elige primero el proveedor arriba del bloc.');
    const legacy=core.line(selected,Number(qty.value));
    const text=active==='truper'?legacy:noteApi().assignedSupplierLine(provider,{code:selected.code,qty:qty.value,description:truperDescription(selected)});
-   save({...local,queue:[...local.queue,{id:crypto.randomUUID(),text}]});resetSelection();query.value='';msg('Faltante Truper guardado · pendiente de sincronizar');query.focus();render();void sync();
+   const learn=active==='truper'?[]:makeTraining(provider,['truper:'+selected.code]);
+   save({...local,queue:[...local.queue,{id:crypto.randomUUID(),text,learn}]});resetSelection();query.value='';msg('Faltante Truper guardado · pendiente de sincronizar');query.focus();render();void sync();
   }catch(e){msg(e.message,true);}
  };
  copy.onclick=async()=>{
@@ -496,7 +513,13 @@ function init(){
   adoptOtherTab();
   const snapshot=compactRemote(x);
   if(change||snapshot.rev!==local.snapshot?.rev||snapshot.text!==local.snapshot?.text||snapshot.canRemove!==local.snapshot?.canRemove||snapshot.canEdit!==local.snapshot?.canEdit){
-   save({...local,...(change?.(local)||{}),snapshot});
+   const fields=change?.(local)||{};
+   try{save({...local,...fields,snapshot});}
+   catch(error){
+    // An optional suggestion must not prevent an acknowledged note from leaving the queue.
+    if(error.name!=='QuotaExceededError'||!Object.hasOwn(fields,'supplierHabits'))throw error;
+    const {supplierHabits,...required}=fields;save({...local,...required,snapshot});
+   }
   }
   remote=snapshot;online=true;
  }
@@ -510,6 +533,12 @@ function init(){
   paintTabs([...shared,...queuedLines]);paintDirectoryStatus();notebookSupplierMatches();cardSupplierMatches();
   const provider=providerLabels.get(active)||'';
   truperAdd.textContent=provider&&active!==URREA_CATALOG?'Agregar a '+provider:'Elige proveedor para agregar';
+  const preferred=truperOpen&&selected?usualSupplier('truper:'+selected.code):'';
+  truperHabit.hidden=!preferred;truperHabitButton.textContent=preferred?'Proveedor habitual: '+preferred:'';
+  truperHabitButton.onclick=()=>{if(!preferred||!d.open||!sameDevice(ctx||{}))return;
+   const key='supplier:'+supplierKey(preferred);if(!switchCategory(key))return;
+   customProvider=preferred;customRow.hidden=true;render();qty.focus();
+  };
   area.placeholder='Ej. 5 brocas para metal\nTruper: 13878 | 5';
   const groupOf=line=>{
    const row=api?.assignedSupplier?.(line);
@@ -621,13 +650,14 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   const now=credentials();if(now?.key!==c.key||now.p.token!==c.p.token||now.v.deviceToken!==c.v.deviceToken)throw Error('Cambió la caja');if(!validRemote(x))throw Error('Respuesta inválida');
   return x;
  }
- function notebookLine(raw,provider){
+ function notebookLine(raw,provider,training){
   const api=noteApi(),m=raw.match(/^(?:truper\s*:\s*)?([a-z0-9._/#-]+)\s*\|\s*([1-9]\d{0,4})(?:\s*\|\s*(.+))?$/i);
   const q=m?.[1]||raw.trim(),byRef=core?.exact(q);
   const sameDescription=byRef?.name&&catalogSearchText(byRef.name)===catalogSearchText(m?.[3]||'');
   const found=core?.barcode(q)||((!m?.[3]||isTruperProduct(raw)||sameDescription)?byRef:null);
   if(found){
    const amount=Number(m?.[2]||1),desc=truperDescription(found,m?.[3]);
+   if(provider&&supplierKey(provider)!=='truper')training.push('truper:'+found.code);
    return provider&&supplierKey(provider)!=='truper'?api.assignedSupplierLine(provider,{code:found.code,qty:String(amount),description:desc}):core.line(found,amount);
   }
   if(isTruperProduct(raw))
@@ -648,10 +678,12 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
     const scope=local.draftScope||'all';
     const provider=scope==='truper'?'Truper':local.draftProvider||'';
     if(!core&&input.split(/\r?\n/).some(x=>/^\s*\d{4,14}(?:\s*\||\s*$)/.test(x))){void loadTruper();throw Error('Espera a que cargue el catálogo y vuelve a agregar. Tu borrador está guardado.');}
-    const text=input.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>notebookLine(x,provider)).join('\n');
+    const training=[];
+    const text=input.split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>notebookLine(x,provider,training)).join('\n');
+    const learn=makeTraining(provider,training);
     if(text.length>MAX)throw Error('La nota es larga. Agrégala en partes.');
     if(local.clear||local.queue.length>=100)throw Error('Hay operaciones pendientes.');
-    save({...local,draft:'',draftScope:'all',draftProvider:'',queue:[...local.queue,{id:crypto.randomUUID(),text}]});
+    save({...local,draft:'',draftScope:'all',draftProvider:'',queue:[...local.queue,{id:crypto.randomUUID(),text,learn}]});
     area.value='';msg('Guardado · pendiente de sincronizar');
    }
    render();return true;
@@ -703,7 +735,7 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
     }
    }
    if(local.clear){const q=local.clear;try{const x=await post({action:'clear',...q});if(x.ack!==q.id)throw Error('Vaciado no confirmado');acceptRemote(x,l=>l.clear?.id===q.id?{clear:null}:null);shareRev=null}catch(e){if(e.status===409){adoptOtherTab();if(local.clear?.id===q.id)save({...local,clear:null});acceptRemote(await post({action:'read'}));shareRev=null;msg('Otra caja agregó mercancía. Comparte la lista actual antes de vaciarla.',true);return}throw e}}
-   for(let n=0;n<10&&local.queue.length&&!local.clear&&!document.hidden;n++){const q=local.queue[0];const x=await post({action:'append',...q});if(x.ack!==q.id)throw Error('Guardado no confirmado');acceptRemote(x,l=>({queue:l.queue.filter(z=>z.id!==q.id)}));for(const op of cardOps.values())if(op.key===ctx.key&&op.id===q.id){op.state='Agregado en '+(op.supplier||'Sin proveedor');scheduleCards();}}
+   for(let n=0;n<10&&local.queue.length&&!local.clear&&!document.hidden;n++){const q=local.queue[0];const x=await post({action:'append',id:q.id,text:q.text});if(x.ack!==q.id)throw Error('Guardado no confirmado');acceptRemote(x,l=>applyTraining(l,q.id));for(const op of cardOps.values())if(op.key===ctx.key&&op.id===q.id){op.state='Agregado en '+(op.supplier||'Sin proveedor');scheduleCards();}}
    failures=0;retryAt=0;msg(local.queue.length?'Guardado en este teléfono · sincronizando…':local.draft.trim()?'Borrador guardado en este teléfono':'✓ Lista sincronizada con Windows');
   }catch(e){
    online=false;shareRev=null;failures++;retryAt=Date.now()+Math.min(30000,3500*2**Math.min(failures-1,4));
@@ -763,6 +795,65 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   }
   destination.value=destinationChoice||'';
   familyOther.hidden=destination.value!=='__write';
+ }
+ function chooseProvider(select,value){
+  select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));
+ }
+ function quickProviders(host,pins,select,disabled=false){
+  const entries=[...pins,['__write','Buscar proveedor']];
+  const signature=JSON.stringify(entries);
+  if(host.dataset.items!==signature){
+   host.dataset.items=signature;host.replaceChildren();
+   for(const [value,label] of entries){const button=el('button',null,label,host);button.type='button';button.dataset.choice=value;button.onclick=()=>chooseProvider(select,value);}
+  }
+  for(const button of host.children){button.setAttribute('aria-pressed',String(button.dataset.choice===select.value));button.disabled=disabled;}
+ }
+ // Learning is private to this caja/device. Count acknowledged requests once, not pieces or retries.
+ const trainingPeriod=180*86400000,trainingKey=/^(?:truper:\d{4,6}|ean:\d{14}|sku:\d{5,30})$/;
+ function cardTrainingKey(choice){
+  const found=truperForCard(choice);if(found)return 'truper:'+found.code;
+  const barcode=choice.ean;
+  return barcode?'ean:'+barcode:'sku:'+choice.code;
+ }
+ function makeTraining(supplier,keys){
+  const name=supplierName(supplier);
+  if(!name||supplierKey(name)==='truper')return [];
+  return [...new Set(keys)].filter(k=>trainingKey.test(k)).slice(0,35).map(k=>[k,name]);
+ }
+ function supplierHabitRows(value,now){
+  const rows=Array.isArray(value)?value.slice(0,6):[];
+  return rows.filter(row=>row&&supplierName(row.name)&&Array.isArray(row.dates)).map(row=>({
+   name:supplierName(row.name),dates:row.dates.filter(t=>Number.isSafeInteger(t)&&now-trainingPeriod<=t&&t<=now).sort((a,b)=>b-a).slice(0,10)
+  })).filter(row=>row.dates.length);
+ }
+ function applyTraining(state,id){
+  const entry=state.queue.find(x=>x.id===id);
+  if(!entry)return null;
+  const update={queue:state.queue.filter(x=>x.id!==id)};
+  if(!Array.isArray(entry.learn)||!entry.learn.length)return update;
+  const memory={...state.supplierHabits},now=Date.now(),seen=new Set();
+  for(const pair of entry.learn.slice(0,35)){
+   if(!Array.isArray(pair))continue;
+   const [key,raw]=pair,name=supplierName(raw);if(typeof key!=='string'||!trainingKey.test(key)||!name||seen.has(key))continue;
+   seen.add(key);const rows=supplierHabitRows(memory[key]?.rows,now),alias=catalogSearchText(name);
+   const last=rows.find(row=>catalogSearchText(row.name)===alias);
+   const dates=[now,...(last?.dates||[])].slice(0,10);
+   memory[key]={at:now,rows:[{name,dates},...rows.filter(row=>row!==last)].slice(0,6)};
+  }
+  const ordered=Object.entries(memory).filter(([k,v])=>trainingKey.test(k)&&v?.at>=now-trainingPeriod).sort((a,b)=>b[1].at-a[1].at).slice(0,600);
+  let budget=90000;const bounded=[];
+  for(const [key,bucket] of ordered){
+   budget-=key.length+JSON.stringify(bucket).length+5;if(budget<0)break;
+   bounded.push([key,bucket]);
+  }
+  update.supplierHabits=Object.fromEntries(bounded);
+  return update;
+ }
+ function usualSupplier(key){
+  if(!ctx||credentials()?.key!==ctx.key||!trainingKey.test(key))return '';
+  const rows=supplierHabitRows(local?.supplierHabits?.[key]?.rows,Date.now());
+  rows.sort((a,b)=>b.dates.length-a.dates.length||b.dates[0]-a.dates[0]||a.name.localeCompare(b.name,'es-MX'));
+  return rows[0]?.dates.length>=2?canonicalSupplier(rows[0].name):'';
  }
  function supplierCandidates(){
   const names=new Map();
@@ -985,6 +1076,19 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   cardChoice.chosenModel=null;cardFamilyHint.textContent='Modelo quitado de esta selección.';refreshOrder(cardChoice,true);cardFamilyQuery.focus();
  };
  function checkCardSave(){
+  const choice=cardChoice;
+  quickProviders(cardFavorites,(choice?.names||[]).map(n=>['p:'+supplierKey(n),n]),cardSelect,!!choice?.saving);
+  const preferred=choice?usualSupplier(cardTrainingKey(choice)):'';
+  cardHabit.hidden=!preferred;
+  cardHabitButton.textContent=preferred?'Proveedor habitual: '+preferred:'';
+  cardHabitButton.disabled=!!choice?.saving;
+  cardHabitButton.onclick=()=>{
+   if(!preferred||cardChoice!==choice||!sameDevice(choice.c))return;
+   const pinned=choice.names.find(n=>supplierKey(n)===supplierKey(preferred));
+   if(pinned)chooseProvider(cardSelect,'p:'+supplierKey(pinned));
+   else{cardOther.value=preferred;chooseProvider(cardSelect,'__write');}
+   if(!cardSave.disabled)cardSave.focus();
+  };
   const supplier=cardChoice?selection(cardChoice):undefined;
   cardDestination.textContent=supplier===undefined?'':supplier?'Se guardará en: '+supplier:'Se guardará en: Sin proveedor';
   const model=cardChoice?.chosenModel;
@@ -1155,7 +1259,7 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   // A verified public model remains available without writing a second record to Windows.
   if(key&&(choice.typed||key!==choice.referenceKey)){
    if(choice.saving)return;
-   choice.saving=true;cardSave.disabled=true;cardSelect.disabled=true;orderKey.disabled=true;
+   choice.saving=true;cardSave.disabled=true;cardSelect.disabled=true;cardOther.disabled=true;orderKey.disabled=true;checkCardSave();
    try{
     let shared=false,expected=choice.expected||'';
     if(navigator.onLine!==false){
@@ -1209,14 +1313,15 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
     const previousBrand=brandOf(row.description),thisBrand=brandOf(name);
     return !key||!previousBrand||!thisBrand||previousBrand===thisBrand;
    };
-   const queued=local.queue.find(q=>matches(q.text));
+   const queued=local.queue.find(q=>q.text.split(/\r?\n/).some(matches));
    const already=String(remote?.text||local.snapshot?.text||'').split(/\r?\n/).some(matches);
    if(queued||already){
     cardOps.set(code,{key:c.key,id:queued?.id,supplier,state:queued?'Guardado en '+(supplier||'Sin proveedor')+' · pendiente de sincronizar':'Ya está en '+(supplier||'Sin proveedor')});
    }else{
     if(local.queue.length>=100)throw Error('La lista de pendientes está llena. Sincroniza y reintenta.');
     const id=crypto.randomUUID();
-    save({...local,queue:[...local.queue,{id,text}]});
+    const learn=makeTraining(supplier,[cardTrainingKey(choice)]);
+    save({...local,queue:[...local.queue,{id,text,learn}]});
     cardOps.set(code,{key:c.key,id,supplier,state:'Guardado en '+(supplier||'Sin proveedor')+' · pendiente de sincronizar'});
    }
    closeCardChoice();cardLabel(button,cardOps.get(code).state);render();void sync(true);
@@ -1239,7 +1344,7 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   try{
    if(panelNamesDevice&&!sameDevice(panelNamesDevice)){panelNames=[];panelNamesDevice=null;}
    if(busy&&ctx?.key!==c.key){alert('Hay una sincronización en curso.');return}
-   if(ctx?.key!==c.key){ctx=c;local=null;raw=null;remote=null;shareRev=null;online=false;active='all';query.value='';copyArea.value='';resetSelection();}
+   if(ctx?.key!==c.key){ctx=c;local=null;raw=null;remote=null;shareRev=null;online=false;active='all';customProvider='';customName.value='';query.value='';copyArea.value='';resetSelection();}
    restorePanelNames(c);
    if(!busy)load(c);
    customRow.hidden=true;truperOpen=false;if(!online)waiting();render();d.showModal();void loadSectionProviders(c);void loadTruper();void sync(true);
