@@ -113,7 +113,8 @@ function create(rows,catalog){
   const order=[...sums].filter(([code])=>!overflow.has(code)).sort(([a],[b])=>Number(a)-Number(b));
   return {verified,other,order,rows:order.map(([code,qty])=>({code,qty,description:descriptions.get(code)})),overflow:[...overflow],clipboard:order.map(([c,q])=>c+'\t'+q).join('\n')};
  }
- return {search,line,classify};
+ const exact=value=>{const q=norm(value);return byEAN.get(q)||byCode.get(q)||(byKey.get(q)?.length===1?byKey.get(q)[0]:null);};
+ return {search,exact,line,classify};
 }
 let ready;
 const load=()=>ready??=(fetch('./faltantes-truper-indice-v1.json').then(res=>{if(!res.ok)throw Error('Índice no disponible');return res.json();}).then(rows=>create(rows,host.NAVARRO_DB)).catch(e=>{ready=null;throw e;}));
