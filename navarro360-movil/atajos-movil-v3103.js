@@ -98,12 +98,12 @@ function cardMenu(id){
  if(id!=='00000'&&window.NAVARRO_MOSTRAR_ALTA_V3096)action('Consultar ficha sin agregar',()=>window.NAVARRO_MOSTRAR_ALTA_V3096(id));
  if(linked()&&card.querySelector('[data-inventory-edit]:not([hidden])'))action('Ajustar stock',()=>cardClick(id,'[data-inventory-edit]:not([hidden])'));
  if(linked()&&card.querySelector('[data-nv3041-price]'))action('Modificar precio',()=>cardClick(id,'[data-nv3041-price]'));
- if(linked()&&card.querySelector('[data-nv3095-field="name"]'))action('Modificar nombre',()=>cardClick(id,'[data-nv3095-field="name"]'));
+ if(card.querySelector('[data-nv3095-field="name"]'))action('Modificar nombre',()=>cardClick(id,'[data-nv3095-field="name"]'));
  if(linked()&&card.querySelector('[data-nv3095-field="barcode"]'))action('Modificar código',()=>cardClick(id,'[data-nv3095-field="barcode"]'));
  if(!linked()){
   if(id!=='00000'&&typeof window.NAVARRO_ESCANER_AGREGAR==='function')action('Agregar una unidad al carrito',()=>{const result=window.NAVARRO_ESCANER_AGREGAR(id);if(!result?.ok)alert(result?.reason||'No se confirmó el agregado. Revisa el carrito.')});
   const stock=card.querySelector('.nv-stock-box')?.textContent?.trim();if(stock)note(stock);
-  note('Nombre, código, precio y existencias oficiales requieren una caja autorizada.');
+  note(card.querySelector('[data-nv3095-field="name"]')?'Para las demás opciones, confirma la conexión de tu caja.':'Nombre, código, precio y existencias oficiales requieren una caja autorizada.');
  }
  if(linked()&&window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()===true&&window.NAVARRO_DUPLICAR_V3101?.abrir&&id!=='00000')action('Duplicar producto',()=>{window.NAVARRO_DUPLICAR_V3101.abrir(id).catch(e=>alert(e.message))});
  if(!actions.querySelector('button'))note('Usa la tarjeta habitual para este producto.');
