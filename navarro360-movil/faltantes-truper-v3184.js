@@ -2,6 +2,8 @@
 (function (host) {
 'use strict';
 const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
+const displayProduct=s=>host.NAVARRO_FORMAT_MEDIDA?.(s)??s;
+const nameTerms=s=>norm(host.NAVARRO_FRACTION_SYNTAX?.(displayProduct(s),true)??s).replace(/[^A-Z0-9/+]+/g,' ').trim().split(/\s+/).filter(t=>t&&!['DE','DEL','Y','LA','EL','PULGADA','PULGADAS'].includes(t));
 const compact=s=>norm(s).replace(/[^A-Z0-9]/g,'');
 const add=(map,key,v)=>{if(key){if(!map.has(key))map.set(key,[]);map.get(key).push(v);}};
 function noteDate(at=new Date()){
@@ -67,7 +69,7 @@ function formatNote({rows=[],other=[],sections=[],namedSections=[],date=noteDate
  const table=(lines,suffix)=>{
   if(!lines.length)return;
   const width=Math.max(6,...lines.map(x=>Math.min(30,String(x.code).length))), qwidth=Math.max(5,...lines.map(x=>String(x.qty).length));
-  const text=['CÓDIGO'.padEnd(width)+' | '+'CANT.'.padStart(qwidth)+' | DESCRIPCIÓN',...lines.map(({code,qty,description})=>code.padEnd(width)+' | '+String(qty).padStart(qwidth)+' | '+noteCell(description))];
+  const text=['CÓDIGO'.padEnd(width)+' | '+'CANT.'.padStart(qwidth)+' | DESCRIPCIÓN',...lines.map(({code,qty,description})=>code.padEnd(width)+' | '+String(qty).padStart(qwidth)+' | '+noteCell(displayProduct(description)))];
   parts.push('',...(suffix?[suffix]:[]),...(monospace?['```'+text.join('\n')+'```']:text));
  };
  table(rows,!selected&&(sections.some(x=>x.rows.length)||namedSections.length)?'TRUPER':'');
@@ -81,16 +83,21 @@ function create(rows,catalog){
  const byEAN=new Map(),byCode=new Map(),byKey=new Map(),keyAliases=new Map(),barcodeAliases=new Map(),records=[];
  for(const [ean,code,key] of rows){
   if(!/^\d{12,14}$/.test(ean)||!/^\d{4,6}$/.test(code)||typeof key!=='string'||byEAN.has(ean)||byCode.has(code))throw Error('Índice de Truper inválido');
-  const name=names.get(ean)||'',x={ean,code,key,name,words:norm(name+' '+key)};
+  const name=names.get(ean)||'',x={ean,code,key,name:displayProduct(name),words:nameTerms(name+' '+key)};
   byEAN.set(ean,x);add(barcodeAliases,ean.padStart(14,'0'),x);byCode.set(code,x);add(byKey,norm(key),x);add(keyAliases,compact(key),x);records.push(x);
  }
  function search(value){
   const q=norm(value);if(q.length<2)return [];
   const exact=byEAN.get(q)||byCode.get(q);if(exact)return [exact];
   if(byKey.has(q))return byKey.get(q).slice(0,8);
-  if(keyAliases.has(compact(q)))return keyAliases.get(compact(q)).slice(0,8);
+  const sizeOnly=/^(?:\d+\+)?\d+\/\d+$/.test(host.NAVARRO_FRACTION_SYNTAX?.(q,true)??'');
+  if(!sizeOnly&&keyAliases.has(compact(q)))return keyAliases.get(compact(q)).slice(0,8);
   if(/^\d+$/.test(q))return records.filter(x=>x.code.startsWith(q)||x.ean.startsWith(q)).slice(0,8);
-  const words=q.split(/\s+/);return records.filter(x=>words.every(w=>x.words.includes(w))).slice(0,8);
+  const words=nameTerms(q);if(!words.length)return [];
+  const has=(x,t)=>x.words.some(w=>w===t||/^[A-Z]{3,}$/.test(t)&&w.startsWith(t));
+  const direct=records.filter(x=>words.every(w=>has(x,w)));
+  if(direct.length||!host.NAVARRO_FUZZY_WORD)return direct.slice(0,8);
+  return records.filter(x=>{const missing=words.filter(w=>!has(x,w));return missing.length===1&&/^[A-Z]{4,}$/.test(missing[0])&&x.words.some(w=>/^[A-Z]{4,}$/.test(w)&&host.NAVARRO_FUZZY_WORD(w,missing[0]));}).slice(0,8);
  }
  function line(x,qty){
   if(!x||byEAN.get(x.ean)!==x||!Number.isSafeInteger(qty)||qty<1||qty>99999)throw Error('Escribe una cantidad entera de 1 a 99,999.');

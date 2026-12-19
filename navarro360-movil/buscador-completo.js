@@ -1,4 +1,83 @@
-function navarroMeasureName(value){
+// Fraction syntax is shared by the store and supplier search. It never rewrites stock IDs or prices.
+const nvWordNumbers={UN:1,UNO:1,UNA:1,DOS:2,TRES:3,CUATRO:4,CINCO:5,SEIS:6,SIETE:7,OCHO:8,NUEVE:9,DIEZ:10,ONCE:11,DOCE:12,TRECE:13,CATORCE:14,QUINCE:15,DIECISEIS:16,DIECISIETE:17,DIECIOCHO:18,DIECINUEVE:19,VEINTE:20,VEINTIUNO:21,VEINTIUN:21,VEINTIDOS:22,VEINTITRES:23,VEINTICUATRO:24,VEINTICINCO:25,VEINTISEIS:26,VEINTISIETE:27,VEINTIOCHO:28,VEINTINUEVE:29,TREINTA:30,TREINTAYUNO:31};
+const nvDenominators={MEDIO:2,MEDIA:2,TERCIO:3,CUARTO:4,QUINTO:5,SEXTO:6,SEPTIMO:7,OCTAVO:8,NOVENO:9,DECIMO:10,ONCEAVO:11,DOCEAVO:12,TRECEAVO:13,CATORCEAVO:14,QUINCEAVO:15,DIECISEISAVO:16,DIECISIEISAVO:16,DIECIOCHOAVO:18,VEINTEAVO:20,VEINTICUATROAVO:24,TREINTAYDOSAVO:32,SESENTAYCUATROAVO:64};
+const nvGlyphs={'½':'1/2','⅓':'1/3','⅔':'2/3','¼':'1/4','¾':'3/4','⅕':'1/5','⅖':'2/5','⅗':'3/5','⅘':'4/5','⅙':'1/6','⅚':'5/6','⅐':'1/7','⅛':'1/8','⅜':'3/8','⅝':'5/8','⅞':'7/8','⅑':'1/9','⅒':'1/10'};
+const nvPlain=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+const nvNumber=x=>/^\d{1,3}$/.test(x)?Number(x):nvWordNumbers[nvPlain(x)];
+function navarroOneEdit(a,b){
+ if(a===b)return true;
+ if(Math.abs(a.length-b.length)>1)return false;
+ if(a.length===b.length){
+  const diff=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i]){diff.push(i);if(diff.length>2)return false;}
+  return diff.length===1||(diff.length===2&&diff[1]===diff[0]+1&&a[diff[0]]===b[diff[1]]&&a[diff[1]]===b[diff[0]]);
+ }
+ const [x,y]=a.length<b.length?[a,b]:[b,a];let i=0;
+ while(i<x.length&&x[i]===y[i])i++;
+ return x.slice(i)===y.slice(i+1);
+}
+const nvNumberPattern=Object.keys(nvWordNumbers).sort((a,b)=>b.length-a.length).map(x=>x.replace(/I/g,'[IÍ]').replace(/O/g,'[OÓ]').replace(/E/g,'[EÉ]')).join('|');
+const nvFractionWords=new RegExp('\\b(\\d{1,3}|'+nvNumberPattern+')\\s+(TREINTA\\s+Y\\s+DOSAVOS?|SESENTA\\s+Y\\s+CUATROAVOS?|[\\p{L}]+)\\b(?!\\s+(?:DE\\s+)?(?:VUELTA|GIRO|CA[NÑ]A|LUNA|CARA|LABOR|CARTULINA)\\b)','giu');
+function nvDenominator(word,fuzzy){
+ const key=nvPlain(word).replace(/\s+/g,'').replace(/S$/,'').replace(/A$/,'O');
+ if(nvDenominators[key])return nvDenominators[key];
+ if(!fuzzy||key.length<5)return 0;
+ const possibilities=new Set(Object.keys(nvDenominators).filter(x=>x.length>=5&&navarroOneEdit(x,key)).map(x=>nvDenominators[x]));
+ return possibilities.size===1?[...possibilities][0]:0;
+}
+// The older FOSET plumbing labels encode inch fractions without separators.
+function nvCompactPlumbing(value){
+ const original=String(value??''), text=nvPlain(original);
+ if(!/\b(?:PVC|CPVC|PPR|HIDRAULIC[OA]S?)\b/.test(text)||!/\b(?:CODO|COPLE|COPLA|TEE|TAPON|ADAPTADOR|VALVULA|REDUCCION|CONECTOR|UNION|NIPLE|TUBO)\b/.test(text)||!/\b(?:FOSET|FOSSET)\b/.test(text))return original;
+ const existing={'12':'1/2','34':'3/4','114':'1 y 1/4','112':'1 y 1/2','212':'2 y 1/2'};
+ return original.replace(/\b(12|34|114|112|212)(?=\s|PARA\b|$)/gi,(m,n,at)=>{
+  const before=nvPlain(original.slice(0,at)),after=nvPlain(original.slice(at+m.length));
+  if(/\b(?:CEDULA|CALIBRE|CLASE|SERIE|MODELO|CODIGO|GRADOS?|PRESION|DIAMETRO\s+EXTERIOR)\s*$/.test(before)||/^\s*(?:MM|CM|MTS?|METROS?|KG|LBS?|PSI|GRADOS?|°|PULGADAS?)\b/.test(after))return m;
+  return existing[n];
+ });
+}
+function navarroFractionSyntax(value,search=false){
+ let s=nvCompactPlumbing(value);
+ if(!search&&!/[0-9½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒]|\b(?:MEDI[AO]|MITAD|CUARTOS?|OCTAVOS?|TERCIOS?|QUINTOS?|SEXTOS?|SEPTIMOS?|N[oO]VENOS?|D[ÉE]CIMOS?|[\p{L}]+AVOS?)\b/iu.test(s))return s;
+ s=s.replace(/(\d)?([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒])/g,(_,n,f)=>(n?n+' y ':'')+nvGlyphs[f]);
+ const proper=(a,b)=>Number(a)>0&&Number(a)<Number(b);
+ const toWords=nvFractionWords;
+ s=s.replace(toWords,(m,a,b)=>{
+  const num=nvNumber(a);if(!num)return m;
+  const den=nvDenominator(b,search);
+  return den&&proper(num,den)?num+'/'+den:m;
+ });
+ if(search){
+  s=s.replace(/\b(MEIDA|MEDAI|MDEIA)\b(?=\s*(?:$|\b(?:PULGADAS?|METROS?|LITROS?|KILOS?|TRUPER|DICA|HERMEX|URREA)\b))/gi,'MEDIA');
+  s=s.replace(/\b(\d{1,2}|UN[OA]?|DOS|TRES|CUATRO|CINCO|SEIS)\s+Y\s+(?:MEDIA|MEDIO|MITAD)\b/gi,(m,a)=>nvNumber(a)+' y 1/2');
+  s=s.replace(/\b(\d{1,3}|[\p{L}]+)\s+(?:SOBRE|ENTRE)\s+(\d{1,3}|[\p{L}]+)\b/giu,(m,a,b)=>{
+   const num=nvNumber(a),den=nvNumber(b);return proper(num,den)?num+'/'+den:m;
+  });
+  s=s.replace(/\b(MEDI[AO]|MITAD)\b(?!\s+(?:CA[NÑ]A|LUNA|CARA|LABOR|VUELTA|CARTULINA|PUNTO|BA[NÑ]O)\b)(?=\s*(?:$|\b(?:PULGADAS?|METROS?|LITROS?|KILOS?|TRUPER|DICA|HERMEX|URREA|A|X)\b))/gi,'1/2');
+ }
+ const mixedWords=new RegExp('\\b('+nvNumberPattern+')\\s+Y\\s+(?=\\d{1,3}\\s*[/⁄–-]\\s*\\d)','giu');
+ s=s.replace(mixedWords,(_,w)=>nvNumber(w)+' y ');
+ const mark=search?'/':'-';
+ const tail=/(?:^|[\s(,;:=×]|(?<=\d)[Xx])(\d{1,2})(?:\s+Y\s+|\s+|\s*[-–]\s*)(\d{1,3})(\s*[/⁄–-]\s*)(\d{1,3})(?![\p{L}\d/._+-]|\s*\/\s*\d)(?:\s*(?:[´'′]{2}|["″”]))?/giu;
+ // Turn mixed measures into one lookup token, but keep literal series / model numbers.
+ const protectedAt=(all,at,m,after)=>/\b(?:MODELO|SERIE|CODIGO|CLAVE|FOLIO|LOTE|RANGO|CALIBRE|AWG|CEDULA|RELACION|MEZCLA|PROPORCION)\s*[:#]?\s*$/i.test(nvPlain(all.slice(Math.max(0,at-40),at+(m[0]&&/\s/.test(m[0])?1:0))))||
+   /^\s*(?:V|VOLTS?|W|WATTS?|PSI|AMPERES?|AWG|RPM|Hz)\b/i.test(after);
+ const mixPrefix=/^[^0-9]/;
+ s=s.replace(tail,(m,w,a,sep,b,at,all)=>{
+  const end=all.slice(at+m.length);
+  if(!proper(a,b)||protectedAt(all,at,m,end)||Number(w)<1||(!search&&!/[\/⁄]/.test(sep)&&/^\s*\d+[-–]\d+[-–]/.test(m)))return m;
+  // A numeric digit joined to a previous punctuation-marked model is not a new measure.
+  const before=all.slice(0,at);if(/\d[-–]\s*$/.test(before))return m;
+  const pre=mixPrefix.test(m)?m[0]:'';
+  return pre+w+(search?'+':' y ')+Number(a)+mark+Number(b);
+ });
+ s=s.replace(/(^|[\s(,;:=×]|(?<=\d)[Xx])(\d{1,3})\s*[/⁄–-]\s*(\d{1,3})(?=$|[\s,;:).´'′"″”]|[xX×](?=\s*\d))(?!\s*[\/–-]\s*\d)(?:\s*(?:[´'′]{2}|["″”]))?/gu,
+ (m,pre,a,b,at,all)=>{
+  if(!proper(a,b)||protectedAt(all,at,m,all.slice(at+m.length))||/[\/_.-]\s*$/.test(all.slice(0,at)))return m;
+  return pre+Number(a)+mark+Number(b);
+ });
+ return s;
+}
+function navarroLegacyMeasureName(value){
  const original=String(value??'');
  const diameter=/\b(?:AGUA|BALERO|BISAGRA|BROCA|CAMPANA|CINTA|CONDUIT|CLAVO|CODO|CONECTOR(?:ES)?|CONEXI[OÓ]N|COPLE|CPVC|CRUZ|DICA|FLEXIDUCTO|GALVANIZAD[OA]|GAS|HIDR[AÁ]ULIC[OA]|LLAVE|MANGUERA|MEZCLADORA|NIPLE|NUDO|PICHANCHA|POLIDUCTO|POLIMEX|PPR|PVC|REDUCCI[OÓ]N|ROSCA|TAP[OÓ]N|TEE|TUBO|TUERCA|URREA|V[AÁ]LVULA|VARILLA|YEE)\b/i.test(original);
  const word={UN:1,UNO:1,UNA:1,DOS:2,TRES:3,CUATRO:4,CINCO:5,SEIS:6,SIETE:7,OCHO:8,NUEVE:9,DIEZ:10};
@@ -27,7 +106,10 @@ function navarroMeasureName(value){
  }
  return s===original?s:s.replace(/(\b(?:HIDR[AÁ]ULIC[OA]|CPVC|PVC|PPR))(?=\d)/gi,'$1 ').replace(/\s{2,}/g,' ');
 }
+function navarroMeasureName(value){return navarroFractionSyntax(navarroLegacyMeasureName(value));}
 window.NAVARRO_FORMAT_MEDIDA=navarroMeasureName;
+window.NAVARRO_FRACTION_SYNTAX=navarroFractionSyntax;
+window.NAVARRO_FUZZY_WORD=navarroOneEdit;
 /* NAVARRO 360 — Buscador completo V4, 09-nov-2026.
    Consulta solamente la copia de NAVARRO_DB; no altera precios, carrito, escáner ni SIFO.
    Por nombre: primero artículos ajenos al Grupo Truper, después artículos relacionados
@@ -40,43 +122,11 @@ window.NAVARRO_FORMAT_MEDIDA=navarroMeasureName;
   // Las fracciones se convierten antes de separar palabras y números.
   // Solo interpretar medidas compactas en familias inequívocas de conexiones.
   // En herramientas, códigos, tornillos y calibres, 12 sigue siendo 12.
-  function plumbingSizes(s) {
-    const text=String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
-    if(!/\b(?:PVC|CPVC|PPR|HIDRAULIC[OA]S?)\b/.test(text)||!/\b(?:CODO|COPLE|COPLA|TEE|TAPON|ADAPTADOR|VALVULA|REDUCCION|CONECTOR|UNION|NIPLE|TUBO)\b/.test(text))return text;
-    // Los nombres de FOSET codifican 12, 34, 114, 112, 212 como pulgadas.
-    // Exigir marca y no convertir números con unidad explícita o junto a calibre/cédula.
-    if(!/\b(?:FOSET|FOSSET)\b/.test(text))return text;
-    const map={'12':'1/2','34':'3/4','114':'1 1/4','112':'1 1/2','212':'2 1/2'};
-    return text.replace(/\b(12|34|114|112|212)(?=\s|PARA\b|$)/g,(m,n,at)=>{
-      const before=text.slice(0,at),after=text.slice(at+m.length);
-      if(/\b(?:CEDULA|CALIBRE|CLASE|SERIE|MODELO|CODIGO|GRADOS?|PRESION|DIAMETRO\s+EXTERIOR)\s*$/.test(before)||/^\s*(?:MM|CM|MTS?|METROS?|KG|LBS?|PSI|GRADOS?|°|PULGADAS?)\b/.test(after))return m;
-      return map[n];
-    });
-  }
   function normalize(s,fromCatalog=false) {
-    return navarroMeasureName(fromCatalog?plumbingSizes(s):s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()
-      .replace(/\b(\d+)\s+Y\s+(\d+\s*\/\s*\d+)\b/g,'$1 $2')
-      .replace(/½/g,' 1/2 ').replace(/¼/g,' 1/4 ').replace(/¾/g,' 3/4 ')
-      .replace(/⅛/g,' 1/8 ').replace(/⅜/g,' 3/8 ').replace(/⅝/g,' 5/8 ').replace(/⅞/g,' 7/8 ')
-      .replace(/\b(\d+)\s*[-–]\s*(\d+\s*\/\s*\d+)\b/g,'$1 $2')
-      .replace(/\b(UNO|UN|UNA|DOS|TRES|CUATRO|[1-9]|1[0-2])\s+PULGADAS?\s+Y\s+(?:MEDIA|MEDIO)\b/g,(_,n)=>(WORD_NUMBERS[n]||n)+' 1/2')
-      .replace(/\b(UNO|UN|UNA|DOS|TRES|CUATRO|[1-9]|1[0-2])\s+Y\s+(?:MEDIA|MEDIO)\b/g,(_,n)=>(WORD_NUMBERS[n]||n)+' 1/2')
-      .replace(/\b(?:CINCO|5)\s+OCTAVOS\b/g,' 5/8 ')
-      .replace(/\b(?:SIETE|7)\s+OCTAVOS\b/g,' 7/8 ')
-      .replace(/\b(?:MEDIO|MEDIA)\b(?=\s*(?:PULGADAS?)?\s*$)/g,' 1/2 ')
-      .replace(/\b(?:TRES|3)\s+OCTAVOS\b/g,' 3/8 ')
-      .replace(/\b(?:TRES|3)\s+CUARTOS\b/g,' 3/4 ')
-      .replace(/\b(?:UNO|UN|UNA|1)\s+CUARTO\b/g,' 1/4 ')
-      .replace(/\b(?:UNO|UN|UNA|1)\s+Y\s+MEDIA\b/g,' 1 1/2 ')
-      .replace(/\b(?:DOS|2)\s+Y\s+MEDIA\b/g,' 2 1/2 ')
-      .replace(/\b(?:TRES|3)\s+Y\s+MEDIA\b/g,' 3 1/2 ')
-      .replace(/\b(?:MEDIO|MITAD)\s+(?:DE\s+)?PULGADA[S]?\b/g,' 1/2 ')
-      .replace(/\b(?:UNO|UN|UNA|1)\s+OCTAVO\b/g,' 1/8 ')
-      .replace(/\bMEDIA\b/g,' 1/2 ')
-      .replace(/\b(\d+)\s*\/\s*(\d+)\b/g,'$1/$2')
+    return navarroFractionSyntax(navarroLegacyMeasureName(s),true).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase()
       .replace(/(\d)([A-Z])/g,'$1 $2').replace(/([A-Z])(\d)/g,'$1 $2')
       .replace(/(\d)[.,](?=\d)/g,'$1.')
-      .replace(/[^A-Z0-9/.]+/g,' ').trim().replace(/\s+/g,' ')
+      .replace(/[^A-Z0-9/.+]+/g,' ').trim().replace(/\s+/g,' ')
       .replace(/(^|[^0-9])\./g,'$1 ').replace(/\.(?!\d)/g,' ').trim().replace(/\s+/g,' ')
       .replace(/\b([1-9]|1[0-2])\s+([1-9]\d*\/[1-9]\d*)\b/g,(all,whole,frac)=>{
         const [num,den]=frac.split('/').map(Number);
@@ -312,7 +362,7 @@ window.NAVARRO_FORMAT_MEDIDA=navarroMeasureName;
           const hit=plausible[0];lastCorrection=tk[hit.i]+' → '+hit.word;tk[hit.i]=hit.word;selected=[...matching(tk.map(findToken),dictionary),...fresh.filter(row=>tk.every(t=>tokenMatches(row,t)))];
         }else{
           // Si hay varias palabras posibles, sugerir búsquedas, nunca elegir producto automáticamente.
-          lastAlternatives=[...new Set(plausible.slice(0,6).map(x=>tk.map((t,i)=>i===x.i?x.word:t).join(' ').replace(/(\d)\+(\d)/g,'$1 $2')))];
+          lastAlternatives=[...new Set(plausible.slice(0,6).map(x=>navarroMeasureName(tk.map((t,i)=>i===x.i?x.word:t).join(' ').replace(/(\d)\+(\d)/g,'$1 y $2'))))];
         }
       }
     }
@@ -343,11 +393,11 @@ window.NAVARRO_FORMAT_MEDIDA=navarroMeasureName;
     );
     return ranked.map(({row:x})=>{
       const p=dictionary.get(x.id);
-      return {...p,display:p.name,cat:'Catálogo general',sub:'',img:imgFor(x.id),...(x.partialMissing?{searchPartial:x.partialMissing}: {}),...(x.relatedFamily?{searchRelated:'Adhesivo relacionado · verifica el tipo'}:{})};
+      return {...p,display:navarroMeasureName(p.name),cat:'Catálogo general',sub:'',img:imgFor(x.id),...(x.partialMissing?{searchPartial:x.partialMissing}: {}),...(x.relatedFamily?{searchRelated:'Adhesivo relacionado · verifica el tipo'}:{})};
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3139-nombres-comerciales',
+    version:'3251-fracciones-con-guion',
     partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),

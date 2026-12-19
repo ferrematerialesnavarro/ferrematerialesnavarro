@@ -1022,7 +1022,7 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   const barcodeInput=/^\d{12,14}$/.test(formatted);
   const exactBar=barcodeInput?asEAN(formatted):'';
   const model=asOrderKey(q);
-  const normalizeWords=value=>catalogSearchText(value).replace(/½|\b1\s*[/-]\s*2\b/g,' media ').replace(/¾|\b3\s*[/-]\s*4\b|\btres cuartos\b/g,' cuartos ').replace(/[.,;:"”']/g,' ').trim().split(/\s+/).filter(t=>t&&!['de','del','para','la','el','las','los','en','un','una','pulgada','pulgadas'].includes(t));
+  const normalizeWords=value=>catalogSearchText(window.NAVARRO_FRACTION_SYNTAX?.(window.NAVARRO_FORMAT_MEDIDA?.(value)??value,true)??value).replace(/[.,;:"”'´]/g,' ').trim().split(/\s+/).filter(t=>t&&!['de','del','para','la','el','las','los','en','un','una','pulgada','pulgadas'].includes(t));
   const terms=normalizeWords(q);
   const nameScore=x=>{
    if(model&&x.key===model)return 4;
@@ -1033,6 +1033,8 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
    if(x.storeName&&terms.every(t=>has(local,t)))return 3;
    if(terms.every(t=>has(official,t)))return 2;
    if(terms.every(t=>has(combined,t)))return 1;
+   const missing=terms.filter(t=>!has(combined,t));
+   if(missing.length===1&&/^[a-z]{4,}$/.test(missing[0])&&combined.some(w=>/^[a-z]{4,}$/.test(w)&&window.NAVARRO_FUZZY_WORD?.(w,missing[0])))return 0.6;
    const tail=terms.at(-1);
    return /^[a-z]{3,}$/.test(tail)&&terms.slice(0,-1).every(t=>has(combined,t))&&combined.some(w=>w.startsWith(tail))?0.5:0;
   };
