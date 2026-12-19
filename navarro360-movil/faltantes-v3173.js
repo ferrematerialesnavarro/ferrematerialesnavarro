@@ -42,7 +42,7 @@ function init(){
   #nv3172-note .nv3184-filtros button{flex:0 0 auto;padding:.5rem .7rem;white-space:nowrap}
   #nv3172-note .nv3184-filtros button[aria-pressed=true]{background:#17583b;color:#fff}
   #nv3184-truper{border:1px solid #c9dbce;border-radius:10px;padding:10px;margin:10px 0}
-  #nv3184-truper input{box-sizing:border-box;min-height:44px;padding:8px;margin:4px 0;font:16px system-ui}
+  #nv3184-truper input,#nv3246-truper-search input{box-sizing:border-box;min-height:44px;padding:8px;margin:4px 0;font:16px system-ui}
   #nv3184-truper-query,#nv3184-truper-results button{width:100%;text-align:left}
   #nv3184-truper-qty{width:6.5rem;margin-right:6px}
   #nv3184-truper-copy{display:block;margin-top:8px;width:100%}
@@ -107,6 +107,8 @@ function init(){
   #nv3226-supplier-sync{margin:8px 0 10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   #nv3226-supplier-status{flex-basis:100%;margin:0}
   #nv3226-supplier-sync select{flex:1;min-width:min(160px,100%);max-width:100%;min-height:44px;background:#f0f7f2;color:#16432e;border:1px solid #80a790;border-radius:8px;padding:8px;font:650 16px system-ui}
+  #nv3246-truper-search{border:1px solid #c9dbce;border-radius:10px;padding:10px;margin:8px 0}
+  #nv3172-note #nv3246-truper-shortcut{width:100%;margin:6px 0;background:#205e40;color:#fff;border-color:#205e40;font-size:16px}
   #nv3227-urrea-shortcut{width:100%;min-height:46px;margin:6px 0;background:#205e40;color:white;border:1px solid #205e40;border-radius:9px;padding:7px 10px;font:750 16px system-ui}
   #nv3228-card-urrea{display:block;width:100%;background:#eaf4ee;margin:5px 0}
   #nv3228-card-lookup{background:#f1f8f3;border:1px solid #c9dbce;border-radius:10px;padding:9px}
@@ -125,8 +127,10 @@ function init(){
  const h=el('div',null,null,d);h.className='nv3172-row';el('h2','nv3172-title','Faltantes compartidos',h);const close=el('button',null,'Cerrar ✕',h);close.type='button';
  const filters=el('div',null,null,d);filters.className='nv3184-filtros';filters.setAttribute('role','group');filters.setAttribute('aria-label','Faltantes por proveedor');
  const familyShortcut=el('button','nv3227-urrea-shortcut','Buscar en Urrea y sus marcas',d);familyShortcut.type='button';familyShortcut.setAttribute('aria-controls','nv3223-urrea');
+ const truperShortcut=el('button','nv3246-truper-shortcut','Buscar códigos Truper',d);truperShortcut.type='button';truperShortcut.setAttribute('aria-controls','nv3246-truper-search');truperShortcut.setAttribute('aria-expanded','false');
+ const searchTruperSlot=el('section','nv3246-truper-search',null,d);searchTruperSlot.hidden=true;
  const directoryBar=el('section','nv3226-supplier-sync',null,d);
- d.insertBefore(familyShortcut,filters);d.insertBefore(directoryBar,filters);
+ d.insertBefore(truperShortcut,filters);d.insertBefore(searchTruperSlot,filters);d.insertBefore(familyShortcut,filters);d.insertBefore(directoryBar,filters);
  const directoryStatus=el('p','nv3226-supplier-status',null,directoryBar);directoryStatus.setAttribute('role','status');
  const directoryRefresh=el('button','nv3226-supplier-refresh','Actualizar proveedores',directoryBar);directoryRefresh.type='button';
  const supplierFilter=el('select','nv3226-provider-filter',null,directoryBar);
@@ -188,9 +192,9 @@ function init(){
  const pendingLabel=el('p','nv3185-pendientes-titulo',null,pendingBox);
  const pending=el('textarea','nv3185-local',null,pendingBox);pending.readOnly=true;pending.setAttribute('aria-labelledby',pendingLabel.id||'nv3185-pendientes-titulo');
  const truper=el('section','nv3184-truper',null,d);truper.hidden=true;
- const truperEntry=el('div',null,null,truper);el('h3',null,'Agregar faltante de Truper',truperEntry);
+ const truperEntry=el('div',null,null,searchTruperSlot);el('h3',null,'Agregar faltante de Truper',truperEntry);
  const query=el('input','nv3184-truper-query',null,truperEntry);query.type='search';query.placeholder='Nombre, código Truper o código de barras';query.setAttribute('aria-label','Buscar producto Truper');query.autocomplete='off';
- const results=el('div','nv3184-truper-results',null,truperEntry),notice=el('p',null,'',truper);notice.setAttribute('role','status');
+ const results=el('div','nv3184-truper-results',null,truperEntry),searchNotice=el('p',null,'',truperEntry),notice=el('p',null,'',truper);searchNotice.setAttribute('role','status');notice.setAttribute('role','status');
  const qty=el('input','nv3184-truper-qty',null,truperEntry);qty.type='number';qty.min='1';qty.max='99999';qty.step='1';qty.inputMode='numeric';qty.value='1';qty.setAttribute('aria-label','Cantidad de piezas');
  const truperAdd=el('button',null,'Agregar Truper a faltantes',truperEntry);truperAdd.type='button';truperAdd.disabled=true;
  const manualEntry=el('section','nv3187-entry',null,truper);manualEntry.hidden=true;
@@ -386,10 +390,15 @@ function init(){
   if(!found.length)el('p',null,'Sin coincidencias verificadas. Puedes conservarlo en Sin proveedor.',results);
   render();
  }
+ truperShortcut.onclick=()=>{
+  if(!d.open||!credentials())return;
+  if(active!=='truper'&&!switchCategory('truper'))return;
+  rowLimit=75;render();query.focus();void loadTruper();
+ };
  function loadTruper(){
   if(core||loading)return loading;
-  notice.textContent='Cargando códigos Truper…';
-  loading=window.NAVARRO_FALTANTES_TRUPER_V3184.load().then(value=>{core=value;notice.textContent='';if(query.value)matches();}).catch(()=>{notice.textContent='No se pudieron cargar los códigos. El bloc compartido sigue disponible.';}).finally(()=>{loading=null;render();});
+  searchNotice.textContent='Cargando códigos Truper…';
+  loading=Promise.resolve().then(()=>{const api=noteApi();if(!api?.load)throw Error('Buscador no disponible');return api.load();}).then(value=>{core=value;searchNotice.textContent='';if(query.value)matches();}).catch(()=>{searchNotice.textContent='No se pudieron cargar los códigos. El bloc compartido sigue disponible.';}).finally(()=>{loading=null;render();});
   return loading;
  }
  query.addEventListener('input',()=>{if(!core)void loadTruper();matches();});
@@ -459,7 +468,7 @@ function init(){
   list.value=friendly(shared.filter(includeLine).join('\n'));
   list.placeholder=!remote?'Lista aún no consultada':provider?'Sin faltantes de '+provider:active==='other'?'No hay notas sin proveedor':'Sin faltantes compartidos';
   paintShared(text,split.labels,includeLine);if(active===URREA_CATALOG){list.hidden=true;label.textContent='';}
-  truper.hidden=!provider;truperEntry.hidden=active!=='truper';manualEntry.hidden=!active.startsWith('supplier:');manual.hidden=!!provider;
+  truper.hidden=!provider;searchTruperSlot.hidden=active!=='truper';truperShortcut.setAttribute('aria-expanded',String(active==='truper'));manualEntry.hidden=!active.startsWith('supplier:');manual.hidden=!!provider;
   manualTitle.textContent=active===URREA_CATALOG?'Agregar el producto a un proveedor':provider?'Agregar faltante de '+provider:'';
   const catalogOnly=active===URREA_CATALOG;
   const lookupParent=catalogOnly?searchSlot:manualEntry;
