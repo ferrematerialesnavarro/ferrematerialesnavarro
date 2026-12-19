@@ -78,11 +78,11 @@ function formatNote({rows=[],other=[],sections=[],namedSections=[],date=noteDate
 }
 function create(rows,catalog){
  const names=new Map((catalog||[]).filter(x=>Array.isArray(x)&&typeof x[1]==='string').map(x=>[String(x[0]),x[1]]));
- const byEAN=new Map(),byCode=new Map(),byKey=new Map(),keyAliases=new Map(),records=[];
+ const byEAN=new Map(),byCode=new Map(),byKey=new Map(),keyAliases=new Map(),barcodeAliases=new Map(),records=[];
  for(const [ean,code,key] of rows){
   if(!/^\d{12,14}$/.test(ean)||!/^\d{4,6}$/.test(code)||typeof key!=='string'||byEAN.has(ean)||byCode.has(code))throw Error('Índice de Truper inválido');
   const name=names.get(ean)||'',x={ean,code,key,name,words:norm(name+' '+key)};
-  byEAN.set(ean,x);byCode.set(code,x);add(byKey,norm(key),x);add(keyAliases,compact(key),x);records.push(x);
+  byEAN.set(ean,x);add(barcodeAliases,ean.padStart(14,'0'),x);byCode.set(code,x);add(byKey,norm(key),x);add(keyAliases,compact(key),x);records.push(x);
  }
  function search(value){
   const q=norm(value);if(q.length<2)return [];
@@ -114,7 +114,12 @@ function create(rows,catalog){
   return {verified,other,order,rows:order.map(([code,qty])=>({code,qty,description:descriptions.get(code)})),overflow:[...overflow],clipboard:order.map(([c,q])=>c+'\t'+q).join('\n')};
  }
  const exact=value=>{const q=norm(value);return byEAN.get(q)||byCode.get(q)||(byKey.get(q)?.length===1?byKey.get(q)[0]:null);};
- return {search,exact,line,classify};
+ function barcode(value){
+  const q=String(value??'').trim();if(!/^\d{12,14}$/.test(q))return null;
+  const aliases=barcodeAliases.get(q.padStart(14,'0'));
+  return byEAN.get(q)||(aliases?.length===1?aliases[0]:null);
+ }
+ return {search,exact,barcode,line,classify};
 }
 let ready;
 const load=()=>ready??=(fetch('./faltantes-truper-indice-v1.json').then(res=>{if(!res.ok)throw Error('Índice no disponible');return res.json();}).then(rows=>create(rows,host.NAVARRO_DB)).catch(e=>{ready=null;throw e;}));
