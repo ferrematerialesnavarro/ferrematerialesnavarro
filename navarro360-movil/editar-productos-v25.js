@@ -3,15 +3,18 @@
 (()=>{'use strict';
  const P='navarro360_print_bridge_pair_v1',D='navarro-inventario-device-v22';
  const RE_TOKEN=/^[a-f0-9]{64}$/,RE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
- function credentials(){
+ function credentials(photoOnly=false){
   try{
    const p=JSON.parse(localStorage.getItem(P)||'null'),d=JSON.parse(localStorage.getItem(D)||'null');
-   if(!p||!d||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)||!RE_TOKEN.test(p.token)||!RE_UUID.test(d.deviceId)||!RE_TOKEN.test(d.deviceToken))return null;
+   if(!p||!d||!RE_TOKEN.test(p.token)||!RE_UUID.test(d.deviceId)||!RE_TOKEN.test(d.deviceToken))return null;
+   const alternate=photoOnly&&String(p.url||'').replace(/\/$/,'')==='https://api.ferrematerialesnavarro.bid'&&!!window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.cajaFoto?.();
+   if(!alternate&&!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url))return null;
    return {p,d};
   }catch{return null;}
  }
- async function post(input){
-  const creds=credentials();
+ async function post(input,photoOnly=false){
+  const samePhotoOnly=photoOnly&&input?.action==='edit'&&input.oldCode===input.code&&!!input.photo;
+  const creds=credentials(samePhotoOnly);
   if(!creds)throw Error('Este dispositivo no tiene registrada la impresora y su caja de Inventario V22.');
   const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(creds.p.url.replace(/\/$/,'')+'/productos',{
    method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
@@ -76,14 +79,14 @@
   }finally{URL.revokeObjectURL(uri);}
  }
  async function guardarFotoDirecta(code,blob,version,active){
-  if(!credentials()||busy||!dialog.hidden||!active())throw Error('La caja no está disponible para guardar una foto.');
+  if(!credentials(true)||busy||!dialog.hidden||!active())throw Error('La caja no está disponible para guardar una foto.');
   const original=store()?.get(code);
   if(!version||!original?.uid||original.updatedAt!==version)throw Error('La ficha cambió. Vuelve a abrirla antes de elegir la foto.');
   busy=true;
   try{
    const image=await photo(blob),current=store()?.get(code);
    if(!active()||!current||current.updatedAt!==version||current.uid!==original.uid)throw Error('La ficha o la caja cambió. Vuelve a abrir la tarjeta.');
-   const result=await post({action:'edit',oldCode:code,expectedVersion:version,code,name:current.name,price:current.price,stock:window.NAVARRO_EXISTENCIAS?.[code]?.[0]??0,cat:current.cat,unit:current.unit,photo:image});
+   const result=await post({action:'edit',oldCode:code,expectedVersion:version,code,name:current.name,price:current.price,stock:window.NAVARRO_EXISTENCIAS?.[code]?.[0]??0,cat:current.cat,unit:current.unit,photo:image},true);
    if(!result.product||String(result.product.code)!==code||!validPhoto(result.product.photo)||result.product.photo===original.photo)throw Error('Windows no confirmó una foto nueva. Revisa la ficha antes de repetir.');
    store()?.apply([result.product]);
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Fotografía aceptada por Windows',code,name:current.name,before:code,after:code}}));
@@ -92,7 +95,7 @@
   }finally{busy=false;}
  }
  function openEdit(code,photoOnly=false){
-  if(!credentials()||busy)return false;
+  if(!credentials(photoOnly)||busy)return false;
   const p=store()?.get(String(code));
   if(!p||!p.uid||!p.updatedAt)return false;
   editing={code:p.id,version:p.updatedAt,photoOnly:!!photoOnly};
@@ -158,7 +161,7 @@
   try{
    const image=preparedPhoto;
    const oldPhoto=current.photo||'';
-   const result=await post({action:'edit',oldCode:editing.code,expectedVersion:editing.version,code,name:editing.photoOnly?current.name:name,price:editing.photoOnly?current.price:price,stock:editing.photoOnly?(window.NAVARRO_EXISTENCIAS?.[code]?.[0]??stock):stock,cat:editing.photoOnly?current.cat:cat,unit:editing.photoOnly?current.unit:unit,photo:image});
+   const result=await post({action:'edit',oldCode:editing.code,expectedVersion:editing.version,code,name:editing.photoOnly?current.name:name,price:editing.photoOnly?current.price:price,stock:editing.photoOnly?(window.NAVARRO_EXISTENCIAS?.[code]?.[0]??stock):stock,cat:editing.photoOnly?current.cat:cat,unit:editing.photoOnly?current.unit:unit,photo:image},editing.photoOnly);
    if(!result.product||String(result.product.code)!==code)throw Error('Windows no confirmó el producto. Revisa antes de reintentar.');
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Corrección aceptada por Windows',code,name,before:editing.code,after:code}}));
    // El código anterior queda como alias y el carrito migra al nuevo código.
