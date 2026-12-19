@@ -242,7 +242,8 @@ async function cardRecommend(s){
   grid.replaceChildren();
   for(const p of entries){
    const choice=document.createElement('button');choice.type='button';
-   const img=document.createElement('img');img.src=p.thumbnail||p.url;img.alt=p.title;img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>choice.remove();
+   const img=api.thumbnail?.(p,()=>choice.remove())||document.createElement('img');
+   if(!api.thumbnail){img.src=p.thumbnail||p.url;img.alt=p.title;img.loading='lazy';img.referrerPolicy='no-referrer';img.onerror=()=>choice.remove();}
    const title=document.createElement('span');title.textContent=p.reason+' · '+p.title;
    choice.disabled=!!s.saving;choice.setAttribute('aria-label','Usar esta foto: '+p.title);
    choice.append(img,title);choice.addEventListener('click',()=>void applyCandidate(s,api,p));grid.append(choice);
@@ -293,6 +294,7 @@ async function importPastedPhoto(s,blob){
  return savePhotoChoice(s,()=>compress(blob));
 }
 function applyCandidate(s,api,p){
+ if(p.kind==='size'&&!confirm('Esta foto del catálogo es de otra medida:\n\n'+p.title+'\n\n¿Usarla como referencia en esta ficha?'))return;
  return savePhotoChoice(s,async()=>{const uri=await api.prepare(p,s.name,s.id);return (await fetch(uri)).blob();});
 }
 async function savePhotoChoice(s,prepare){
