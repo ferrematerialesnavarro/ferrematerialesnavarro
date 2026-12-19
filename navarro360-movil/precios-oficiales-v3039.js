@@ -7,7 +7,16 @@ const CACHE='navarro-precios-oficiales-v3039',QUEUE='navarro-decision-precios-v3
 const codeOK=id=>/^\d{5,30}$/.test(id)&&!['00000','7777000010'].includes(id);
 const money=c=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(c/100);
 function read(k){try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}}
-function creds(){const p=read('navarro360_print_bridge_pair_v1'),d=read('navarro-inventario-device-v22'),i=window.NAVARRO_INVENTARIO_V22?.estado?.();if(!p||!d||!i?.reconocido||!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(i.caja)||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(dev|app)\/?$/.test(p.url)||!/^[a-f0-9]{64}$/.test(p.token||'')||!/^[a-f0-9-]{36}$/i.test(d.deviceId||'')||!/^[a-f0-9]{64}$/.test(d.deviceToken||''))return null;return {p,d,box:i.caja}}
+const PRICE_HOST='https://api.ferrematerialesnavarro.bid';
+function creds(){
+ const p=read('navarro360_print_bridge_pair_v1'),d=read('navarro-inventario-device-v22'),i=window.NAVARRO_INVENTARIO_V22?.estado?.();
+ if(!p||!d||![PRICE_HOST,new URL(PUBLIC).origin].includes(String(p.url||'').replace(/\/$/,''))||
+  !/^[a-f0-9]{64}$/.test(p.token||'')||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(d.deviceId||'')||!/^[a-f0-9]{64}$/.test(d.deviceToken||''))return null;
+ const box=window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.cajaFoto?.()||(i?.reconocido?i.caja:null);
+ if(!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(box)||localStorage.getItem('navarro-v3070-vinculo-pendiente')!==null)return null;
+ return {p,d,box};
+}
+const sameBox=(a,b)=>!!a&&!!b&&a.box===b.box&&a.p.url===b.p.url&&a.p.token===b.p.token&&a.d.deviceId===b.d.deviceId&&a.d.deviceToken===b.d.deviceToken;
 function valid(x){return !!(x&&x.version===3039&&Number.isSafeInteger(x.revision)&&x.revision>=0&&Array.isArray(x.rows)&&x.rows.length<=30000&&new Set(x.rows.map(r=>r[0])).size===x.rows.length&&x.rows.every(r=>Array.isArray(r)&&codeOK(r[0])&&Number.isSafeInteger(r[1])&&r[1]>0&&r[1]<=99999999&&Number.isSafeInteger(r[2])&&r[2]>0&&r[2]<=x.revision))}
 let latest=read(CACHE);if(!valid(latest))latest={version:3039,revision:0,rows:[]};
 let applied=-1,reading=false,working=false,shownKey='',remoteOK=false,mirrorRevision=-1;
@@ -49,18 +58,32 @@ async function refresh(){
   apply();
  }finally{reading=false;buttons();showNext()}
 }
-async function post(c,body){const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.p.url.replace(/\/$/,'')+'/precios-v3039',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,...body}),signal:AbortSignal.timeout(12000)});let x;try{x=await r.json()}catch{}if(!r.ok||x?.ok!==true||x.box!==c.box||!valid(x))throw Object.assign(Error(x?.error||'No se confirmó el precio. Instala el módulo V30.3.9 y reinicia el puente.'),{status:r.status});const now=creds();if(!now||now.box!==c.box||now.d.deviceId!==c.d.deviceId||now.p.token!==c.p.token)throw Error('Cambió la caja.');return x}
+async function post(c,body){
+ if(!sameBox(c,creds()))throw Error('Cambió la caja. Vuelve a abrir esta ficha.');
+ if(navigator.onLine===false)throw Error('Sin conexión. No se pudo verificar el precio en Windows.');
+ let r;
+ try{
+  r=await fetch(PRICE_HOST+'/precios-v3039',{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json'},body:JSON.stringify({...c.d,...body}),signal:AbortSignal.timeout(12000)});
+  if(r.status>=500)throw Error('Windows no responde.');
+ }catch{
+  throw Error(body.action==='set'?'Windows no confirmó el cambio. Antes de reintentar, vuelve a consultar el precio.':'Windows no responde. No se pudo verificar el precio.');
+ }
+ if(!sameBox(c,creds()))throw Error('Cambió la caja. Revisa el precio antes de continuar.');
+ let x;try{x=await r.json()}catch{}
+ if(!r.ok||x?.ok!==true||x.box!==c.box||!valid(x))throw Object.assign(Error(x?.error||'Windows no confirmó el precio.'),{status:r.status});
+ return x;
+}
 const version=id=>latest.rows.find(r=>r[0]===id)?.[2]||0;
 const current=id=>latest.rows.find(r=>r[0]===id)?.[1]??api()?.get(id)?.cents;
-async function setPrice(id,cents,request){
- const c=creds();if(!c)throw Error('Solo una caja reconocida puede cambiar el precio oficial.');
+async function setPrice(id,cents,request,c=creds()){
+ if(!sameBox(c,creds()))throw Error('Solo una caja reconocida puede cambiar el precio oficial.');
  if(!codeOK(id)||!Number.isSafeInteger(cents)||cents<1||cents>99999999)throw Error('Precio inválido.');
  const previous=current(id);
  const result=await post(c,{action:'set',code:id,cents,expected:request.expected,id:request.id});if(!accept(result)&&result.revision>=latest.revision)throw Error('Respuesta de precios en conflicto. Revisa la sincronización.');if(cartEmpty())apply();else{const row=latest.rows.find(r=>r[0]===id);if(row)api()?.apply([row]);applied=-1;}
  window.dispatchEvent(new CustomEvent('navarro:precio-oficial-confirmado',{detail:{id:request.id,code:id,before:previous,after:cents,box:c.box,at:new Date().toISOString()}}));return result;
 }
 function afterSale(job,prices){
- const c=creds();if(!c||!job?.jobId)return;
+ const c=creds();if(!c||!window.NAVARRO_INVENTARIO_V22?.estado?.()?.reconocido||!job?.jobId)return;
  for(const row of job.rows||[]){const n=prices[row.id];if(!codeOK(row.id)||!Number.isSafeInteger(n)||n<1||n!==row.unit||n===current(row.id))continue;
  const k=QUEUE+c.box+':'+job.jobId+':'+row.id;if(localStorage.getItem(k)!==null)continue;
  localStorage.setItem(k,JSON.stringify({code:row.id,name:row.name,cents:n,old:current(row.id),box:c.box,job:job.jobId,request:null}));
@@ -100,13 +123,20 @@ async function decide(save){
  finally{working=false;keep.disabled=later.disabled=false;revert.disabled=!!read(shownKey)?.request;setTimeout(showNext,80)}
 }
 async function editCard(id,b){
- if(working||!creds()||!codeOK(id))return;working=true;b.setAttribute('aria-busy','true');
- try{const c=creds(),x=await post(c,{action:'check'});accept(x);const p=api()?.get(id);if(!p)throw Error('Producto no disponible.');
- const old=current(id),raw=prompt('Precio OFICIAL de '+p.name+' (se aplica a todas las cajas y clientes)',(old/100).toFixed(2));if(raw===null)return;
- const v=raw.trim().replace(',','.');if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(v)||Number(v)<=0)throw Error('Precio inválido');
- const cents=Math.round(Number(v)*100);if(cents===old)return;
- if(!confirm('¿Cambiar precio oficial de '+money(old)+' a '+money(cents)+' para todos los clientes?'))return;
- await setPrice(id,cents,{id:crypto.randomUUID(),expected:version(id)});alert('Precio guardado en Windows. Se sincronizará con las demás cajas y clientes.');
+ const c=creds();if(working||!c||!codeOK(id))return;working=true;b.setAttribute('aria-busy','true');
+ try{
+  const p=api()?.get(id),old=current(id);if(!p||!Number.isSafeInteger(old))throw Error('Producto no disponible.');
+  const raw=prompt('Precio OFICIAL de '+p.name+' (se aplica a todas las cajas y clientes)',(old/100).toFixed(2));if(raw===null)return;
+  const v=raw.trim().replace(',','.');if(!/^\d{1,6}(?:\.\d{1,2})?$/.test(v)||Number(v)<=0)throw Error('Precio inválido.');
+  const cents=Math.round(Number(v)*100);if(cents===old)return;
+  const x=await post(c,{action:'check'});if(!accept(x))throw Error('La versión de Windows está desactualizada. No se guardó otro cambio.');
+  if(current(id)!==cents){
+   if(current(id)!==old)throw Error('Otra caja modificó el precio. Vuelve a abrir esta ficha.');
+   if(!confirm('¿Cambiar precio oficial de '+money(old)+' a '+money(cents)+' para todos los clientes?'))return;
+   await setPrice(id,cents,{id:crypto.randomUUID(),expected:version(id)},c);
+  }
+  if(current(id)!==cents)throw Error('No se confirmó el precio nuevo. Vuelve a consultar.');
+  alert('Precio guardado en Windows. Se sincronizará con las demás cajas y clientes.');
  }catch(e){alert(e.message)}finally{working=false;b.removeAttribute('aria-busy');showNext()}
 }
 function buttons(){

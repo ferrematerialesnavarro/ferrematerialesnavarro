@@ -5,22 +5,17 @@ const api=()=>window.NAVARRO_FICHAS_CATALOGO_V3095;
 const codeOK=id=>typeof id==='string'&&/^\d{5,20}$/.test(id)&&!['00000','7777000010'].includes(id);
 const CACHE='navarro-fichas-oficiales-v3095';
 const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch{return null}};
+const FICHA_PUBLIC_HOST='https://api.ferrematerialesnavarro.bid', FICHA_OLD_HOST='https://attentive-mystified-trustee.ngrok-free.dev';
 function creds(){
  const p=read('navarro360_print_bridge_pair_v1'),d=read('navarro-inventario-device-v22');
- const i=window.NAVARRO_INVENTARIO_V22?.estado?.();
- if(!i?.reconocido||!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(i.caja)||!p||!d||!/^https:\/\/[a-z0-9-]+\.ngrok-free\.(?:dev|app)\/?$/.test(p.url)||!(/^[a-f0-9]{64}$/.test(p.token))||!(/^[a-f0-9-]{36}$/i.test(d.deviceId))||!(/^[a-f0-9]{64}$/.test(d.deviceToken)))return null;
- return {p,d};
-}
-const FICHA_PUBLIC_HOST='https://api.ferrematerialesnavarro.bid', FICHA_OLD_HOST='https://attentive-mystified-trustee.ngrok-free.dev';
-function nameCreds(){
- const original=creds(),p=read('navarro360_print_bridge_pair_v1'),d=read('navarro-inventario-device-v22');
  if(!p||!d||![FICHA_PUBLIC_HOST,FICHA_OLD_HOST].includes(String(p.url||'').replace(/\/$/,''))||
     !/^[a-f0-9]{64}$/.test(p.token||'')||!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(d.deviceId||'')||!/^[a-f0-9]{64}$/.test(d.deviceToken||''))return null;
- const box=window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.cajaFoto?.()||(original?window.NAVARRO_INVENTARIO_V22?.estado?.().caja:null);
+ const i=window.NAVARRO_INVENTARIO_V22?.estado?.();
+ const box=window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.cajaFoto?.()||(i?.reconocido?i.caja:null);
  if(!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(box)||localStorage.getItem('navarro-v3070-vinculo-pendiente')!==null)return null;
  return {p,d,box};
 }
-function sameNameBox(a,b){
+function sameBox(a,b){
  return !!a&&!!b&&a.box===b.box&&a.p.url===b.p.url&&a.p.token===b.p.token&&a.d.deviceId===b.d.deviceId&&a.d.deviceToken===b.d.deviceToken;
 }
 function valid(x){
@@ -45,59 +40,52 @@ function accept(x){
  return true;
 }
 async function post(c,data){
- const r=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(c.p.url.replace(/\/$/,'')+'/productos',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json','ngrok-skip-browser-warning':'true'},body:JSON.stringify({...c.d,...data}),signal:AbortSignal.timeout(15000)});
- let x;try{x=await r.json()}catch{}
- if(!r.ok||!x?.ok||!valid(x))throw Error(x?.version===undefined&&x?.error==='Operación no permitida'?'Instala el módulo de fichas V3095 en Windows y reinicia el puente.':x?.error||'No se confirmó la corrección en Windows.');
- const now=creds();if(!now||now.d.deviceId!==c.d.deviceId||now.p.token!==c.p.token)throw Error('Cambió la caja. Vuelve a consultar.');
- return x;
+ if(!sameBox(c,creds()))throw Error('Cambió la caja. Vuelve a abrir esta ficha.');
+ const writing=data.action==='ficha-set';
+ if(data.action!=='ficha-list'&&(!writing||!['name','barcode'].includes(data.field)||!codeOK(data.id)))throw Error('Operación no permitida en esta ficha.');
+ if(navigator.onLine===false)throw Error('Sin conexión. No se pudo verificar el cambio en Windows.');
+ let response;
+ try{
+  response=await fetch(FICHA_PUBLIC_HOST+'/productos',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+   headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json'},body:JSON.stringify({...c.d,...data}),signal:AbortSignal.timeout(14000)});
+  if(response.status>=500)throw Error('Windows no responde.');
+ }catch{
+  throw Error(writing?'Windows no confirmó el cambio. Antes de reintentar, se verificará qué dato quedó.':'Windows no responde. No se pudo verificar la ficha.');
+ }
+ if(!sameBox(c,creds()))throw Error('Cambió la caja. Revisa la ficha antes de continuar.');
+ let out;try{out=await response.json()}catch{}
+ if(!response.ok||out?.ok!==true||!valid(out))throw Error(out?.error||'Windows no confirmó la ficha. Revisa la conexión de la caja.');
+ return out;
 }
 async function refresh(){
  if(reading||busy)return;reading=true;
  try{
   const c=creds();
   const requests=[window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch('./fichas-oficiales-v3095.json?v='+Date.now(),{cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(7000)}).then(r=>r.ok?r.json():null)];
-  if(c)requests.push(post(c,{action:'ficha-list'}));
+  if(c&&window.NAVARRO_INVENTARIO_V22?.estado?.()?.reconocido)requests.push(post(c,{action:'ficha-list'}));
   const results=await Promise.allSettled(requests);
   const mirror=results[0];if(mirror.status==='fulfilled'&&valid(mirror.value)){mirrorRevision=mirror.value.revision;accept(mirror.value)}
   if(results[1]?.status==='fulfilled')accept(results[1].value);
  }catch(e){console.warn('Fichas: '+e.message)}finally{reading=false;buttons()}
 }
 function buttons(){
- const eligible=!!creds(),nameEligible=!!nameCreds();
+ const eligible=!!creds();
  document.querySelectorAll('#products article[data-card]').forEach(card=>{
   const id=card.dataset.card;
   for(const [selector,field] of [['.product-info h3','name'],['.product-code','barcode']]){
    const e=card.querySelector(selector);if(!e)continue;
-   if(codeOK(id)&&(field==='name'?nameEligible:eligible)){e.dataset.nv3095Field=field;e.setAttribute('role','button');e.tabIndex=0;e.title=field==='name'?'Toca para modificar el nombre oficial':'Toca para modificar el código de barras';e.setAttribute('aria-label',e.title+': '+e.textContent)}
+   if(codeOK(id)&&eligible){e.dataset.nv3095Field=field;e.setAttribute('role','button');e.tabIndex=0;e.title=field==='name'?'Toca para modificar el nombre oficial':'Toca para modificar el código de barras';e.setAttribute('aria-label',e.title+': '+e.textContent)}
    else if(e.dataset.nv3095Field){delete e.dataset.nv3095Field;e.removeAttribute('role');e.removeAttribute('tabindex');e.removeAttribute('title');e.removeAttribute('aria-label')}
   }
  });
 }
-async function namePost(c,data){
- if(!sameNameBox(c,nameCreds()))throw Error('Cambió la caja. Vuelve a abrir esta ficha.');
- if(navigator.onLine===false)throw Error('Sin conexión. El nombre aún no se ha guardado.');
- const writing=data.action==='ficha-set';
- if(data.action!=='ficha-list'&&(!writing||data.field!=='name'||!codeOK(data.id)))throw Error('Este editor solo cambia el nombre.');
- let response;
- try{
-  response=await fetch(FICHA_PUBLIC_HOST+'/productos',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
-   headers:{Authorization:'Bearer '+c.p.token,'Content-Type':'application/json'},body:JSON.stringify({...c.d,...data}),signal:AbortSignal.timeout(14000)});
- }catch{
-  throw Error(writing?'Windows no confirmó el cambio. Antes de reintentar, se verificará qué nombre quedó.':'Windows no responde. El nombre todavía no se ha guardado.');
- }
- if(!sameNameBox(c,nameCreds()))throw Error('Cambió la caja. Revisa el nombre antes de continuar.');
- if(response.status>=500)throw Error(writing?'Windows no confirmó el cambio. Antes de reintentar, se verificará qué nombre quedó.':'Windows no responde. El nombre todavía no se ha guardado.');
- let dataOut;try{dataOut=await response.json()}catch{}
- if(!response.ok||dataOut?.ok!==true||!valid(dataOut))throw Error(dataOut?.error||'Windows no confirmó el nombre. Revisa la conexión de la caja.');
- return dataOut;
-}
 async function saveName(c,id,original,value){
- const current=await namePost(c,{action:'ficha-list'});
+ const current=await post(c,{action:'ficha-list'});
  if(!accept(current))throw Error('La versión de Windows está desactualizada. No se guardó otro cambio.');
  const item=api()?.get(id);if(!item||item.id!==id)throw Error('Producto no encontrado.');
  if(item.name===value)return {revision:current.revision};
  if(item.name!==original)throw Error('Otra caja cambió el nombre. Cierra y vuelve a abrir la ficha para editar el nombre actual.');
- const result=await namePost(c,{action:'ficha-set',id,field:'name',value,expected:item.version});
+ const result=await post(c,{action:'ficha-set',id,field:'name',value,expected:item.version});
  if(!accept(result)||api()?.get(id)?.name!==value)throw Error('No se confirmó el nombre nuevo. Vuelve a consultar antes de repetir.');
  return result;
 }
@@ -130,7 +118,7 @@ function initNameDialog(){
  });
 }
 function openName(id,opener){
- const c=nameCreds(),initial=api()?.get(id);if(!c||!codeOK(id)||!initial||initial.id!==id||nameState?.saving)return;
+ const c=creds(),initial=api()?.get(id);if(!c||!codeOK(id)||!initial||initial.id!==id||nameState?.saving)return;
  initNameDialog();nameState={c,id,opener,original:initial.name,saving:false};
  nameDialog.querySelector('input').value=initial.name;
  nameDialog.querySelector('[data-name-code]').textContent='Código '+id;
@@ -138,26 +126,26 @@ function openName(id,opener){
  nameDialog.querySelector('[data-close]').textContent='Cancelar';
  nameDialog.hidden=false;nameDialog.querySelector('input').focus();
 }
-async function edit(id,field){
+async function editBarcode(id){
  if(busy)return;const c=creds();if(!c||!codeOK(id))return;busy=true;
  try{
-  const initial=api()?.get(id);if(!initial)throw Error('Producto no encontrado.');
-  const original=field==='name'?initial.name:initial.barcode;
-  // Mostrar el nombre inmediatamente al tocar la tarjeta, sin esperar la red.
-  const raw=prompt(field==='name'?'Editar nombre oficial del producto (para todas las cajas y clientes)':'Modificar código de barras · se conserva la clave interna del inventario',original);
+  const initial=api()?.get(id);if(!initial||initial.id!==id)throw Error('Producto no encontrado.');
+  const original=initial.barcode;
+  const raw=prompt('Modificar código de barras · se conserva la clave interna del inventario',original);
   if(raw===null)return;
-  const value=field==='name'?raw.trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX'):raw.trim();
-  if(value===original)return;
-  if(field==='name'?(value.length<3||value.length>110):!codeOK(value))throw Error('Dato inválido. Revisa el nombre o código.');
-  if(field==='barcode'&&!confirm('¿Guardar cambio oficial para todas las cajas y clientes?\n'+original+' → '+value))return;
-  const current=await post(c,{action:'ficha-list'});if(!accept(current))throw Error('La versión de Windows está desactualizada. Revisa la sincronización antes de editar.');
-  const item=api()?.get(id);if(!item)throw Error('Producto no encontrado.');
-  if((field==='name'?item.name:item.barcode)!==original)throw Error('Otra caja modificó este dato. Toca nuevamente el producto para editar la versión actual.');
-  if(field==='barcode'){const other=api()?.get(value);if(other&&other.id!==id)throw Error('Ese código pertenece a otro producto.');}
-  const result=await post(c,{action:'ficha-set',id,field,value,expected:item.version});
-  if(!accept(result))throw Error('Windows respondió, pero la versión no se pudo aplicar. Consulta antes de reintentar.');
-  alert('Cambio guardado en Windows. '+(mirrorRevision>=result.revision?'Publicación consultada.':'La publicación para invitados está pendiente de verificar.'));
- }catch(e){alert(e.message||'No se confirmó el cambio.')}finally{busy=false;buttons()}
+  const value=raw.trim();if(value===original)return;
+  if(!codeOK(value))throw Error('Código inválido. Captura de 5 a 20 dígitos.');
+  const current=await post(c,{action:'ficha-list'});if(!accept(current))throw Error('La versión de Windows está desactualizada. No se guardó otro cambio.');
+  const item=api()?.get(id);if(!item||item.id!==id)throw Error('Producto no encontrado.');
+  if(item.barcode!==value){
+   if(item.barcode!==original)throw Error('Otra caja modificó el código. Vuelve a abrir esta ficha.');
+   const other=api()?.get(value);if(other&&other.id!==id)throw Error('Ese código pertenece a otro producto.');
+   if(!confirm('¿Guardar este código para todas las cajas y clientes?\n'+original+' → '+value))return;
+   const result=await post(c,{action:'ficha-set',id,field:'barcode',value,expected:item.version});
+   if(!accept(result)||api()?.get(id)?.barcode!==value)throw Error('No se confirmó el código nuevo. Vuelve a consultar.');
+  }
+  alert('Código guardado en Windows. '+(mirrorRevision>=latest.revision?'Publicación consultada.':'La publicación para clientes está pendiente de verificar.'));
+ }catch(e){alert(e.message||'No se confirmó el código.')}finally{busy=false;buttons()}
 }
 function activate(e){
  if(e.type==='keydown'&&(e.repeat||!['Enter',' '].includes(e.key)))return;
@@ -165,9 +153,9 @@ function activate(e){
  if(!target)return;
  const id=target.closest('article[data-card]')?.dataset.card;if(!codeOK(id))return;
  const field=target.matches('.product-code')?'barcode':'name';
- if(!(field==='name'?nameCreds():creds()))return;
+ if(!creds())return;
  e.preventDefault();e.stopImmediatePropagation();
- if(field==='name')openName(id,target);else void edit(id,field);
+ if(field==='name')openName(id,target);else void editBarcode(id);
 }
 document.addEventListener('click',activate,true);document.addEventListener('keydown',activate,true);
 const root=document.getElementById('products');if(root)new MutationObserver(buttons).observe(root,{childList:true,subtree:true});

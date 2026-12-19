@@ -51,8 +51,10 @@ const actions=el('div',null,panel);let lastFocus=null;
 function closeMenu(restore=true){if(menu.hidden)return;menu.hidden=true;actions.replaceChildren();if(restore)try{lastFocus?.focus({preventScroll:true})}catch{}lastFocus=null}
 dismiss.onclick=closeMenu;menu.onclick=e=>{if(e.target===menu)closeMenu()};
 document.addEventListener('keydown',e=>{if(!menu.hidden&&e.key==='Escape'){e.preventDefault();closeMenu()}});
-function openMenu(label){if(!ready())return false;lastFocus=document.activeElement;title.textContent=label;actions.replaceChildren();menu.hidden=false;return true}
-function action(label,fn){const b=el('button',label,actions);b.type='button';b.onclick=()=>{closeMenu(false);if(!ready())return;try{fn()}catch(e){alert(e.message||'No se pudo abrir la función.')}};return b}
+let menuCardId=null;
+function productReady(id){return ready()||(phone()&&!locked()&&new URL(location.href).searchParams.get('atajos')!=='0'&&!!findCard(id)?.querySelector('[data-nv3095-field],[data-nv3041-price]'));}
+function openMenu(label,cardId=null){if(!(cardId?productReady(cardId):ready()))return false;menuCardId=cardId;lastFocus=document.activeElement;title.textContent=label;actions.replaceChildren();menu.hidden=false;return true}
+function action(label,fn){const b=el('button',label,actions);b.type='button';b.onclick=()=>{const id=menuCardId;closeMenu(false);if(!(id?productReady(id):ready()))return;try{fn()}catch(e){alert(e.message||'No se pudo abrir la función.')}};return b}
 function note(msg){el('p',msg,actions)}
 function trigger(id){const b=$(id);if(!b||b.disabled||b.hidden)return false;b.click();return true}
 function search(){const field=$('search-mobile')?.getClientRects().length?$('search-mobile'):$('search');if(!field)return;if(field.readOnly)window.NAVARRO_REANUDAR_BUSQUEDA_V3090?.(field);field.scrollIntoView({block:'center',behavior:'instant'});try{field.focus({preventScroll:true});field.select()}catch{field.focus()}}
@@ -91,19 +93,19 @@ style.textContent+='\n#nv3118-bottom[hidden]{display:none!important}#nv3118-bott
 function findCard(id){return [...document.querySelectorAll('#products article[data-card]')].find(c=>c.dataset.card===id)}
 function cardClick(id,selector){const target=findCard(id)?.querySelector(selector);if(!target||target.hidden||target.disabled)return alert('Esta acción no está disponible en la ficha actual.');target.click()}
 function cardMenu(id){
- const card=findCard(id);if(!card){alert('La ficha cambió. Vuelve a tocar sus acciones.');return}const p=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);const name=card.querySelector('h3')?.textContent?.trim()||p?.name||'Producto';if(!openMenu(name))return;
+ const card=findCard(id);if(!card){alert('La ficha cambió. Vuelve a tocar sus acciones.');return}const p=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);const name=card.querySelector('h3')?.textContent?.trim()||p?.name||'Producto';if(!openMenu(name,id))return;
  note((card.querySelector('.product-code')?.textContent?.trim()||'Código '+id)+(Number.isFinite(p?.cents)?' · '+money(p.cents):'')+' · Mantener pulsado no agrega unidades.');
  if(p&&linked()&&api()?.canBulk?.(id)&&window.NAVARRO_TECLADO_V3079?.open)action('Agregar cantidad personalizada',()=>window.NAVARRO_TECLADO_V3079.open({title:'Agregar unidades',name:p.name,initial:'',decimal:3,max:9999,apply:raw=>api().addBulk(id,Number(raw))}));
  if(linked()&&api()?.openAmount)action('Registrar / editar importe',()=>{if(!api().openAmount(id,false))alert('No se pudo abrir el importe de este producto. Revisa su precio y la vinculación.')});
  if(id!=='00000'&&window.NAVARRO_MOSTRAR_ALTA_V3096)action('Consultar ficha sin agregar',()=>window.NAVARRO_MOSTRAR_ALTA_V3096(id));
  if(linked()&&card.querySelector('[data-inventory-edit]:not([hidden])'))action('Ajustar stock',()=>cardClick(id,'[data-inventory-edit]:not([hidden])'));
- if(linked()&&card.querySelector('[data-nv3041-price]'))action('Modificar precio',()=>cardClick(id,'[data-nv3041-price]'));
+ if(card.querySelector('[data-nv3041-price]'))action('Modificar precio',()=>cardClick(id,'[data-nv3041-price]'));
  if(card.querySelector('[data-nv3095-field="name"]'))action('Modificar nombre',()=>cardClick(id,'[data-nv3095-field="name"]'));
- if(linked()&&card.querySelector('[data-nv3095-field="barcode"]'))action('Modificar código',()=>cardClick(id,'[data-nv3095-field="barcode"]'));
- if(!linked()){
+ if(card.querySelector('[data-nv3095-field="barcode"]'))action('Modificar código',()=>cardClick(id,'[data-nv3095-field="barcode"]'));
+ if(!linked()&&!card.querySelector('[data-nv3095-field],[data-nv3041-price]')){
   if(id!=='00000'&&typeof window.NAVARRO_ESCANER_AGREGAR==='function')action('Agregar una unidad al carrito',()=>{const result=window.NAVARRO_ESCANER_AGREGAR(id);if(!result?.ok)alert(result?.reason||'No se confirmó el agregado. Revisa el carrito.')});
   const stock=card.querySelector('.nv-stock-box')?.textContent?.trim();if(stock)note(stock);
-  note(card.querySelector('[data-nv3095-field="name"]')?'Para las demás opciones, confirma la conexión de tu caja.':'Nombre, código, precio y existencias oficiales requieren una caja autorizada.');
+  note('Nombre, código, precio y existencias oficiales requieren una caja autorizada.');
  }
  if(linked()&&window.NAVARRO_ALTAS_SYNC_V3083?.authorized?.()===true&&window.NAVARRO_DUPLICAR_V3101?.abrir&&id!=='00000')action('Duplicar producto',()=>{window.NAVARRO_DUPLICAR_V3101.abrir(id).catch(e=>alert(e.message))});
  if(!actions.querySelector('button'))note('Usa la tarjeta habitual para este producto.');
@@ -133,12 +135,12 @@ function cancelHold(){if(hold){clearTimeout(hold.timer);hold=null}}
 function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
 function begin(target,pointer,x,y){
  guard=null; // Una pulsación nueva no es el clic residual del gesto anterior.
- if(!ready()||!menu.hidden)return;
- const picked=targetFor(target);if(!picked)return;
+ if(!menu.hidden)return;
+ const picked=targetFor(target);if(!picked||!(picked.key==='product'?productReady(picked.id):ready()))return;
  cancelHold();
  const g={...picked,pointer,x,y,triggered:false};
  hold=g;g.timer=setTimeout(()=>{
-  if(hold!==g||!ready()||!g.node.isConnected)return;
+  if(hold!==g||!(g.key==='product'?productReady(g.id):ready())||!g.node.isConnected)return;
   g.triggered=true;guard={...g,until:Date.now()+3000};
   try{navigator.vibrate?.(20)}catch{}
   if(g.key==='product')cardMenu(g.id);else if(g.key==='cart')cartMenu();else extraSearch();
@@ -159,17 +161,17 @@ if('ontouchstart' in window||(navigator.maxTouchPoints||0)>0){
  window.addEventListener('pointercancel',cancelHold,true);
 }
 window.addEventListener('scroll',()=>{if(hold&&!hold.triggered)cancelHold()},true);
-window.addEventListener('contextmenu',e=>{if(active()&&targetFor(e.target)){e.preventDefault()}},true);
+window.addEventListener('contextmenu',e=>{const picked=targetFor(e.target);if(picked&&(active()||(picked.key==='product'&&productReady(picked.id))))e.preventDefault();},true);
 // Equivalente de teclado sin volver a colocar un botón sobre la tarjeta.
 window.addEventListener('keydown',e=>{
- if(e.repeat||!(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))||!ready()||!menu.hidden)return;
+ if(e.repeat||!(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))||!menu.hidden)return;
  const picked=targetFor(e.target);
- if(picked?.key!=='product')return;
+ if(picked?.key!=='product'||!productReady(picked.id))return;
  e.preventDefault();e.stopImmediatePropagation();cardMenu(picked.id);
  if(!menu.hidden)dismiss.focus({preventScroll:true});
 },true);
 window.addEventListener('click',e=>{
- if(!active())return;
+ if(!active()&&!guard)return;
  const target=targetFor(e.target);
  if(guard&&Date.now()<=guard.until&&target&&target.key===guard.key&&target.id===guard.id){guard=null;e.preventDefault();e.stopImmediatePropagation();return;}
  if(guard&&Date.now()>guard.until)guard=null;
@@ -183,7 +185,7 @@ let lastFixed=false;
 function refresh(){
  desktopReturns.hidden=phone()||!linked();
  const allow=permitted(),was=root.classList.contains('nv3097-trial');root.classList.toggle('nv3097-trial',allow);bar.hidden=!allow;
- if(!allow){barPay.hidden=true;bottomPay.hidden=true;root.classList.remove('nv3222-has-pay');root.classList.remove('nv3118-fixed');bottom.hidden=true;lastFixed=false;cancelHold();guard=null;closeMenu(false);if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();return}
+ if(!allow){barPay.hidden=true;bottomPay.hidden=true;root.classList.remove('nv3222-has-pay');root.classList.remove('nv3118-fixed');bottom.hidden=true;lastFixed=false;if(hold?.key!=='product'||!productReady(hold.id))cancelHold();if(guard?.key!=='product'||!findCard(guard.id)?.querySelector('[data-nv3095-field],[data-nv3041-price]'))guard=null;if(!menuCardId||!findCard(menuCardId)?.querySelector('[data-nv3095-field],[data-nv3041-price]'))closeMenu(false);if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();return}
  returnsBar.hidden=false;
  root.classList.toggle('nv3118-fixed',fixed());bottom.hidden=!fixed();
  if(!was||fixed()!==lastFixed){lastFixed=fixed();syncCardQuantities();if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();}
