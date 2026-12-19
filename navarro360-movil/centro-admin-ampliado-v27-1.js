@@ -72,6 +72,36 @@ draftsBox.innerHTML='<h3>Correcciones propuestas</h3><p class="nv26-status">No a
 panel.appendChild(draftsBox);
 const inventory=section('nv27-inventario','Resumen del inventario');
 inventory.innerHTML+='<p class="nv26-status">Existencias de la misma fuente que la ficha de tienda; los indicadores cuentan únicamente datos recientes confirmados. Para guardar un conteo debes utilizar Ajustar stock V22 en una caja autorizada.</p><div class="nv27-kpis"><div class="nv27-kpi"><small>Productos con existencia conocida</small><b id="nv27-stock-known">—</b></div><div class="nv27-kpi"><small>Productos en cero</small><b id="nv27-stock-zero">—</b></div><div class="nv27-kpi"><small>Menos de 5 unidades</small><b id="nv27-stock-low">—</b></div><div class="nv27-kpi"><small>Sin registro local</small><b id="nv27-stock-missing">—</b></div></div><div class="nv27-actions"><button type="button" id="nv27-search-stock" class="nv27-btn">Buscar para ajustar stock</button><button type="button" id="nv27-list-low" class="nv27-btn">Ver artículos con menos de 5</button></div><p class="nv26-status">La existencia puede variar entre cajas y clientes si no hay sincronización activa. Este resumen no representa un conteo en tiempo real.</p>';
+const resetLonas=document.createElement('div');
+resetLonas.hidden=true;
+resetLonas.innerHTML='<h3>Conteo manual de lonas</h3><p>Establece en cero solo lonas de polietileno y de uso rudo. No modifica repuestos, ventas, precios ni fotos. Usa este ajuste antes de empezar el conteo físico.</p><button type="button" class="nv27-btn" data-review>Revisar lonas para poner en cero</button> <button type="button" class="nv27-btn" data-run hidden>Confirmar lote a cero</button><p role="status" aria-live="polite"></p><details hidden><summary>Ver existencias por código</summary><ol></ol></details>';
+inventory.appendChild(resetLonas);
+let lonaPreview=null,lonaBusy=false;
+const lonaReview=resetLonas.querySelector('[data-review]'),lonaRun=resetLonas.querySelector('[data-run]'),lonaStatus=resetLonas.querySelector('[role=status]'),lonaDetails=resetLonas.querySelector('details'),lonaList=resetLonas.querySelector('ol');
+function updateLonaEntry(){resetLonas.hidden=!allowed;if(!allowed){lonaPreview=null;lonaRun.hidden=true;}}
+lonaReview.onclick=async()=>{
+ if(!allowed||lonaBusy)return;
+ lonaBusy=true;lonaRun.hidden=true;lonaReview.disabled=true;lonaDetails.hidden=true;lonaStatus.textContent='Consultando la existencia en Windows…';
+ try{
+  lonaPreview=await window.NAVARRO_INVENTARIO_V22.prepararLonasEnCero();
+  const rows=lonaPreview.rows, known=rows.filter(r=>r.confirmed), total=known.reduce((a,r)=>a+r.stock,0);
+  lonaList.replaceChildren(...rows.map(r=>{const li=document.createElement('li');li.textContent=r.code+' · '+r.name+' · '+(r.stock??'sin dato')+(r.confirmed?' en Windows':' (referencia del catálogo)')+' → 0';return li;}));
+  lonaDetails.hidden=false;
+  lonaStatus.textContent=rows.length+' modelos · '+known.length+' con conteo en Windows ('+total+' unidades). Se guardan hasta 60 ajustes por lote.';
+  lonaRun.hidden=!allowed;
+ }catch(error){lonaPreview=null;lonaStatus.textContent=error.message;}
+ finally{lonaBusy=false;lonaReview.disabled=false;}
+};
+lonaRun.onclick=async()=>{
+ if(!allowed||!lonaPreview||lonaBusy)return;
+ if(!confirm('¿Poner en cero hasta 60 lonas pendientes de este lote? Hazlo antes de capturar el conteo manual.'))return;
+ lonaBusy=true;lonaRun.hidden=true;lonaReview.disabled=true;
+ try{
+  const result=await window.NAVARRO_INVENTARIO_V22.aplicarLonasEnCero(lonaPreview.id,x=>{lonaStatus.textContent=x.confirmed+' de '+x.total+' modelos confirmados en cero.';});
+  lonaStatus.textContent=result.confirmed+' en cero ('+result.updated+' ajustes nuevos). '+(result.stopped?'Se detuvo en '+result.stopped.code+': '+result.stopped.message:result.remaining?'Faltan '+result.remaining+'. Vuelve a revisar para continuar.':'Todos los modelos del lote quedaron confirmados en Windows.');
+ }catch(error){lonaStatus.textContent=error.message;}
+ finally{lonaPreview=null;lonaBusy=false;lonaReview.disabled=false;}
+};
 const sales=section('nv27-ventas','Ventas y reportes del móvil');
 sales.innerHTML+='<p class="nv26-status">Estos datos proceden únicamente del historial guardado en ESTE navegador (hasta los últimos 100 tickets aceptados por Windows). No representan todas las sucursales ni confirman cobro bancario.</p><div class="nv27-kpis"><div class="nv27-kpi"><small>Tickets de hoy</small><b id="nv27-tickets">—</b></div><div class="nv27-kpi"><small>Marcado pagado hoy</small><b id="nv27-paid">—</b></div><div class="nv27-kpi"><small>Por cobrar hoy</small><b id="nv27-credit">—</b></div><div class="nv27-kpi"><small>Total de tickets hoy</small><b id="nv27-sales-total">—</b></div></div><div class="nv27-actions"><button id="nv27-sales-refresh" class="nv27-btn" type="button">Actualizar resumen</button><button id="nv27-reports-open" class="nv27-btn" type="button">Abrir Panel de Reportes Móvil</button></div><p id="nv27-sales-note" class="nv26-status"></p>';
 const clientes=section('nv27-clientes','Clientes y créditos');
@@ -86,7 +116,7 @@ function selectTab(next){
  for(const el of panel.querySelectorAll('[data-v27-section]'))el.dataset.v27Active=el.dataset.v27Section===tab?'yes':'no';
  for(const b of menu.querySelectorAll('[data-v27-tab]'))b.setAttribute('aria-selected',String(b.dataset.v27Tab===tab));
  if(next==='catalogo'){renderCatalog();renderDrafts();}
- if(next==='inventario')renderStock();
+ if(next==='inventario'){updateLonaEntry();renderStock();}
  if(next==='ventas')renderSales();
  if(next==='clientes')window.NAVARRO_CLIENTES_V299?.renderAdmin?.();
  if(next==='compras')window.NAVARRO_COMPRAS_V3042?.render?.();
@@ -223,6 +253,7 @@ $('nv27-export').addEventListener('click',()=>{
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(uri),3000);
 });
 function renderStock(){
+ updateLonaEntry();
  updateStockReader();
  let known=0,zero=0,low=0;
  for(const p of ORIGINAL.values()){

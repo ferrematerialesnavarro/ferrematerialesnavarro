@@ -301,7 +301,7 @@
   // No repetir ni desechar automáticamente un ajuste de resultado incierto.
   return {applied:false,stock:current.stock,version:current.version,expected:pending.qty};
  }
- async function confirmVersionedCount(code,qty,reference,name){
+ async function confirmVersionedCount(code,qty,reference,name,refreshAfter=true){
   if(pendingCount(code)){
    const review=await reconcileCount(code);
    if(review?.applied&&review.stock===qty)return {ok:true,stock:qty,box,recovered:true};
@@ -324,7 +324,7 @@
   acceptedCount(code,qty,version);
   clearPendingCount(code);
   window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Conteo aceptado por Windows',code,name:String(name||code),before:reference.stock,after:qty,box,eventId:version}}));
-  void refresh().catch(()=>{});
+  if(refreshAfter)void refresh().catch(()=>{});
   return {ok:true,box,stock:qty};
  }
  let counting=false;
@@ -341,6 +341,49 @@
   }finally{counting=false;}
  }
 
+ // Conteo de lonas: preparación explícita y lotes conservadores; vía Windows, nunca offline.
+ function lonaRows(){
+  const rows=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
+  return Array.from(new Map(rows.filter(r=>Array.isArray(r)&&codeRE.test(String(r[0]))&&/^LONA (?:DE POLIETILENO|USO RUDO)\b/i.test(String(r[1]))).map(r=>[String(r[0]),{code:String(r[0]),name:String(r[1])}])).values());
+ }
+ let lonaPlan=null;
+ function guardLona(row){
+  verifyCountBox();
+  if(window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||Number(window.NAVARRO_PRINT_SILENCIOSA?.productosPendientes?.()?.[row.code]||0)>0)throw Error('Hay una venta en curso o pendiente para este producto.');
+  if(getDraft(row.code)||pendingCount(row.code))throw Error('El producto tiene un conteo previo pendiente de verificar.');
+ }
+ async function prepareLonas(){
+  if(counting)throw Error('Hay otro ajuste en curso');
+  lonaPlan=null; await refresh();verifyCountBox();
+  const rows=lonaRows().map(row=>({...row,reference:writableReference(row.code)}));
+  if(!rows.length)throw Error('No hay lonas identificadas.');
+  const id=crypto.randomUUID();
+  lonaPlan={id,box,at:Date.now(),rows};
+  return {id,rows:rows.map(r=>({code:r.code,name:r.name,stock:r.reference.stock,confirmed:r.reference.known}))};
+ }
+ async function applyLonas(id,progress){
+  if(counting)throw Error('Hay otro ajuste en curso');
+  const plan=lonaPlan;lonaPlan=null;
+  if(!plan||plan.id!==id||plan.box!==box||Date.now()-plan.at>120000)throw Error('Vuelve a revisar el lote antes de aplicar.');
+  counting=true;
+  const result={confirmed:0,updated:0,skipped:0,remaining:0,stopped:null};
+  try{
+   await refresh();verifyCountBox();
+   for(const row of plan.rows){
+    if(result.updated>=60)break;
+    try{
+     guardLona(row);
+     if(!sameReference(row.reference,writableReference(row.code)))throw Error('Cambió la existencia. Revisa el lote antes de continuar.');
+     const done=row.reference.known&&row.reference.stock===0?{ok:true,stock:0,unchanged:true}:await confirmVersionedCount(row.code,0,row.reference,row.name,false);
+     if(!done.ok||done.stock!==0)throw Error('Windows no confirmó el conteo.');
+     result.confirmed++;if(done.unchanged)result.skipped++;else result.updated++;
+     if(typeof progress==='function')progress({...result,total:plan.rows.length});
+    }catch(error){result.stopped={code:row.code,message:error.message};break}
+   }
+   result.remaining=plan.rows.length-result.confirmed;
+   return result;
+  }finally{counting=false;void refresh().catch(()=>{});}
+ }
  // Recepción: solo sobre una existencia privada versionada; jamás sumar al catálogo orientativo.
  function receiptIntent(code,amount,current){
   if(!codeRE.test(code)||['00000','7777000010'].includes(code)||!Number.isFinite(amount)||amount<=0||Math.abs(amount*1000-Math.round(amount*1000))>1e-5)throw Error('Cantidad de entrada inválida.');
@@ -694,5 +737,5 @@
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleDraftSync()});scheduleDraftSync();
  paint();automaticStock();
  setInterval(()=>{automaticStock();if(!document.hidden)paint();},15000);
- window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,consultarAjustePendiente:reconcileCount,ajustePendiente:code=>{try{return pendingCount(code)}catch{return null}},resolverAjustePendiente:async code=>{await ensure();verifyCountBox();const review=await reconcileCount(code);if(review&&!review.applied){if(!confirm('Windows muestra '+review.stock+'. ¿Has verificado físicamente el producto y quieres cerrar la revisión del ajuste anterior? Esto no modifica stock.'))return false;clearPendingCount(code)}return true},prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
+ window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,prepararLonasEnCero:prepareLonas,aplicarLonasEnCero:applyLonas,aplicarConteo:applyPhysical,consultarAjustePendiente:reconcileCount,ajustePendiente:code=>{try{return pendingCount(code)}catch{return null}},resolverAjustePendiente:async code=>{await ensure();verifyCountBox();const review=await reconcileCount(code);if(review&&!review.applied){if(!confirm('Windows muestra '+review.stock+'. ¿Has verificado físicamente el producto y quieres cerrar la revisión del ajuste anterior? Esto no modifica stock.'))return false;clearPendingCount(code)}return true},prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
 })();
