@@ -1386,7 +1386,10 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
     (n.matches?.('article[data-card],.product-info,.product-bottom,h3')||n.querySelector?.('article[data-card],h3')))))scheduleCards();
  }).observe(cards,{childList:true,subtree:true});
  function show(){
-  if(!linked()||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||d.open||document.querySelector('dialog[open],#drawer.open'))return;
+  if(!linked()||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||d.open||document.querySelector('dialog[open]'))return;
+  // El carrito fijo es una columna de trabajo, no un diálogo modal.
+  const visibleCart=document.querySelector('#drawer.open');
+  if(visibleCart&&(window.NAVARRO_CARRITO_MOSTRADOR_V3084?.activo?.()!==true||visibleCart.getAttribute('aria-modal')==='true'))return;
   const c=credentials();if(!c){alert('Abre Faltantes en una caja ya vinculada con Windows.');return}
   try{
    if(panelNamesDevice&&!sameDevice(panelNamesDevice)){panelNames=[];panelNamesDevice=null;}
