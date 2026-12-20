@@ -18,25 +18,30 @@ function ctxFor(box){
  try{
   if(!box||access()?.cajaCosto?.()!==box)return null;
   const get=k=>JSON.parse(localStorage.getItem(k)||'null');
-  const p=get('navarro360_print_bridge_pair_v1'),d=get('navarro-inventario-device-v22'),v=get('navarro-ventas-equipo');
+  const p=get('navarro360_print_bridge_pair_v1'),d=get('navarro-inventario-device-v22');
   const url=String(p?.url||'').replace(/\/$/,'');
-  if(!['https://api.ferrematerialesnavarro.bid','https://attentive-mystified-trustee.ngrok-free.dev'].includes(url)||v?.caja!==box||String(v.url||'').replace(/\/$/,'')!==url)return null;
+  if(!['https://api.ferrematerialesnavarro.bid','https://attentive-mystified-trustee.ngrok-free.dev'].includes(url))return null;
   if(!/^[a-f0-9]{64}$/.test(p.token||'')||!/^[a-f0-9]{64}$/.test(d?.deviceToken||'')||!/^[a-f0-9-]{36}$/i.test(d?.deviceId||''))return null;
-  return {key:[box,url,d.deviceId,p.token,d.deviceToken,v.token].join(':'),url,token:p.token,box,deviceId:d.deviceId,deviceToken:d.deviceToken};
+  return {key:[box,url,d.deviceId,p.token,d.deviceToken].join(':'),url,token:p.token,box,deviceId:d.deviceId,deviceToken:d.deviceToken};
  }catch{return null;}
 }
 function syncOwner(ctx){if((ctx?.key||'')!==owner){controller?.abort();owner=ctx?.key||'';memory.clear();retryAt=0;dirty=true;}}
 let costRequest=0;
 const COST_URL='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/costos-caja';
 function sourceOf(code){return memory.get(code)??null;}
-async function panelCosts(ctx,codes,operation={},signal=AbortSignal.timeout(20000)){
+async function panelCosts(ctx,codes,operation={},signal){
  if(!ctx||ctxFor(ctx.box)?.key!==ctx.key)throw Error('Solo una caja vinculada puede consultar costos.');
  const requestOrder=++costRequest;
- const r=await fetch(COST_URL,{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',signal,
+ const deadline=signal?null:new AbortController();
+ const timer=deadline?setTimeout(()=>deadline.abort(),9000):null;
+ let r,b;
+ try{
+  r=await fetch(COST_URL,{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',signal:signal||deadline.signal,
   headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'read',...operation,codes,box:ctx.box,pairToken:ctx.token,deviceId:ctx.deviceId,deviceToken:ctx.deviceToken})});
+  try{b=await r.json();}catch{}
+ }finally{if(timer!==null)clearTimeout(timer);}
  if(ctxFor(ctx.box)?.key!==ctx.key)throw Error('Cambió la caja. Vuelve a abrir la ficha.');
- let b;try{b=await r.json();}catch{}
- if(!r.ok)throw Error(b?.error||'No se pudo conectar con el registro privado de costos.');
+ if(!r.ok)throw Object.assign(Error(b?.error||'No se pudo conectar con el registro privado de costos.'),{status:r.status});
  const expected=new Set(codes),seen=new Set();
  if(b?.ok!==true||b.box!==ctx.box||!Array.isArray(b.rows)||b.rows.length!==codes.length||!b.rows.every(row=>{
    if(!expected.has(row?.code)||seen.has(row.code)||!/^[a-f0-9]{64}$/.test(row.revision||''))return false;
@@ -72,10 +77,69 @@ async function remote(ctx,codes){
  finally{clearTimeout(timeout);controller=null;busy=false;schedule();}
 }
 
+// Keep the requested cost separate from the confirmed cost until Panel acknowledges it.
+const queuedPrefix='navarro-costo-ficha-pendiente-v3253:';
+const identityPrefix=ctx=>queuedPrefix+ctx.box+':'+ctx.deviceId+':';
+function pending(ctx,code){
+ if(!ctx||!valid(code))return null;
+ try{const q=JSON.parse(localStorage.getItem(identityPrefix(ctx)+code)||'null');
+  return q&&/^[a-f0-9-]{36}$/i.test(q.id)&&Number.isSafeInteger(q.cents)&&q.cents>0&&q.cents<=99999999
+   &&(q.expected===null||/^[a-f0-9]{64}$/.test(q.expected))?q:null;
+ }catch{return null;}
+}
+function queueCost(ctx,code,q){
+ if(!ctx||ctxFor(ctx.box)?.key!==ctx.key||!valid(code))throw Error('La caja cambió. Vuelve a abrir la ficha.');
+ const key=identityPrefix(ctx)+code;
+ localStorage.setItem(key,JSON.stringify(q));
+ if(pending(ctx,code)?.id!==q.id)throw Error('No se pudo guardar el costo en este dispositivo.');
+ dirty=true;schedule();
+}
+let sending=false,nextSync=0,flushOwner='';
+function changed(ctx,code,q,review){
+ if(ctxFor(ctx.box)?.key!==ctx.key||pending(ctx,code)?.id!==q.id)return;
+ if(review)queueCost(ctx,code,{...q,review:true});
+ else{localStorage.removeItem(identityPrefix(ctx)+code);dirty=true;schedule();}
+}
+async function flush(ctx){
+ if(!ctx||sending||document.hidden||navigator.onLine===false)return;
+ if(flushOwner!==ctx.key){flushOwner=ctx.key;nextSync=0;}
+ if(Date.now()<nextSync)return;
+ let code,q;
+ try{
+  const prefix=identityPrefix(ctx);
+  for(let i=0;i<localStorage.length;i++){
+   const k=localStorage.key(i);if(!k?.startsWith(prefix))continue;
+   const c=k.slice(prefix.length),item=pending(ctx,c);
+   if(item&&!item.review){code=c;q=item;break;}
+  }
+ }catch{return;}
+ if(!q)return;
+ sending=true;
+ try{
+  if(!q.expected){
+   const rows=await panelCosts(ctx,[code]);
+   if(pending(ctx,code)?.id!==q.id)return;
+   applyRemote(rows);
+   const [row]=rows;
+   if(row.cents===q.cents){changed(ctx,code,q,false);return;}
+   // Without a confirmed baseline, do not replace a different existing cost.
+   if(row.cents!==null){changed(ctx,code,q,true);return;}
+   q={...q,expected:row.revision};queueCost(ctx,code,q);
+  }
+  const rows=await panelCosts(ctx,[code],{op:'write',id:q.id,cents:q.cents,expected:q.expected});
+  if(rows[0]?.cents!==q.cents)throw Error('No se confirmó el costo nuevo.');
+  applyRemote(rows);changed(ctx,code,q,false);
+ }catch(err){
+  if(ctxFor(ctx.box)?.key!==ctx.key)return;
+  if(err.status===409){memory.delete(code);retryAt=0;changed(ctx,code,q,true);}
+  else nextSync=Date.now()+20000;
+ }finally{sending=false;schedule();}
+}
+
 function paint(){
  const api=access(),box=api?.cajaCosto?.(),ctx=ctxFor(box);
  syncOwner(ctx);
- if(active&&active.box!==box){dialog?.close();dialog?.replaceChildren();active=null;}
+ if(active&&(active.box!==box||active.ctxKey!==(ctx?.key||''))){dialog?.close();dialog?.replaceChildren();active=null;}
  if(!box){for(const x of cards.querySelectorAll('.nv-costo-ficha'))x.remove();currentBox=null;return;}
  const refresh=dirty||currentBox!==box;dirty=false;currentBox=box;
  const queue=new Set();
@@ -84,8 +148,8 @@ function paint(){
   const info=card.querySelector('.product-info');
   let btn=card.querySelector('.nv-costo-ficha');
   if((!price&&!info)||!valid(code)){btn?.remove();continue;}
-  const imported=sourceOf(code);
-  let x;try{x=api.costoFicha(code);}catch{btn?.remove();continue;}
+  const imported=sourceOf(code),queued=pending(ctx,code);
+  let x;try{x=api.costoFicha(code);}catch{x={cents:null};}
   if(ctx&&(!imported||imported.until<Date.now())&&queue.size<3)queue.add(code);
   if(btn&&!refresh&&btn.dataset.costoCode===code&&btn.dataset.costoImportado===String(imported?.cents??''))continue;
   if(!btn){btn=el('button');btn.type='button';btn.className='nv-costo-ficha';if(price)(price.parentNode.querySelector('.price-note')||price).after(btn);else info.append(btn);}
@@ -93,9 +157,10 @@ function paint(){
   btn.dataset.costoImportado=String(imported?.cents??'');
   const cost=imported?.revision?(imported.cents??x.cents):(x.cents??imported?.cents);
   const source=imported?.revision&&imported.cents!==null?'':x.cents!==null?' · solo esta caja':imported?.origin?' · '+imported.origin:'';
-  const text=cost==null?'Capturar costo de compra':'Costo de compra · '+money.format(cost/100)+source+' ✎';
+  const text=queued?'Costo de compra · '+money.format(queued.cents/100)+(queued.review?' · Revisar diferencia':' · Pendiente de sincronizar'):cost==null?'Capturar costo de compra':'Costo de compra · '+money.format(cost/100)+source+' ✎';
   if(btn.textContent!==text)btn.textContent=text;
  }
+ void flush(ctx);
  void remote(ctx,[...queue]);
 }
 function parseCents(value){
@@ -109,7 +174,7 @@ function open(code,name){
  const api=access(),box=api?.cajaCosto?.();
  if(!box||!valid(code))return;
  const ctx=ctxFor(box);syncOwner(ctx);
- let prior;try{prior=api.costoFicha(code);}catch{return;}
+ let prior;try{prior=api.costoFicha(code);}catch{prior={cents:null};}
  if(!dialog){
   dialog=el('dialog',null,document.body);dialog.id='nv-costo-dialog';dialog.setAttribute('aria-labelledby','nv-costo-title');
   dialog.addEventListener('close',()=>{if(!dialog.open){active=null;dialog.replaceChildren();}});
@@ -118,41 +183,48 @@ function open(code,name){
  const form=el('form',null,dialog),h=el('h2','Costo de compra',form);h.id='nv-costo-title';
  el('p',name||('Código '+code),form);
  const input=el('input',null,el('label','Costo de compra por unidad (MXN)',form));input.inputMode='decimal';input.autocomplete='off';input.maxLength=9;input.required=true;
- const imported=sourceOf(code),initial=imported?.revision?(imported.cents??prior.cents):(prior.cents??imported?.cents);input.value=initial==null?'':(initial/100).toFixed(2);
+ const imported=sourceOf(code),queued=pending(ctx,code);
+ const initial=queued?.cents??(imported?.revision?(imported.cents??prior.cents):(prior.cents??imported?.cents));
+ input.value=initial==null?'':(initial/100).toFixed(2);
  el('p','Se sincroniza con Proveedores. No cambia el precio de venta.',form);
- const error=el('p','Comprobando el costo compartido…',form);error.setAttribute('role','status');
+ const error=el('p',queued?.review?'Hay un costo distinto en el Panel. Consultando el importe actual…':'',form);
+ error.setAttribute('role','status');
  const actions=el('div',null,form);actions.className='nv-costo-actions';
  const cancel=el('button','Cancelar',actions);cancel.type='button';cancel.onclick=()=>dialog.close();
- const save=el('button','Guardar costo',actions);save.type='submit';save.disabled=true;
- const state={box,code,revision:null,edited:false,started:false,submission:null};active=state;
+ const save=el('button','Guardar costo',actions);save.type='submit';
+ const state={box,code,ctxKey:ctx?.key||'',revision:queued?.expected??imported?.revision??null,edited:false,review:!!queued?.review};active=state;
+ if(state.review){state.revision=null;save.disabled=true;}
  input.addEventListener('input',()=>{state.edited=true;});
  const read=async()=>{
+   if(!ctx||navigator.onLine===false)return;
    try{
     const rows=await panelCosts(ctx,[code]);
     if(active!==state)return;
     applyRemote(rows);
     const [row]=rows;state.revision=row.revision;
-    if(!state.edited)input.value=row.cents===null?(prior.cents==null?'':(prior.cents/100).toFixed(2)):(row.cents/100).toFixed(2);
-    error.textContent=row.cents===null&&prior.cents!==null?'Este costo solo está en esta caja. Guárdalo si también quieres usarlo en el Panel.':'';
-   }catch(err){if(active===state)error.textContent=err.message+' Puedes reintentar sin perder el importe.';}
-   finally{if(active===state)save.disabled=false;}
+    if(!state.edited&&!queued)input.value=row.cents===null?(prior.cents==null?'':(prior.cents/100).toFixed(2)):(row.cents/100).toFixed(2);
+    if(state.review){
+     error.textContent='Costo actual en el Panel: '+(row.cents===null?'sin costo':money.format(row.cents/100))+'. Guarda solo si quieres reemplazarlo.';
+     save.disabled=false;
+    }
+   }catch{
+    if(active===state&&state.review)error.textContent='Conéctate para revisar el costo del Panel antes de reemplazarlo.';
+   }
  };
- form.addEventListener('submit',async event=>{
+ form.addEventListener('submit',event=>{
   event.preventDefault();event.stopPropagation();
-  if(state.started||active!==state)return;
+  if(active!==state||save.disabled)return;
   const cents=parseCents(input.value);
   if(cents===null){error.textContent='Escribe un importe mayor a cero, con hasta dos decimales.';input.focus();return;}
-  state.started=true;save.disabled=true;input.readOnly=true;cancel.disabled=true;
+  if(!ctx){error.textContent='Vuelve a abrir NAVARRO desde tu caja vinculada para guardar el costo.';return;}
   try{
-   if(!state.revision){await read();if(!state.revision||active!==state)return;}
-   if(!state.submission||state.submission.cents!==cents)state.submission={op:'write',cents,id:crypto.randomUUID(),expected:state.revision};
-   error.textContent='Guardando el costo en el Panel…';
-   const rows=await panelCosts(ctx,[code],state.submission);
-   if(active!==state)return;
-   if(rows[0]?.cents!==cents)throw Error('No se confirmó el costo nuevo.');
-   applyRemote(rows);dialog.close();
-  }catch(err){if(active===state)error.textContent=err.message||'El Panel no confirmó el costo.';}
-  finally{state.started=false;save.disabled=false;input.readOnly=false;cancel.disabled=false;}
+   const current=pending(ctx,code);
+   if(current?.review&&!state.review){error.textContent='El costo del Panel cambió. Cierra y vuelve a abrir la tarjeta para revisarlo.';return;}
+   if(!current||current.cents!==cents||current.review){
+    queueCost(ctx,code,{cents,id:crypto.randomUUID(),expected:state.revision});
+   }
+   nextSync=0;dialog.close();void flush(ctx);
+  }catch(err){error.textContent=err.message||'No se pudo guardar el costo en este dispositivo.';}
  });
  if(!dialog.open)dialog.showModal();
  void read();
@@ -173,5 +245,6 @@ window.addEventListener('navarro:puente-estado',schedule);
 window.addEventListener('storage',()=>{dirty=true;schedule();});
 window.addEventListener('navarro:costo-ficha-cambio',()=>{dirty=true;schedule();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){dirty=true;schedule();}});
+window.addEventListener('online',()=>{nextSync=0;retryAt=0;schedule();});
 setInterval(schedule,1200);schedule();
 })();
