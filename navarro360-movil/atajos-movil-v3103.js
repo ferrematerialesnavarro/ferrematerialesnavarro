@@ -52,7 +52,7 @@ function closeMenu(restore=true){if(menu.hidden)return;menu.hidden=true;actions.
 dismiss.onclick=closeMenu;menu.onclick=e=>{if(e.target===menu)closeMenu()};
 document.addEventListener('keydown',e=>{if(!menu.hidden&&e.key==='Escape'){e.preventDefault();closeMenu()}});
 let menuCardId=null;
-function productReady(id){return ready()||(phone()&&!locked()&&new URL(location.href).searchParams.get('atajos')!=='0'&&!!findCard(id)?.querySelector('[data-nv3095-field],[data-nv3041-price]'));}
+function productReady(id){return ready()||(!locked()&&window.NAVARRO_INHABILITAR_V1?.can(id))||(phone()&&!locked()&&new URL(location.href).searchParams.get('atajos')!=='0'&&!!findCard(id)?.querySelector('[data-nv3095-field],[data-nv3041-price]'));}
 function openMenu(label,cardId=null){if(!(cardId?productReady(cardId):ready()))return false;menuCardId=cardId;lastFocus=document.activeElement;title.textContent=label;actions.replaceChildren();menu.hidden=false;return true}
 function action(label,fn){const b=el('button',label,actions);b.type='button';b.onclick=()=>{const id=menuCardId;closeMenu(false);if(!(id?productReady(id):ready()))return;try{fn()}catch(e){alert(e.message||'No se pudo abrir la función.')}};return b}
 function note(msg){el('p',msg,actions)}
@@ -94,6 +94,7 @@ function findCard(id){return [...document.querySelectorAll('#products article[da
 function cardClick(id,selector){const target=findCard(id)?.querySelector(selector);if(!target||target.hidden||target.disabled)return alert('Esta acción no está disponible en la ficha actual.');target.click()}
 function cardMenu(id){
  const card=findCard(id);if(!card){alert('La ficha cambió. Vuelve a tocar sus acciones.');return}const p=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);const name=card.querySelector('h3')?.textContent?.trim()||p?.name||'Producto';if(!openMenu(name,id))return;
+ if(window.NAVARRO_INHABILITAR_V1?.can(id))action('Inhabilitar producto',()=>window.NAVARRO_INHABILITAR_V1.open(id));
  note((card.querySelector('.product-code')?.textContent?.trim()||'Código '+id)+(Number.isFinite(p?.cents)?' · '+money(p.cents):'')+' · Mantener pulsado no agrega unidades.');
  if(p&&linked()&&api()?.canBulk?.(id)&&window.NAVARRO_TECLADO_V3079?.open)action('Agregar cantidad personalizada',()=>window.NAVARRO_TECLADO_V3079.open({title:'Agregar unidades',name:p.name,initial:'',decimal:3,max:9999,apply:raw=>api().addBulk(id,Number(raw))}));
  if(linked()&&api()?.openAmount)action('Registrar / editar importe',()=>{if(!api().openAmount(id,false))alert('No se pudo abrir el importe de este producto. Revisa su precio y la vinculación.')});

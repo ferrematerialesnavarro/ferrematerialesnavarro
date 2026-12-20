@@ -36,7 +36,7 @@ function edit(id,modify){
 }
 async function notice(entry){
  try{
-  const detail={id:entry.id,state:entry.state};
+  const detail={id:entry.id,state:entry.state,reason:entry.reason,inactiveCodes:entry.inactiveCodes,catalogRevision:entry.catalogRevision};
   if(scope.clients){
    const clients=await scope.clients.matchAll({type:'window',includeUncontrolled:true});
    clients.forEach(c=>c.postMessage({type:'NAVARRO_PEDIDO_ESTADO',...detail}));
@@ -59,23 +59,31 @@ async function post(raw,id){
    const ack=await res.json();
    if(ack?.ok===true&&ack.id===id)return {state:'received'};
   }
+  if(res.status===422){
+   let inactiveCodes=[],catalogRevision;try{
+    const body=await res.json(),ordered=new Set(JSON.parse(raw).rows?.map(row=>row.id)||[]);
+    if(Number.isSafeInteger(body?.catalogRevision)&&body.catalogRevision>=0)catalogRevision=body.catalogRevision;
+    if(Array.isArray(body?.inactiveCodes))inactiveCodes=[...new Set(body.inactiveCodes.filter(id=>typeof id==='string'&&ordered.has(id)&&/^\d{5,30}$/.test(id)&&!['00000','7777000010'].includes(id)))].slice(0,100);
+   }catch{}
+   return {state:'rejected',reason:422,inactiveCodes,catalogRevision};
+  }
   if(res.status>=400&&res.status<500&&![408,425,429].includes(res.status))return {state:'rejected',reason:res.status};
  }catch{}
  return {state:'pending',reason:'no-confirmado'};
 }
 async function attempt(entry){
- if(entry.state!=='pending')return {state:entry.state,reason:entry.reason};
+ if(entry.state!=='pending')return {state:entry.state,reason:entry.reason,inactiveCodes:entry.inactiveCodes,catalogRevision:entry.catalogRevision};
  if(running.has(entry.id))return running.get(entry.id);
  const action=(async()=>{
   const outcome=Date.now()-entry.created>=EXPIRE?{state:'expired'}:await post(entry.raw,entry.id);
   if(outcome.reason==='offline')return outcome;
   const stored=await edit(entry.id,current=>{
    if(!current||current.state!=='pending')return current;
-   if(outcome.state!=='pending')return {id:entry.id,state:outcome.state,reason:outcome.reason,ended:Date.now()};
+   if(outcome.state!=='pending')return {id:entry.id,state:outcome.state,reason:outcome.reason,inactiveCodes:outcome.inactiveCodes,catalogRevision:outcome.catalogRevision,ended:Date.now()};
    const attempts=current.attempts+1;
    return {...current,attempts,next:Date.now()+Math.min(60000,3000*2**Math.min(attempts,5))};
   });
-  if(stored?.state&&stored.state!=='pending'){await notice(stored);return {state:stored.state,reason:stored.reason};}
+  if(stored?.state&&stored.state!=='pending'){await notice(stored);return {state:stored.state,reason:stored.reason,inactiveCodes:stored.inactiveCodes,catalogRevision:stored.catalogRevision};}
   return outcome;
  })().finally(()=>running.delete(entry.id));
  running.set(entry.id,action);return action;

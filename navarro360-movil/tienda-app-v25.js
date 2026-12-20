@@ -8,7 +8,8 @@ const LIST=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
 const HIGHLIGHTS=Array.isArray(window.NAVARRO_DESTACADOS)?window.NAVARRO_DESTACADOS:[];
 const dictionary=new Map(LIST.map(p=>[String(p[0]),{id:String(p[0]),name:String(p[1]),price:Number(p[2])}]));
 // Clave interna inmutable. Las correcciones de código son alias de lectura, nunca migraciones.
-let fichaRows=new Map(),fichaAliases=new Map();
+let fichaRows=new Map(),fichaAliases=new Map(),inactive=new Set(),rejectedInactive=new Map();
+const isInactive=id=>inactive.has(id)||rejectedInactive.has(id);
 function canonicalCode(raw){const code=String(raw??'').trim();if(dictionary.has(code))return code;const id=fichaAliases.get(code);return id&&dictionary.has(id)?id:code}
 function shownName(name){return window.NAVARRO_FORMAT_MEDIDA?.(name)??name}
 function fichaName(id,original){return shownName(fichaRows.get(id)?.name||original)}
@@ -99,7 +100,7 @@ function nameSearchSnapshot(raw){
  const key=value.normalize('NFC').trim().toUpperCase();
  if(nav3222QueryCache?.engine===engine&&nav3222QueryCache.key===key)return nav3222QueryCache.value;
  try{
-  const rows=engine.searchByName(value,dictionary,()=>null).map(p=>({...p,name:shownName(p.name),display:shownName(p.display||p.name)}));
+  const rows=engine.searchByName(value,dictionary,()=>null).filter(p=>!isInactive(p.id)).map(p=>({...p,name:shownName(p.name),display:shownName(p.display||p.name)}));
   const result=Object.freeze({ready:true,rows,correction:engine.correction?.()||'',partial:!!engine.partial?.(),alternatives:engine.alternatives?.()||[]});
   nav3222QueryCache={key,engine,value:result};
   return result;
@@ -107,7 +108,7 @@ function nameSearchSnapshot(raw){
   return {ready:false,rows:[],correction:'',partial:false,alternatives:[]};
  }
 }
-window.NAVARRO_CATALOGO_V3083=Object.freeze({search:raw=>nameSearchSnapshot(raw).rows,searchSnapshot:nameSearchSnapshot,get:code=>{const p=dictionary.get(canonicalCode(code));return p?{id:p.id,name:shownName(p.name),cents:Math.round(p.price*100)}:null}});
+window.NAVARRO_CATALOGO_V3083=Object.freeze({search:raw=>nameSearchSnapshot(raw).rows,searchSnapshot:nameSearchSnapshot,get:code=>{const p=dictionary.get(canonicalCode(code));return p&&!isInactive(p.id)?{id:p.id,name:shownName(p.name),cents:Math.round(p.price*100)}:null}});
 const categories=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
 const subs=['Todos','Cementos y morteros','Pegapisos y acabados','Junteadores y boquillas','Arenas y agregados','Acero y estructuras','Ladrillos y paneles','Láminas y cubiertas'];
 const toolSubs=['Todos',...new Set(publicList.filter(p=>p.cat==='Herramientas').map(p=>p.sub).filter(Boolean))];
@@ -156,8 +157,8 @@ let category='Construcción',subcat='Todos',search='',lastFocus=null;
 const LIMIT=140;
  let nameLimit=LIMIT, nameMatches=0;
 // NAVARRO_PLOMERIA_V1: módulo de navegación independiente.
-const plomeria=(typeof window.NAVARRO_CREATE_PLOMERIA==='function')?window.NAVARRO_CREATE_PLOMERIA({dictionary,panel:q('#plumbing-panel'),onChange:()=>renderProducts()}):null;
-const electricidad=(typeof window.NAVARRO_CREATE_ELECTRICIDAD==='function')?window.NAVARRO_CREATE_ELECTRICIDAD({dictionary,panel:q('#electric-panel'),isApproved:window.NAVARRO_BUSCADOR_GENERICO?.isApproved,onChange:()=>renderProducts()}):null;
+const plomeria=(typeof window.NAVARRO_CREATE_PLOMERIA==='function')?window.NAVARRO_CREATE_PLOMERIA({dictionary,isInactive,panel:q('#plumbing-panel'),onChange:()=>renderProducts()}):null;
+const electricidad=(typeof window.NAVARRO_CREATE_ELECTRICIDAD==='function')?window.NAVARRO_CREATE_ELECTRICIDAD({dictionary,isInactive,panel:q('#electric-panel'),isApproved:window.NAVARRO_BUSCADOR_GENERICO?.isApproved,onChange:()=>renderProducts()}):null;
 let pendingExtraCart={};let cart={}; try{const v=JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}');if(v&&typeof v==='object'&&!Array.isArray(v)){for(const [k,n] of Object.entries(v)){if(Number.isFinite(n)&&n>0&&n<=9999&&Math.abs(n*1000-Math.round(n*1000))<1e-7){if(dictionary.has(k))cart[k]=n;else if(/^\d{5,30}$/.test(k))pendingExtraCart[k]=n;}}}}catch{}
 // El módulo de impresión se carga después de este archivo. Recuperar importes
 // autorizados ya guardados usando la misma validación de vinculación.
@@ -243,7 +244,7 @@ function productResults(){
   const photoFor=id=>featured(id)?.img||window.NAVARRO_FOTOS_PAGINA?.[id]||'';
   if (/^\d{5,}$/.test(code)) {
     nameMatches=0;
-    const item=exactProduct(code);return item?[item]:[];
+    const item=exactProduct(code);return item&&!isInactive(item.id)?[item]:[];
   }
   if (/^\d+$/.test(code)) {nameMatches=0;return [];} // Código incompleto: nunca adivinar.
   const matchVarios=norm(entered);
@@ -349,12 +350,12 @@ function showCatalogSearchStatus(show){
 function renderProducts(reuseCards=false){
  cancelNumericPreview();
  nameSearchWaiting=false;
- const preview=scanPreview();
+ const activePreview=scanPreview(),preview=activePreview&&!isInactive(activePreview.id)?activePreview:null;
  const plActive=category==='Plomería'&&!search.trim()&&!preview;
  const elActive=category==='Electricidad'&&!search.trim()&&!preview;
  if(plomeria)plomeria.render(plActive);
  if(electricidad)electricidad.render(elActive);
- const results=(preview?[preview]:productResults()).map(p=>({...p,name:fichaName(p.id,p.name),display:fichaName(p.id,p.display||p.name),price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
+ const results=(preview?[preview]:productResults()).filter(p=>!isInactive(p.id)).map(p=>({...p,name:fichaName(p.id,p.name),display:fichaName(p.id,p.display||p.name),price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
  q('#results-info').textContent=(search.trim()||category==='Construcción')&&nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!((search.trim()||category==='Construcción')&&nameMatches>results.length);
  showCatalogSearchStatus(nameSearchWaiting);
  if(nameSearchWaiting){q('#results-info').textContent='Catálogo actualizándose';q('#no-results').hidden=true;q('#search-more-wrap').hidden=true;}
@@ -542,6 +543,7 @@ function renderCart(){
  const entries=Object.entries(cart),prices=salePrices(),canEdit=assignedRegister();
  q('#cart-items').innerHTML=entries.length?entries.map(([id,num])=>{
  const p=dictionary.get(id),imp=importeFinal(id),total=lineAmount(id,num,prices);
+ if(isInactive(id))return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>Producto inhabilitado. Quítalo para continuar.</small><div class="cart-controls"><button type="button" data-remove="${esc(id)}">Eliminar</button></div></div>`;
  if(id==='00000')return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>00 · Cantidad: 1</small><div class="cart-controls"><button type="button" data-varios-edit>✎ Importe</button><button type="button" data-remove="00000">Eliminar</button><span class="line-total">${money(total)}</span></div></div>`;
  return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>${esc(id)} · Precio unitario ${money(unitCents(id,prices)/100)}${imp>0?' · Importe solicitado: '+money(imp):''}</small><div class="cart-controls"><div class="quant"><button type="button" data-dec="${esc(id)}" aria-label="Restar una unidad">−</button><span>${formatearCantidad(num)}</span><button type="button" data-inc="${esc(id)}" aria-label="Sumar una unidad">+</button></div>${canEdit?`<button type="button" data-price-edit="${esc(id)}">✎ Precio</button>`:""}<button type="button" data-qty-edit="${esc(id)}" aria-label="Escribir cantidad">Cantidad</button>${permiteImporte(id)?`<button type="button" data-importe-edit="${esc(id)}" aria-label="Ingresar importe total en pesos">✎ Importe</button>`:''}<button type="button" data-remove="${esc(id)}">Eliminar</button><span class="line-total">${money(total)}</span></div></div>`;
  }).join(''):'<div class="empty-cart"><span style="font-size:50px">🛒</span><b>Tu carrito está vacío</b><p>Busca materiales y agrega lo que necesitas.</p></div>';
@@ -601,6 +603,7 @@ function editarCantidad(id,stay=false){
 function change(id,amount,stay=false,skipProducts=false){
  if(id==='00000'&&amount>0)return agregarVarios();
  if(!dictionary.has(id))return;
+ if(amount>0&&isInactive(id)){toast('Este producto ya no se ofrece.');return false;}
  const before=cart[id]||0;
  const n=Math.max(0,Math.round((before+amount)*1000)/1000);
  if(n>9999){toast('Máximo 9,999 unidades. No se modificó el carrito.');return false;}
@@ -623,7 +626,7 @@ window.NAVARRO_CARRITO_EN_VIVO_V66=Object.freeze({
    return {ok:false,reason:'Carrito inválido'};
   const nuevo={};
   for(const [id,valor] of Object.entries(entrada)){
-   if(!dictionary.has(id)||typeof valor!=='number'||!Number.isFinite(valor)||
+   if(!dictionary.has(id)||isInactive(id)&&valor>(cart[id]||0)||typeof valor!=='number'||!Number.isFinite(valor)||
       valor<=0||valor>9999||
       Math.abs(valor*1000-Math.round(valor*1000))>1e-7||
       (!permiteFraccion(id)&&id!=='00000'&&!Number.isInteger(valor)))
@@ -662,6 +665,8 @@ window.NAVARRO_BORRADOR_CARRITO=Object.freeze({
  capture(){
   if(!window.NAVARRO_CART_STORAGE_V3057.ok())throw Error('No se confirmó el guardado. Recarga y revisa el carrito.');
   if(Object.keys(pendingExtraCart).length)throw Error('Espera a que carguen todos los productos del carrito.');
+  const blocked=Object.keys(cart).find(isInactive);
+  if(blocked)throw Error('Quita del carrito el producto inhabilitado '+blocked+' antes de continuar.');
   const prices=salePrices(),rows=Object.entries(cart).map(([id,qty])=>{
    const p=dictionary.get(id),unit=unitCents(id,prices),total=Math.round(lineAmount(id,qty,prices)*100);
    if(!p||!Number.isFinite(qty)||qty<=0||qty>9999||!Number.isSafeInteger(unit)||unit<=0||!Number.isSafeInteger(total)||total<=0)throw Error('Revisa el producto '+id);
@@ -674,7 +679,7 @@ window.NAVARRO_BORRADOR_CARRITO=Object.freeze({
   if(!isObj(d)||!isObj(d.cart)||Object.keys(pendingExtraCart).length)return {ok:false,reason:'Carrito no disponible'};
   const next={};
   for(const [id,qty] of Object.entries(d.cart)){
-   if(!/^\d{5,30}$/.test(id)||!dictionary.has(id)||typeof qty!=='number'||leerCantidad(String(qty))!==qty||(!permiteFraccion(id)&&id!=='00000'&&!Number.isInteger(qty)))return {ok:false,reason:'Producto o cantidad no disponible: '+id};
+   if(!/^\d{5,30}$/.test(id)||!dictionary.has(id)||isInactive(id)&&qty>(cart[id]||0)||typeof qty!=='number'||leerCantidad(String(qty))!==qty||(!permiteFraccion(id)&&id!=='00000'&&!Number.isInteger(qty)))return {ok:false,reason:'Producto o cantidad no disponible: '+id};
    next[id]=qty;
   }
   const clean=(obj,kind)=>{
@@ -717,7 +722,7 @@ function openAmount(id,replace=false,onSuccess){
  keypad.open({title:id==='00000'?(replace?'Nuevo importe total':'Importe a agregar'):'Importe total en pesos',name:p.name,initial,decimal:2,max:999999.99,apply:raw=>id==='00000'?agregarVarios(replace,raw):editarImporte(id,raw),onSuccess});
  return true;
 }
-function canBulk(id){const p=dictionary.get(id);return !!p&&Number.isFinite(p.price)&&p.price>0&&id!=='00000'&&!esClavo(id)&&!importeFinal(id);}
+function canBulk(id){const p=dictionary.get(id);return !!p&&!isInactive(id)&&Number.isFinite(p.price)&&p.price>0&&id!=='00000'&&!esClavo(id)&&!importeFinal(id);}
 function addBulk(id,quantity){
  if(!assignedRegister())return {ok:false,reason:'Esta función es exclusiva de cajas vinculadas.'};
  if(!canBulk(id))return {ok:false,reason:'Este artículo requiere su importe o cantidad desde el carrito.'};
@@ -737,22 +742,34 @@ function counterSearch(raw){
  if(term==='00'||/^PRODUCTOS?\s+VARIOS$/i.test(term))return [{id:'00000',name:'PRODUCTOS VARIOS',cents:null}];
  const code=term.replace(/[\s-]/g,'');
  if(/^\d+$/.test(code)){
-  const item=dictionary.get(canonicalCode(code));return item?[{id:item.id,name:item.name,cents:unitCents(item.id,salePrices())}]:[];
+  const item=dictionary.get(canonicalCode(code));return item&&!isInactive(item.id)?[{id:item.id,name:item.name,cents:unitCents(item.id,salePrices())}]:[];
  }
  const engine=window.NAVARRO_BUSCADOR_COMPLETO;
  if(!engine||engine.total!==LIST.length||engine.genericos!==2189)return [];
  const prices=salePrices();
- return engine.searchByName(term,dictionary,()=>null).slice(0,12).map(x=>({id:x.id,name:x.name,cents:unitCents(x.id,prices)}));
+ return engine.searchByName(term,dictionary,()=>null).filter(x=>!isInactive(x.id)).slice(0,12).map(x=>({id:x.id,name:x.name,cents:unitCents(x.id,prices)}));
 }
 // V3101: lectura de ficha y precio efectivo; no modifica catálogo.
 window.NAVARRO_COTIZAR_DATOS_V3101=Object.freeze({
- get(code){const id=canonicalCode(code),p=exactProduct(id);if(!p||id==='00000')return null;
+ get(code){const id=canonicalCode(code),p=exactProduct(id);if(!p||id==='00000'||isInactive(id))return null;
  return {id,name:p.display||p.name,cents:unitCents(id,salePrices()),officialCents:Math.round(p.price*100),cat:p.cat,unit:({kg:'kilo',m:'metro',L:'litro'})[unidadVenta(id)]||'pieza',img:p.img||window.NAVARRO_ATLAS?.byCode?.[id]||'',photo:p.photo||'',bulk:canBulk(id),fractional:permiteFraccion(id)}}
 });
 window.NAVARRO_COBRO_RAPIDO_V3079=Object.freeze({canBulk,addBulk,openAmount,subtotal:()=>Math.round(subtotal()*100),count,linked:assignedRegister,search:counterSearch});
 /* Escáner: no multiplica clavos, solicita importe. */
+function repaintAvailability(){invalidateNameSearch();renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-disponibilidad'));}
+window.NAVARRO_CATALOGO_ACTIVO_V1=Object.freeze({known:code=>exactProduct(code),codes:()=>[...inactive].sort(),inactive:code=>isInactive(canonicalCode(code)),hasRejections:()=>rejectedInactive.size>0,markRejected(codes,revision){
+ if(!Array.isArray(codes)||codes.length>100)return;
+ const before=rejectedInactive.size;
+ const confirmedRevision=Number.isSafeInteger(revision)&&revision>=0?revision:0;
+ for(const code of codes){if(typeof code==='string'&&Object.hasOwn(cart,code)&&!['00000','7777000010'].includes(code))rejectedInactive.set(code,Math.max(rejectedInactive.get(code)||0,confirmedRevision));}
+ if(rejectedInactive.size!==before)repaintAvailability();
+},apply(codes,revision){
+ if(!Array.isArray(codes)||codes.some(id=>typeof id!=='string'||!/^\d{5,30}$/.test(id)||['00000','7777000010'].includes(id)))return false;
+ inactive=new Set(codes);for(const [code,blockedAt] of rejectedInactive)if(Number.isSafeInteger(revision)&&revision>=blockedAt)rejectedInactive.delete(code);repaintAvailability();return true;
+}});
 window.NAVARRO_ESCANER_AGREGAR=function(rawCode,options){
  const code=canonicalCode(rawCode);
+ if(isInactive(code))return {ok:false,reason:'Producto inhabilitado. No se agregó al carrito.'};
  if(code==='00'||code==='00000')return {ok:agregarVarios(),especial:'PRODUCTOS VARIOS'};
  if(!/^\d{5,}$/.test(code)||!dictionary.has(code))return {ok:false,reason:'Código no disponible en el catálogo'};
  if(esClavo(code))return editarClavo(code)?{ok:true,quantity:cart[code],importe:clavoImporte(code)}:{ok:false,reason:'Falta confirmar el importe de clavos'};
@@ -767,6 +784,7 @@ window.NAVARRO_ESCANER_AGREGAR=function(rawCode,options){
 };
 
 function composeOrder(){
+ if(Object.keys(cart).some(isInactive))return '';
  /* Artículos nuevos se pueden pedir a un vendedor, pero no se envían como códigos
     que el bot SIFO todavía no conoce. El catálogo original conserva su formato. */
  if(Object.keys(cart).some(id=>nv23Products.has(id))){

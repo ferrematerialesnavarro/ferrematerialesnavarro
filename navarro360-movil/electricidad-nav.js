@@ -49,7 +49,7 @@ function classifyElec(name){
 
 const FAMILIES=[['Cables y conductores','🔌'],['Canalización y conduit','〰️'],['Contactos y apagadores','🔘'],['Iluminación','💡'],['Protección y tableros','⚡'],['Clavijas y adaptadores','🔋'],['Cajas y accesorios','📦'],['Cintas aislantes','🧷'],['Otros eléctricos','🔧']];
 const escapeHtml=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function create({dictionary,panel,onChange,isApproved}){
+function create({dictionary,panel,onChange,isApproved,isInactive=()=>false}){
  if(!dictionary || !panel || typeof onChange!=='function')return null;
  const ready=typeof isApproved==='function'&&window.NAVARRO_BUSCADOR_GENERICO?.expected===2189&&window.NAVARRO_BUSCADOR_GENERICO?.loaded===2189;
  const rows=[];
@@ -60,9 +60,10 @@ function create({dictionary,panel,onChange,isApproved}){
  }}
  rows.sort((a,b)=>FAMILIES.findIndex(x=>x[0]===a.family)-FAMILIES.findIndex(x=>x[0]===b.family)||a.record.name.localeCompare(b.record.name,'es',{numeric:true}));
  let state={family:'',type:'',size:'',presentation:''};
- const count=family=>rows.filter(r=>r.family===family).length;
+ const activeRows=()=>rows.filter(r=>!isInactive(r.id));
+ const count=family=>activeRows().filter(r=>r.family===family).length;
  const unique=(base,key)=>[...new Set(base.map(x=>x[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
- const shortlist=()=>rows.filter(p=>(!state.family||p.family===state.family)&&(!state.type||p.type===state.type)&&(!state.size||p.size===state.size)&&(!state.presentation||p.presentation===state.presentation));
+ const shortlist=()=>activeRows().filter(p=>(!state.family||p.family===state.family)&&(!state.type||p.type===state.type)&&(!state.size||p.size===state.size)&&(!state.presentation||p.presentation===state.presentation));
  const choice=(label,key,val,active,extra)=>'<button type="button" class="el-chip'+(active?' el-active':'')+'" data-el-key="'+key+'" data-el-value="'+escapeHtml(val)+'" aria-pressed="'+(active?'true':'false')+'">'+(extra||'')+'<span>'+escapeHtml(label)+'</span></button>';
  function step(num,label,buttons){return '<section class="el-step"><div class="el-step-title"><span class="el-index">'+num+'</span><strong>'+escapeHtml(label)+'</strong></div><div class="el-options">'+buttons+'</div></section>';}
  function render(active){
@@ -72,7 +73,7 @@ function create({dictionary,panel,onChange,isApproved}){
   const first=FAMILIES.filter(f=>count(f[0])>0).map(([name,symbol])=>choice(name,'family',name,state.family===name,'<span class="el-symbol" aria-hidden="true">'+symbol+'</span><small>'+count(name)+'</small>')).join('');
   html+=step(1,'Subcatálogo',first);
   if(state.family){
-   const familyRows=rows.filter(r=>r.family===state.family);
+   const familyRows=activeRows().filter(r=>r.family===state.family);
    const types=unique(familyRows,'type');
    html+=step(2,'Tipo de producto',choice('Todos los tipos','type','',!state.type)+types.map(v=>choice(v,'type',v,state.type===v)).join(''));
    const withType=familyRows.filter(r=>!state.type||r.type===state.type);
@@ -89,7 +90,7 @@ function create({dictionary,panel,onChange,isApproved}){
    const picked=shortlist();
    html+='<div class="el-summary"><strong>'+picked.length+' productos</strong><span>'+escapeHtml([state.family,state.type,state.size,state.presentation].filter(Boolean).join(' · '))+'</span></div>';
   }else{
-   html+='<div class="el-invite">👆 Elige un subcatálogo para mostrar sus productos. Encontramos '+rows.length+' referencias de electricidad en el catálogo general.</div>';
+   html+='<div class="el-invite">👆 Elige un subcatálogo para mostrar sus productos. Encontramos '+activeRows().length+' referencias de electricidad en el catálogo general.</div>';
   }
   panel.innerHTML=html;
  }
@@ -115,8 +116,8 @@ function create({dictionary,panel,onChange,isApproved}){
   }));
  }
  function title(){return state.family?'Electricidad · '+state.family:'Electricidad · Selecciona un subcatálogo';}
- function intro(){return state.family?shortlist().length+' productos · '+[state.type,state.size,state.presentation].filter(Boolean).join(' · '):rows.length+' artículos eléctricos disponibles por subcatálogo';}
- return {render,products,title,intro,stats:()=>({available:rows.length,families:FAMILIES.map(([name])=>({name,total:count(name)}))})};
+ function intro(){return state.family?shortlist().length+' productos · '+[state.type,state.size,state.presentation].filter(Boolean).join(' · '):activeRows().length+' artículos eléctricos disponibles por subcatálogo';}
+ return {render,products,title,intro,stats:()=>({available:activeRows().length,families:FAMILIES.map(([name])=>({name,total:count(name)}))})};
 }
 window.NAVARRO_CREATE_ELECTRICIDAD=create;
 })();

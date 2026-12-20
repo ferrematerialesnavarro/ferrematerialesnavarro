@@ -741,10 +741,11 @@ const sizeOrder=['¼”','⅜”','½”','¾”','1”','1¼”','1½”','2”
 const textSafe=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function unique(items){return [...new Set(items)];}
 function orderedSizes(items){return unique(items).sort((a,b)=>sizeOrder.indexOf(a)-sizeOrder.indexOf(b));}
-function create({dictionary,panel,onChange}){
+function create({dictionary,panel,onChange,isInactive=()=>false}){
  let state={material:'',section:'',size:'',family:'',length:''};
- const count=rs=>rs.filter(r=>dictionary.has(String(r[0]))).length;
- const exact=()=>ROWS.filter(r=>dictionary.has(String(r[0]))&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos'))&&(!state.size||r[2]===state.size)&&(!state.family||r[3]===state.family)&&(!state.length||r[4]===state.length));
+ const offered=r=>dictionary.has(String(r[0]))&&!isInactive(String(r[0]));
+ const count=rs=>rs.filter(offered).length;
+ const exact=()=>ROWS.filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos'))&&(!state.size||r[2]===state.size)&&(!state.family||r[3]===state.family)&&(!state.length||r[4]===state.length));
  const nodes=(name,opts,active,attr)=>`<div class="pl-nav-buttons ${name==='Material'?'pl-nav-materials':''}">${opts.map(o=>`<button type="button" class="pl-nav-button ${active===o?'is-selected':''}" data-pl-nav="${attr}" data-value="${textSafe(o)}" aria-pressed="${active===o?'true':'false'}">${name==='Material'?`<span class="pl-icon">${SYMBOLS[o]||'🚰'}</span>`:''}<span>${textSafe(o)}</span>${name==='Material'?`<small>${count(ROWS.filter(r=>r[1]===o))} productos</small>`:''}</button>`).join('')}</div>`;
  function render(active){
   if(!panel)return;
@@ -764,11 +765,11 @@ function create({dictionary,panel,onChange}){
     body+=step(2,'Conexiones, tubos o niples',nodes('Tipo',['Conexiones','Tubos','Niples rectos'],state.section,'section'),!!state.section);
    }
    if(state.material==='Fontanería'){
-    const families=unique(ROWS.filter(r=>r[1]==='Fontanería'&&dictionary.has(String(r[0]))).map(r=>r[3])).sort((a,b)=>a.localeCompare(b,'es'));
+    const families=unique(ROWS.filter(r=>r[1]==='Fontanería'&&offered(r)).map(r=>r[3])).sort((a,b)=>a.localeCompare(b,'es'));
     body+=step(2,'Tipo de artículo',nodes('Producto',families,state.family,'family'),!!state.family);
     if(state.family)body+=`<div class="pl-persist-summary" role="status"><strong>${count(exact())} productos</strong> · ${textSafe(state.family)}</div>`;
    }else if(!galvanized||state.section){
-    const eligible=ROWS.filter(r=>dictionary.has(String(r[0]))&&r[1]===state.material&&(!galvanized||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos')));
+    const eligible=ROWS.filter(r=>offered(r)&&r[1]===state.material&&(!galvanized||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos')));
     const sizes=orderedSizes(eligible.map(r=>r[2]));
     body+=step(galvanized?3:2,'Medida',nodes('Medida',sizes,state.size,'size'),!!state.size);
     if(state.size){

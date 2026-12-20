@@ -248,11 +248,11 @@ function shareUI(){
  if(close)close.after(shareEntry);else $('drawer')?.append(shareEntry);
  window.addEventListener('pageshow',()=>{shareEntry.hidden=!(shareTicket?.guest===esInvitado()||savedShare())});
 }
-function refreshGuestShare(state,id){
+function refreshGuestShare(state,id,reason){
  const t=shareTicket?.folio===id?shareTicket:savedShare();
  if(!t?.guest||t.folio!==id||t.kind!=='pedido-sin-confirmar')return;
  if(state!=='received'&&state!=='rejected'&&state!=='expired')return;
- const next=state==='received'?{...t,kind:'pedido',autoState:state,text:t.text.split('\n').filter(line=>!line.startsWith('*Solicitud por confirmar con la ferretería.')).join('\n')}:{...t,autoState:state};
+ const next=state==='received'?{...t,kind:'pedido',autoState:state,text:t.text.split('\n').filter(line=>!line.startsWith('*Solicitud por confirmar con la ferretería.')).join('\n')}:{...t,autoState:state,reason:reason??t.reason};
  rememberShare(next);
  if(shareDialog?.open)showShare(next);
 }
@@ -261,16 +261,16 @@ async function reconcileGuestShare(){
   const ticket=shareTicket??savedShare();
   if(!ticket?.guest||ticket.kind!=='pedido-sin-confirmar')return;
   const entry=await window.NAVARRO_PEDIDOS_COLA?.read(ticket.folio);
-  if(entry)refreshGuestShare(entry.state,ticket.folio);
+  if(entry)refreshGuestShare(entry.state,ticket.folio,entry.reason);
  }catch{}
 }
-window.addEventListener('navarro:pedido-estado-local',e=>refreshGuestShare(e.detail?.state,e.detail?.id));
+window.addEventListener('navarro:pedido-estado-local',e=>{const v=e.detail;if(v?.state==='rejected'&&v.reason===422)window.NAVARRO_CATALOGO_ACTIVO_V1?.markRejected(v.inactiveCodes,v.catalogRevision);refreshGuestShare(v?.state,v?.id,v?.reason);});
 window.addEventListener('pageshow',reconcileGuestShare);
 function guestAppURL(t){return 'whatsapp://send?phone=525639129040&text='+encodeURIComponent(t.text);}
-function openPreparedGuestShare(job,method){
- const ticket=guardarTicketPedido(job,method,true,{unconfirmed:true,reason:'preparado'});
- showShare(ticket);
- // Intentar desde el mismo toque, sin esperar una petición que pierda la activación del usuario.
+function rejectedRetiredGuest(t){return t?.guest===true&&t.kind==='pedido-sin-confirmar'&&t.autoState==='rejected'&&t.reason===422;}
+function attemptOpenGuestShare(ticket){
+ if(!ticket?.guest||rejectedRetiredGuest(ticket))return;
+ // Nunca mostrar ni abrir en WhatsApp un pedido rechazado por un producto inhabilitado.
  const link=document.createElement('a');
  link.href=guestAppURL(ticket);link.hidden=true;link.rel='noopener noreferrer';
  document.body.append(link);try{link.click()}finally{link.remove()}
@@ -282,13 +282,20 @@ function showShare(t){
  const confirmed=t.guest&&t.kind==='pedido';
  $('nv3087-share-title').textContent=confirmed?'✓ Pedido recibido':pending?'Pedido listo para WhatsApp':'Ticket listo para compartir';
  if(confirmed)shareNotice.textContent='Referencia: '+t.folio+' · Recibido para revisión. Pendiente de atención y pago. '+(t.method==='transfer'?'Envía el comprobante como archivo adjunto en WhatsApp.':'Confirma los detalles con la ferretería por WhatsApp.')+' Este comprobante no muestra el estado en tiempo real.';
+ const retired=rejectedRetiredGuest(t);
+ shareLink.hidden=retired;
  shareLink.textContent='Abrir WhatsApp';
  if(pending){
   const canRetry=!['rejected','expired'].includes(t.autoState);
   shareNotice.textContent='Referencia: '+t.folio+' · '+(canRetry?'El pedido está pendiente de registrar. Se reintentará sin cambiar esta referencia. Si cierras la página, vuelve a abrirla cuando tengas conexión.':'El panel no aceptó el registro automático. Comparte este ticket por WhatsApp para que la ferretería lo revise.')+(navigator.onLine===false?' WhatsApp requiere conexión para entregar el mensaje.':' Puedes compartir el ticket por WhatsApp.');
  }
+ if(retired){
+  $('nv3087-share-title').textContent='Pedido no registrado';
+  shareNotice.textContent='Un producto ya no se ofrece. Cierra este aviso y quita las líneas marcadas como inhabilitadas del carrito antes de confirmar de nuevo.';
+ }
  if(pending&&t.reason==='preparado')shareNotice.textContent='Registrando tu pedido. Si WhatsApp no se abrió, toca Abrir WhatsApp.';
- shareLink.href=t.guest&&navigator.onLine===false?guestAppURL(t):whatsappURL(t);
+ if(retired)shareLink.removeAttribute('href');
+ else shareLink.href=t.guest&&navigator.onLine===false?guestAppURL(t):whatsappURL(t);
  shareCopy.hidden=t.guest;
  shareNative.hidden=t.guest||typeof navigator.share!=='function';
  if(!shareDialog.open)shareDialog.showModal();
@@ -604,16 +611,14 @@ function mount(){
     prepareFinalPayment();
     if(typeof window.NAVARRO_CONFIRMAR_PEDIDO!=='function')throw Error('Recarga NAVARRO 360 para confirmar el pedido.');
     announce('Registrando pedido y preparando ticket…',false);
-    let opened=false;
-    const resultado=await window.NAVARRO_CONFIRMAR_PEDIDO(method==='receivable'?'credit':method,{
-     onGuestPrepared:guest?(job,requested)=>{openPreparedGuestShare(job,requested);opened=true;}:undefined
-    });
+    const resultado=await window.NAVARRO_CONFIRMAR_PEDIDO(method==='receivable'?'credit':method);
     const folio=resultado?.folio;
     if(!folio)throw Error('No se recibió el folio. Revisa Tickets recientes antes de repetir.');
     const saved=shareTicket?.folio===String(folio)&&shareTicket.guest===guest&&shareTicket.format===3142&&shareTicket.method===method?shareTicket:null;
     const pending=guest&&resultado?.received===false;
-    const t=pending?(saved?.kind==='pedido-sin-confirmar'?saved:pendingGuestShare(buildShareTicket(q,method,true,folio),resultado.reason,resultado.autoState)):(saved?.kind==='pedido'?saved:normalizeSavedDelivery(buildShareTicket(q,method,guest,folio)));
-    rememberShare(t);if(!opened||shareDialog?.open)showShare(t);
+    const t=pending?(saved?.kind==='pedido-sin-confirmar'&&saved.autoState===resultado.autoState&&saved.reason===resultado.reason?saved:pendingGuestShare(buildShareTicket(q,method,true,folio),resultado.reason,resultado.autoState)):(saved?.kind==='pedido'?saved:normalizeSavedDelivery(buildShareTicket(q,method,guest,folio)));
+    rememberShare(t);showShare(t);
+    attemptOpenGuestShare(t);
    }catch(error){
     announce(error.message||'No se pudo confirmar la recepción del pedido. El carrito se conserva.',true);
     window.alert(error.message||'No se pudo confirmar el pedido. Revisa el carrito antes de repetir.');
