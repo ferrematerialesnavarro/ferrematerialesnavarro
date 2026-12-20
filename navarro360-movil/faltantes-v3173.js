@@ -80,9 +80,12 @@ function init(){
  cardDialog.setAttribute('aria-labelledby','nv3210-title');cardDialog.setAttribute('aria-describedby','nv3210-product nv3210-status');
  el('h2','nv3210-title','Proveedor del faltante',cardDialog);
  const cardProduct=el('p','nv3210-product',null,cardDialog);
- const selectLabel=el('label',null,'Proveedor',cardDialog);selectLabel.htmlFor='nv3210-select';
- const cardSelect=el('select','nv3210-select',null,cardDialog);cardSelect.hidden=true;
- const cardFavorites=el('div','nv3249-card-providers',null,cardDialog);cardFavorites.className='nv3249-providers';cardFavorites.setAttribute('role','group');cardFavorites.setAttribute('aria-label','Proveedores principales');
+ const selectLabel=el('label',null,'Proveedores del Panel',cardDialog);selectLabel.htmlFor='nv3210-select';
+ const cardSelect=el('select','nv3210-select',null,cardDialog);
+ const cardOtherButton=el('button','nv3261-card-buscar','Buscar o escribir proveedor',cardDialog);cardOtherButton.type='button';
+ cardOtherButton.onclick=()=>chooseProvider(cardSelect,'__write');
+ const cardFavorites=el('div','nv3249-card-providers',null,cardDialog);cardFavorites.className='nv3249-providers';cardFavorites.setAttribute('role','group');cardFavorites.setAttribute('aria-label','Sugerencias para Truper');
+ cardDialog.insertBefore(cardFavorites,selectLabel);
  const cardHabit=el('div','nv3249-card-habit',null,cardDialog);cardHabit.className='nv3249-habit';cardHabit.hidden=true;
  const cardHabitButton=el('button',null,null,cardHabit);cardHabitButton.type='button';
  const cardOther=el('input','nv3247-card-other',null,cardDialog);cardOther.placeholder='Buscar o escribir otro proveedor';cardOther.setAttribute('aria-label','Buscar otro proveedor');cardOther.maxLength=160;cardOther.autocomplete='off';cardOther.hidden=true;
@@ -139,7 +142,9 @@ function init(){
  const directoryStatus=el('p','nv3226-supplier-status',null,directoryBar);directoryStatus.setAttribute('role','status');
  const directoryRefresh=el('button','nv3226-supplier-refresh','Actualizar proveedores',directoryBar);directoryRefresh.type='button';
  const supplierFilter=el('select','nv3226-provider-filter',null,directoryBar);supplierFilter.hidden=true;
- const noteFavorites=el('div','nv3249-note-providers',null,directoryBar);noteFavorites.className='nv3249-providers';noteFavorites.setAttribute('role','group');noteFavorites.setAttribute('aria-label','Proveedores principales');
+ el('h3',null,'Blocs por proveedor',directoryBar);
+ const noteFavorites=el('div','nv3249-note-providers',null,directoryBar);noteFavorites.className='nv3249-providers';noteFavorites.setAttribute('role','group');noteFavorites.setAttribute('aria-label','Blocs por proveedor');
+ const noteOther=el('button',null,'Buscar o escribir proveedor',directoryBar);noteOther.type='button';noteOther.onclick=()=>chooseProvider(supplierFilter,'__write');
  const noteAll=el('button','nv3249-note-all','Todas las notas',directoryBar);noteAll.type='button';
  noteAll.onclick=()=>chooseProvider(supplierFilter,'all');
  supplierFilter.setAttribute('aria-label','Ver faltantes por proveedor');
@@ -177,6 +182,9 @@ function init(){
   .nv3248-supplier-matches{flex-basis:100%;width:100%;display:grid;gap:4px;max-height:180px;overflow:auto}
  .nv3248-supplier-matches[hidden]{display:none!important}
  #nv3172-note .nv3248-supplier-matches button,#nv3210-proveedor .nv3248-supplier-matches button{width:100%;margin:0;text-align:left;background:#f4f8f4;color:#205e40;border:1px solid #b9d0be;font-size:14px}
+ #nv3172-note #nv3249-note-providers{max-height:clamp(110px,32vh,250px);overflow:auto;align-content:start;box-sizing:border-box;padding:4px}
+ #nv3210-select{display:block;width:100%;min-height:44px;font-size:16px}
+ #nv3210-proveedor .nv3249-providers[hidden],#nv3172-note .nv3249-providers[hidden]{display:none!important}
  .nv3249-providers{display:flex;flex-wrap:wrap;gap:6px;width:100%;margin:4px 0}
  #nv3172-note .nv3249-providers button,#nv3210-proveedor .nv3249-providers button{background:#f1f7ed;color:#16432e;border:1px solid #b9d0be;flex:1 1 9rem}
  #nv3172-note .nv3249-providers [aria-pressed=true],#nv3210-proveedor .nv3249-providers [aria-pressed=true]{background:#205e40;color:white}
@@ -198,9 +206,11 @@ function init(){
   for(const section of Object.values(local?.sections||{}))if(section?.providerName&&!names.has(supplierKey(section.providerName)))names.set(supplierKey(section.providerName),section.providerName);
   if(customProvider)names.set(supplierKey(customProvider),customProvider);
   providerLabels=new Map([...names].map(([key,name])=>[key==='truper'?'truper':'supplier:'+key,name]));
-  providerLabels.set('truper','Truper');providerLabels.set(URREA_CATALOG,'Catálogo Urrea');
-  const pins=pinnedNames([...names.values()]);
-  const entries=[['all','Todas las notas'],...pins.map(n=>['supplier:'+supplierKey(n),n])];
+  if(!providerLabels.has('truper'))providerLabels.set('truper','Truper');
+  providerLabels.set(URREA_CATALOG,'Catálogo Urrea');
+  const listed=[...providerLabels].filter(([key])=>key!==URREA_CATALOG)
+   .sort(([,a],[,b])=>a.localeCompare(b,'es-MX'));
+  const entries=[['all','Todas las notas'],...listed,['other','Sin proveedor']];
   if(active!=='all'&&active!==URREA_CATALOG&&!entries.some(([key])=>key===active))
    entries.push([active,providerLabels.get(active)||(active==='other'?'Sin proveedor':'Otra nota')]);
   entries.push(['__write','Buscar o escribir otro proveedor…']);
@@ -209,7 +219,7 @@ function init(){
    for(const [value,name] of entries)el('option',null,name,supplierFilter).value=value;
   }
   supplierFilter.value=customRow.hidden?(active===URREA_CATALOG?'all':active):'__write';
-  quickProviders(noteFavorites,pins.map(n=>['supplier:'+supplierKey(n),n]),supplierFilter);
+  quickProviders(noteFavorites,[...listed,['other','Sin proveedor']],supplierFilter,false,false);
   noteAll.hidden=active==='all'&&customRow.hidden;
   familyShortcut.setAttribute('aria-pressed',String(active===URREA_CATALOG));
  }
@@ -237,6 +247,7 @@ function init(){
  const truperEntry=el('div',null,null,searchTruperSlot);el('h3',null,'Agregar faltante de Truper',truperEntry);
  const query=el('input','nv3184-truper-query',null,truperEntry);query.type='search';query.placeholder='Nombre, código Truper o código de barras';query.setAttribute('aria-label','Buscar producto Truper');query.autocomplete='off';
  const results=el('div','nv3184-truper-results',null,truperEntry);
+ const truperPins=el('div','nv3261-truper-providers',null,truperEntry);truperPins.className='nv3249-providers';truperPins.setAttribute('role','group');truperPins.setAttribute('aria-label','Sugerencias para Truper');
  const truperHabit=el('div','nv3249-truper-habit',null,truperEntry);truperHabit.className='nv3249-habit';truperHabit.hidden=true;
  const truperHabitButton=el('button',null,null,truperHabit);truperHabitButton.type='button';
  const searchNotice=el('p',null,'',truperEntry),notice=el('p',null,'',truper);searchNotice.setAttribute('role','status');notice.setAttribute('role','status');
@@ -533,6 +544,8 @@ function init(){
   paintTabs([...shared,...queuedLines]);paintDirectoryStatus();notebookSupplierMatches();cardSupplierMatches();
   const provider=providerLabels.get(active)||'';
   truperAdd.textContent=provider&&active!==URREA_CATALOG?'Agregar a '+provider:'Elige proveedor para agregar';
+  const pins=truperOpen&&selected?pinnedNames(cardProviders()):[];
+  quickProviders(truperPins,pins.map(n=>['supplier:'+supplierKey(n),n]),supplierFilter,false,false);
   const purchase=truperOpen&&selected?currentPurchaseVendor(ctx,[selected.ean]):'';
   const preferred=purchase||(truperOpen&&selected?usualSupplier('truper:'+selected.code):'');
   truperHabit.hidden=!preferred;truperHabitButton.textContent=preferred?(purchase?'Proveedor de la última compra: ':'Proveedor habitual: ')+preferred:'';
@@ -800,8 +813,9 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
  function chooseProvider(select,value){
   select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));
  }
- function quickProviders(host,pins,select,disabled=false){
-  const entries=[...pins,['__write','Buscar proveedor']];
+ function quickProviders(host,pins,select,disabled=false,includeLookup=true){
+  const entries=includeLookup?[...pins,['__write','Buscar proveedor']]:pins;
+  host.hidden=!entries.length;
   const signature=JSON.stringify(entries);
   if(host.dataset.items!==signature){
    host.dataset.items=signature;host.replaceChildren();
@@ -948,9 +962,14 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   return !!x?.name&&catalogSearchText(x.name).startsWith(catalogSearchText(row.description));
  }
  function cardProviders(){
-  const names=[...panelNames];
-  for(const line of (remote?.text||'').split('\n')){const row=noteApi()?.assignedSupplier?.(line);if(row)names.push(row.supplier);}
-  return pinnedNames(names);
+  return [...supplierCandidates().values()].sort((a,b)=>a.localeCompare(b,'es-MX'));
+ }
+ function truperCardPins(choice){
+  return choice&&(truperForCard(choice)||isTruperProduct(choice.name))?pinnedNames(choice.names):[];
+ }
+ function cardProviderOrder(choice){
+  const pins=truperCardPins(choice),keys=new Set(pins.map(supplierKey));
+  return [...pins,...choice.names.filter(name=>!keys.has(supplierKey(name)))];
  }
  function supplierKey(s){return s.normalize('NFKC').toLocaleLowerCase('es-MX').replace(/\s+/g,' ').trim();}
  function sameDevice(c){const now=credentials();return !!(now&&now.key===c.key&&now.p.url===c.p.url&&now.p.token===c.p.token&&now.v.deviceToken===c.v.deviceToken);}
@@ -1123,7 +1142,8 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
  };
  function checkCardSave(){
   const choice=cardChoice;
-  quickProviders(cardFavorites,(choice?.names||[]).map(n=>['p:'+supplierKey(n),n]),cardSelect,!!choice?.saving);
+  quickProviders(cardFavorites,truperCardPins(choice).map(n=>['p:'+supplierKey(n),n]),cardSelect,!!choice?.saving,false);
+  cardOtherButton.disabled=!!choice?.saving;
   const purchase=choice?currentPurchaseVendor(choice.c,cardPurchaseCodes(choice)):'';
   const preferred=purchase||(choice?usualSupplier(cardTrainingKey(choice)):'');
   cardHabit.hidden=!preferred;
@@ -1205,10 +1225,14 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
  function providerOption(label,value){const o=el('option',null,label,cardSelect);o.value=value;return o;}
  function paintProviderChoices(choice){
   const previous=cardSelect.value;
-  cardSelect.replaceChildren();providerOption('Elige un proveedor','');
-  choice.names.forEach(name=>providerOption(name,'p:'+supplierKey(name)));
-  providerOption('Buscar o escribir otro proveedor…','__write');
-  if([...cardSelect.options].some(o=>o.value===previous))cardSelect.value=previous;
+  const ordered=cardProviderOrder(choice),signature=JSON.stringify(ordered);
+  if(cardSelect.dataset.providers!==signature||!cardSelect.options.length){
+   cardSelect.dataset.providers=signature;
+   cardSelect.replaceChildren();providerOption('Elige un proveedor','');
+   ordered.forEach(name=>providerOption(name,'p:'+supplierKey(name)));
+   providerOption('Buscar o escribir otro proveedor…','__write');
+   if([...cardSelect.options].some(o=>o.value===previous))cardSelect.value=previous;
+  }
   cardOther.hidden=cardSelect.value!=='__write';cardSupplierMatches();refreshOrder(choice);
  }
  async function requestPanelNames(c,signal){
@@ -1243,8 +1267,7 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
  function applyDirectoryToCard(c,names){
   const choice=cardChoice;
   if(!choice||!sameDevice(choice.c)||choice.saving||cardSelect.matches(':focus'))return;
-  const next=cardProviders();
-  if(JSON.stringify(choice.names)!==JSON.stringify(next)){choice.names=next;paintProviderChoices(choice);}
+  choice.names=cardProviders();paintProviderChoices(choice);
  }
  function restorePanelNames(c){
   if(panelNamesDevice&&sameDevice(panelNamesDevice))return;
@@ -1284,7 +1307,7 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
   if(!c||!code||!name||cardBusy.has(code)||cardChoice||d.open)return;
   const visualCode=card.querySelector('.product-code')?.textContent.trim().match(/^Código\s+(\d{12,14})$/i)?.[1];
   const choice={code,c,name,button,scanned:visualCode,ean:asEAN(visualCode||code),names:cardProviders()};cardChoice=choice;cardProduct.textContent=name;
-  resetCardFamily();cardStatus.textContent='';paintProviderChoices(choice);void Promise.resolve(loadTruper()).then(()=>{if(cardChoice===choice){cardStatus.textContent=core?'':'No se pudo cargar el catálogo Truper. Cierra y vuelve a intentar.';refreshOrder(choice,true);refreshCardPurchase(choice);}});
+  resetCardFamily();cardStatus.textContent='';paintProviderChoices(choice);void Promise.resolve(loadTruper()).then(()=>{if(cardChoice===choice){cardStatus.textContent=core?'':'No se pudo cargar el catálogo Truper. Cierra y vuelve a intentar.';if(!cardSelect.matches(':focus'))paintProviderChoices(choice);refreshOrder(choice,true);refreshCardPurchase(choice);}});
   try{cardDialog.showModal();}catch{closeCardChoice();return;}
   cardCancel.focus();loadSectionProviders(c);paintDirectoryStatus();refreshCardPurchase(choice);
  }
