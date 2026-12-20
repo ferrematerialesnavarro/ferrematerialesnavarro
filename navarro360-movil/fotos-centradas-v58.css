@@ -112,3 +112,22 @@
     height:170px!important;
   }
 }
+
+/* V3252: exact shared images for Spray general; original image and aspect ratio remain intact. */
+#products > article.product[data-card] > .product-visual > img.nav-v40-photo.nav-spray-frame-v3252 {
+  inset:auto!important;
+  left:var(--nv-spray-left)!important;
+  top:var(--nv-spray-top)!important;
+  width:var(--nv-spray-width)!important;
+  height:var(--nv-spray-height)!important;
+  min-width:0!important;
+  min-height:0!important;
+  max-width:none!important;
+  max-height:none!important;
+  border-radius:0!important;
+  margin:0!important;
+  padding:0!important;
+  object-fit:fill!important;
+  -webkit-clip-path:var(--nv-spray-crop)!important;
+  clip-path:var(--nv-spray-crop)!important;
+}
