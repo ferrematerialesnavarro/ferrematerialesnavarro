@@ -1,5 +1,5 @@
 /* NAVARRO 360 — RESPALDO LOCAL V1 (19/11/2026)
- * Guarda/recupera SOLO tickets, arqueos, ventas en espera y favoritos.
+ * Guarda/recupera SOLO tickets con su folio, arqueos, ventas en espera y favoritos.
  * NO copia tokens, PIN, vinculación, carrito en curso ni credenciales.
  * Importación de archivo local EXPLÍCITA, valida estructura y fusiona
  * conservando registros existentes. No accede a red, impresora o SIFO.
@@ -20,6 +20,7 @@ const isNum=v=>Number.isSafeInteger(v)&&v>=0&&v<=9999999999;
 const str=(v,n)=>typeof v==='string'&&v.length<=n;
 const text=(v,n)=>String(v??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n);
 const validIso=d=>typeof d==='string'&&d.length<=40&&Number.isFinite(new Date(d).getTime());
+const validFolio=f=>typeof f==='string'&&/^[0-9]{4,12}$/.test(f)&&Number(f)>0;
 const digits=id=>/^\d{5,30}$/.test(String(id));
 function validDay(day){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return false;
@@ -35,7 +36,7 @@ function sanitizeTickets(input){
       !Array.isArray(j.rows)||j.rows.length<1||j.rows.length>100||!isNum(j.subtotal)||
       ![0,5000].includes(j.flete)||!['none','pagado','cobrar'].includes(j.state)||!validIso(j.at))
    error('Un ticket no tiene datos válidos; se canceló la operación.');
-  if(ids.has(j.jobId))error('El archivo contiene folios repetidos.');
+  if(ids.has(j.jobId))error('El archivo contiene referencias repetidas.');
   ids.add(j.jobId);
   let subtotal=0;const rows=[];
   for(const r of j.rows){
@@ -52,6 +53,7 @@ function sanitizeTickets(input){
   const state=j.state;
   const method=state==='cobrar'?'credit':state==='pagado'&&['cash','card','transfer'].includes(item.paymentMethod)?item.paymentMethod:'unknown';
   result.push({job:{v:1,jobId:j.jobId,at:j.at,rows,subtotal:j.subtotal,flete:j.flete,state,
+       ...(validFolio(j.folio)?{folio:j.folio}:{}),
        client:text(j.client,100),phone:text(j.phone,30),address:text(j.address,260)},
     paymentMethod:method,receivedAt:at,copies:item.copies||0,source:'cola_windows',
     ...(validIso(item.lastCopyAt)?{lastCopyAt:item.lastCopyAt}:{})});
@@ -156,13 +158,25 @@ function readArchive(obj){
 }
 function countArqueoDays(data){return Object.keys(data).length}
 function mergeData(base,coming){
- const added={tickets:0,arqueos:0,movimientos:0,espera:0,favoritos:0,omitidos:0};
+ const added={tickets:0,folios:0,arqueos:0,movimientos:0,espera:0,favoritos:0,omitidos:0,conflictos:0};
  // Los tickets existentes tienen prioridad: no se reemplazan ni se duplican.
- const ticketIds=new Set(base.tickets.map(x=>x.job.jobId)),tickets=base.tickets.slice();
+ const tickets=base.tickets.slice(),ids=new Map(tickets.map((x,i)=>[x.job.jobId,i]));
+ const folios=new Set(tickets.map(x=>x.job.folio).filter(Boolean));
+ const signature=({folio,...job})=>JSON.stringify(job);
  for(const entry of coming.tickets){
-  if(ticketIds.has(entry.job.jobId))continue;
-  if(tickets.length>=100){added.omitidos++;continue}
-  tickets.push(entry);ticketIds.add(entry.job.jobId);added.tickets++;
+  const {jobId,folio}=entry.job;
+  if(ids.has(jobId)){
+   const i=ids.get(jobId),prior=tickets[i];
+   if(prior.job.folio||!folio)continue;
+   if(folios.has(folio)||signature(prior.job)!==signature(entry.job)){added.conflictos++;continue;}
+   // Fill only the missing folio on a matching local ticket. No amount or state changes.
+   const job={...prior.job,folio};
+   tickets[i]={...prior,job};folios.add(folio);added.folios++;
+   continue;
+  }
+  if(folio&&folios.has(folio)){added.conflictos++;continue;}
+  if(tickets.length>=100){added.omitidos++;continue;}
+  ids.set(jobId,tickets.length);tickets.push(entry);if(folio)folios.add(folio);added.tickets++;
  }
  tickets.sort((a,b)=>new Date(b.receivedAt)-new Date(a.receivedAt));
  // Conservar fondo y conteo locales. Agregar solo movimientos no existentes.
@@ -199,7 +213,7 @@ function mergeData(base,coming){
  }
  // Normalize one more time before writing; no untrusted extra keys go to localStorage.
  const merged=normalizeData({tickets,arqueos,espera,favoritos});
- const change=Object.entries(added).some(([k,v])=>k!=='omitidos'&&v>0)||
+ const change=Object.entries(added).some(([k,v])=>!['omitidos','conflictos'].includes(k)&&v>0)||
    JSON.stringify(base.arqueos)!==JSON.stringify(merged.arqueos);
  return {data:merged,added,change};
 }
@@ -290,9 +304,10 @@ async function chosenFile(event){
   const inCounts=counts(data),a=merged.added;
   $('nv-backup-preview').textContent='El respaldo contiene: '+inCounts.tickets+' tickets, '+
    inCounts.arqueos+' días de caja, '+inCounts.espera+' ventas en espera y '+inCounts.favoritos+' favoritos. '+
-   'Se agregarían: '+a.tickets+' tickets, '+a.arqueos+' días ('+a.movimientos+' movimientos), '+
+   'Se agregarían: '+a.tickets+' tickets, '+a.folios+' folios faltantes, '+a.arqueos+' días ('+a.movimientos+' movimientos), '+
    a.espera+' ventas en espera, '+a.favoritos+' favoritos. '+
    (a.omitidos?'Se omitirían '+a.omitidos+' registros por límites de almacenamiento. ':'')+
+   (a.conflictos?'Se omitirían '+a.conflictos+' tickets por folios o datos que no coinciden. ':'')+
    'Los registros actuales tendrán prioridad; las fechas coincidentes no reemplazarán el fondo ni el conteo.';
   $('nv-backup-restore').disabled=!merged.change;
   notice(merged.change?'Archivo revisado. Comprueba el resumen y confirma si quieres fusionarlo.':'Sin datos nuevos que importar.');
@@ -323,7 +338,7 @@ function mount(){
   '<p class="nv-backup-warn">Tus tickets pueden contener nombres, domicilios y teléfonos. Guarda la copia en un lugar privado. El archivo NO está cifrado, y no se sube a ningún servidor.</p>'+
   '<strong id="nv-backup-count">Leyendo datos…</strong>'+
   '<h3>Crear copia segura</h3>'+
-  '<p>Incluye los tickets recientes, arqueos, ventas en espera y favoritos. NO incluye claves, token de impresora, PIN ni carrito activo.</p>'+
+  '<p>Incluye hasta 100 tickets recientes con su folio, arqueos locales, ventas en espera y favoritos. Es una copia de este navegador, no de todas las cajas ni del inventario. NO incluye claves, token de impresora, PIN ni carrito activo.</p>'+
   '<div class="nv-backup-actions"><button type="button" id="nv-backup-download">Descargar respaldo (.json)</button>'+
   '<button type="button" id="nv-backup-share">Compartir / Guardar en Archivos</button></div>'+
   '<h3>Recuperar en otro iPhone o navegador</h3>'+
