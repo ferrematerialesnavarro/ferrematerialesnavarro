@@ -985,6 +985,21 @@ q('#nv3258-materiales')?.addEventListener('click',()=>{
  focusWithoutScroll(section);
  section?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
 });
+// Al entrar a otro control de la página, soltar la ficha sin tocar el carrito.
+function dismissPreviewOnNavigation(event){
+ if(!selectedCardCode&&!scanCardCode)return;
+ const control=event.target?.closest?.('button,a[href],summary,[role=button],[role=menuitem],[role=tab]');
+ if(!control||control.matches('#nv3258-materiales,#nv3092-dismiss,#search-more')||
+  control.closest('#filters,#subfilters,#products,#nv61-sugerencias,.search-wrap,.mobile-search-wrap,dialog,[role=dialog],#drawer'))return;
+ const priorSelection=selectedCardCode,priorScan=scanCardCode;
+ // Dejar que el botón original abra su sección primero.
+ setTimeout(()=>{
+  if(priorSelection!==selectedCardCode||priorScan!==scanCardCode||search.trim())return;
+  scanCardCode=selectedCardCode='';
+  renderProducts();
+ },0);
+}
+document.addEventListener('click',dismissPreviewOnNavigation,true);
 // V3074: ambas barras comparten texto y botón de borrado, independiente del carrito.
 function syncSearchField(value,fromInput=false){
  cancelNumericPreview();
