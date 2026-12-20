@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es-MX">
-<head><meta name="navarro-offline-build" content="3257">
+<head><meta name="navarro-offline-build" content="3258">
 <link rel="preload" as="script" href="./catalogo-navarro-v71.js">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071a39"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Materiales de construcción, plomería, electricidad y pintura. Compra por WhatsApp en Ferremateriales Navarro y prepara tu pedido por WhatsApp.">
@@ -131,13 +131,13 @@
 </style>
 <style id="nv3092-ficha">
 #products[data-nv3094-exact="reading"] > *{display:none!important}
-#nv3092-dismiss[hidden],#nv3092-cart-view[hidden]{display:none!important}
+#nv3092-dismiss[hidden],#nv3258-materiales[hidden],#nv3092-cart-view[hidden]{display:none!important}
 @media (min-width:768px) and (hover:hover) and (pointer:fine){
  #catalogo.nv3092-ficha-escaneada #subfilters,#catalogo.nv3092-ficha-escaneada #filters,#catalogo.nv3092-ficha-escaneada #plumbing-panel,#catalogo.nv3092-ficha-escaneada #electric-panel{display:none!important}
  #catalogo.nv3092-ficha-escaneada .listing-head{margin:10px 0 8px}
  #catalogo.nv3092-ficha-escaneada .listing-head .sort-chip{display:none}
  #catalogo.nv3092-ficha-escaneada #listing-title{color:#17643e;font-size:19px}
- #nv3092-dismiss{background:#e7f2eb;color:#205e40;border:1px solid #b6d0c0;border-radius:9px;padding:9px 12px;font:750 13px system-ui;cursor:pointer}
+ #nv3092-dismiss,#nv3258-materiales{background:#e7f2eb;color:#205e40;border:1px solid #b6d0c0;border-radius:9px;padding:9px 12px;font:750 13px system-ui;cursor:pointer}
  #catalogo.nv3092-ficha-escaneada #products.products-grid{grid-template-columns:minmax(0,680px)!important}
  #catalogo.nv3092-ficha-escaneada #products[data-nv3094-exact]:not([data-nv3094-exact=""]) > :not(.nv3094-exact-card){display:none!important}
  #catalogo.nv3092-ficha-escaneada #products article.nv3094-exact-card{display:grid!important;grid-template-columns:minmax(100px,32%) minmax(0,1fr)!important;min-height:0!important;height:auto!important;border:2px solid #279256;box-shadow:0 4px 18px #17643e18}
@@ -214,7 +214,7 @@ html.nv3174-caja #catalogo{padding-top:8px}
  <div class="subfilters" id="subfilters" role="group" aria-label="Tipos de materiales de construcción" hidden></div>
  <div id="plumbing-panel" class="plumbing-panel" hidden aria-label="Explorar plomería"></div>
  <div id="electric-panel" class="electric-panel" hidden aria-label="Explorar Electricidad"></div>
- <div class="listing-head"><div><strong id="listing-title">Productos destacados</strong><small id="results-info">Seleccionados para tu obra</small></div><span class="sort-chip">Consulta disponibilidad</span><button type="button" id="nv3092-dismiss" hidden>Volver al catálogo</button></div>
+ <div class="listing-head"><div><strong id="listing-title">Productos destacados</strong><small id="results-info">Seleccionados para tu obra</small></div><span class="sort-chip">Consulta disponibilidad</span><button type="button" id="nv3258-materiales" hidden>Materiales</button><button type="button" id="nv3092-dismiss" hidden>Volver al catálogo</button></div>
  <div id="products" class="products-grid" aria-live="polite"></div><div id="search-more-wrap" style="text-align:center;margin:18px 0 24px" hidden><button type="button" id="search-more" class="btn btn-outline">Mostrar más productos</button></div>
  <p id="no-results" class="no-results" hidden>No encontramos una coincidencia segura. Prueba con otra descripción o introduce el código de barras completo. <a href="https://wa.me/525639129040">Consulta directamente por WhatsApp.</a></p>
  <p class="catalog-footnote">Fotografías de productos proporcionadas por Ferremateriales Navarro. Consulta el catálogo por nombre o código. Los productos del Grupo Truper y marcas relacionadas pueden requerir un código exacto o una descripción específica. Verifica el precio y la disponibilidad antes de confirmar tu pedido.</p>
@@ -234,7 +234,7 @@ html.nv3174-caja #catalogo{padding-top:8px}
 <script src="./actualizacion-catalogo-20261123.js?v=3072"></script>
 <script src="./existencias-completas-20261123.js?v=3072"></script><script src="./destacados-navarro-v71.js?v=3075-materiales"></script><script src="./plomeria-base-v71.js?v=3255-producto-activo"></script><script src="./genericos-verificados-v71.js?v=3072"></script><script src="./atlas-fotos-v71.js"></script><script src="./electricidad-nav.js?v=3255-producto-activo"></script>
 <script src="./buscador-completo.js?v=3257-ficha-busqueda"></script>
-<script src="./tienda-app-v25.js?v=3257-ficha-busqueda"></script><script defer src="./altas-publicas-v25.js?v=3233-foto-catalogo"></script>
+<script src="./tienda-app-v25.js?v=3258-menu-materiales"></script><script defer src="./altas-publicas-v25.js?v=3233-foto-catalogo"></script>
 <script defer src="./cobro-rapido-v3079.js?v=3089-cursor"></script>
 <script defer src="./mostrador-v3080.js?v=3137-fraccion-universal"></script>
 <script defer src="./carrito-seguro.js?v=3138-estabilidad"></script>
@@ -250,7 +250,7 @@ html.nv3174-caja #catalogo{padding-top:8px}
 <script defer src="./reportes-diarios-v1.js?v=1-comparativos-caja"></script>
 <script defer src="./respaldo-datos-v1.js?v=3254-respaldo-folios"></script>
 
-<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3257-ficha-busqueda',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3107c"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3197-costos-sin-panel"></script><script defer src="./agregar-productos-v28-4.js?v=3241-fotos-otra-medida"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3258-menu-materiales',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3107c"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3197-costos-sin-panel"></script><script defer src="./agregar-productos-v28-4.js?v=3241-fotos-otra-medida"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
 <script defer src="./inventario-integral-v29.js?v=3063-auditoria"></script>
 <script defer src="./ventas-espera-v1.js?v=3148-carlos"></script>
 <script defer src="./inventario-fisico-v298.js?v=3153-inventario-continuo"></script>

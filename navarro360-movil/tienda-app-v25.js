@@ -379,6 +379,7 @@ function renderProducts(reuseCards=false){
  q('#catalogo').classList.toggle('nv3092-ficha-escaneada',!!preview);
  prioritizeScanCard(!!preview);
  const dismiss=q('#nv3092-dismiss');if(dismiss){dismiss.hidden=!preview;dismiss.textContent=scanned?'Volver al catálogo':'Quitar ficha';}
+ const materials=q('#nv3258-materiales');if(materials)materials.hidden=!preview;
  if(preview){q('#listing-title').textContent=scanned?'Último producto escaneado':'Producto seleccionado';q('#results-info').textContent='Ficha del artículo · buscador listo para el siguiente';q('#search-more-wrap').hidden=true;}
  const productHost=q('#products');
  productHost.dataset.nv3094Exact=preview?.id||'';
@@ -967,9 +968,23 @@ window.NAVARRO_FICHAS_CATALOGO_V3095=Object.freeze({
 });
 q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts();save();
 // V3107B: la ficha exacta se verifica al renderizar; sin observador permanente de tarjetas.
-q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat]');if(!btn)return;scanCardCode=selectedCardCode='';category=btn.dataset.cat;subcat='Todos';nameLimit=LIMIT;renderFilters();renderProducts()});
-// El menú de tipos permanece abierto en las categorías correspondientes.
-q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(!btn)return;scanCardCode=selectedCardCode='';subcat=btn.dataset.sub;nameLimit=LIMIT;renderFilters();renderProducts()});
+// Elegir una sección es navegación: no aplicar la consulta anterior a esa sección.
+function browseCatalog(nextCategory,nextSubcategory='Todos'){
+ scanCardCode=selectedCardCode='';
+ category=nextCategory;subcat=nextSubcategory;
+ renderFilters();
+ const field=[q('#search'),q('#search-mobile')].find(el=>el?.getClientRects().length);
+ if(search&&field){field.value='';field.dispatchEvent(new Event('input',{bubbles:true}));}
+ else syncSearchField('');
+}
+q('#filters').addEventListener('click',e=>{const btn=e.target.closest('[data-cat]');if(btn)browseCatalog(btn.dataset.cat)});
+q('#subfilters').addEventListener('click',e=>{const btn=e.target.closest('[data-sub]');if(btn)browseCatalog(category,btn.dataset.sub)});
+q('#nv3258-materiales')?.addEventListener('click',()=>{
+ browseCatalog('Construcción');
+ const section=q('#filters [data-cat="Construcción"]');
+ focusWithoutScroll(section);
+ section?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+});
 // V3074: ambas barras comparten texto y botón de borrado, independiente del carrito.
 function syncSearchField(value,fromInput=false){
  cancelNumericPreview();
