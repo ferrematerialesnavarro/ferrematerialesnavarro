@@ -899,12 +899,12 @@
   }catch{}
   // Keep the existing verification token only if local finalization failed, so a retry never re-creates the record.
   if(finalized)try{localStorage.removeItem(pendingKey(key,x.code));}catch{}
-  if(finalized&&x.privateData.duplicate&&mobileAlta()&&smart.valid()&&!returned){setAltaStep('code');status('✓ Producto guardado. Introduce el código de la siguiente variante.');}
+  if(finalized&&x.privateData.duplicate&&mobileAlta()&&smart.valid()){setAltaStep('code');status('✓ Producto guardado. Introduce el código de la siguiente variante.');}
   const message=returned?'✓ Producto guardado. Vuelve a Proveedores y toca «Usar en la nota».':displayReady?'✓ Producto guardado · '+x.code:'✓ Producto guardado · '+x.code+'. La ficha todavía se está actualizando.';
   showConfirmation(message);
   if(result.published)void window.NAVARRO_PUBLICOS_V25?.recargar();
   if(!displayReady)setTimeout(()=>void refreshIfNeeded(true),500);
-  return {code:x.code,show:!returned&&displayReady&&!!saved?.show,dismiss:returned||!finalized||(!displayReady&&!x.privateData.next)};
+  return {code:x.code,show:displayReady&&!!saved?.show,dismiss:!finalized||(!displayReady&&!x.privateData.next)};
  }
  function finishConfirmed(outcome){
   if(!outcome)return;
