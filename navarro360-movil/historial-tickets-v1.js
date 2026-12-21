@@ -170,18 +170,21 @@ function makeRow(entry){
  text.textContent=details.join(' · ');
  wrap.appendChild(text);
  const actions=document.createElement('div');actions.className='nv-history-actions';
- const copy=document.createElement('button');copy.type='button';copy.textContent='🖨 Reimprimir';
- copy.disabled=window.NAVARRO_PRINT_SILENCIOSA?.ventaLocalPendiente?.(job.jobId)===true;
+ const copy=document.createElement('button');copy.type='button';
+ const provisional=()=>window.NAVARRO_PRINT_SILENCIOSA?.puedeImprimirLocal?.(job.jobId)===true;
+ const label=()=>provisional()?'🖨 Imprimir provisional':'🖨 Reimprimir';
+ const blocked=()=>window.NAVARRO_PRINT_SILENCIOSA?.ventaLocalPendiente?.(job.jobId)===true&&!provisional();
+ copy.textContent=label();copy.disabled=blocked();
  copy.addEventListener('click',async()=>{
   const printer=window.NAVARRO_PRINT_SILENCIOSA;
   if(!printer?.vinculado?.()){setMessage('Primero vincula la impresora en este navegador.',true);return}
   copy.disabled=true;copy.textContent='Enviando…';
   try{
    const result=await printer.reimprimir(job.jobId);
-   if(result?.ok){setMessage('✓ Copia enviada a la cola Windows. Confirma que salió el papel.',false);render()}
+   if(result?.ok){setMessage(result.duplicate?'Ya se envió ese comprobante. No se imprimió una segunda copia.':result.provisional?'Comprobante pendiente de folio enviado a Windows. Confirma que salió el papel.':'✓ Copia enviada a la cola Windows. Confirma que salió el papel.',false);render()}
    else setMessage(result?.error||'No se recibió confirmación de Windows. No se reintentó automáticamente.',true);
   }catch(_){setMessage('No se confirmó la reimpresión. Revisa la impresora antes de repetirla.',true)}
-  finally{copy.disabled=false;copy.textContent='🖨 Reimprimir'}
+  finally{copy.disabled=blocked();copy.textContent=label()}
  });
  actions.appendChild(copy);
  const share=document.createElement('button');share.type='button';share.textContent='WhatsApp';

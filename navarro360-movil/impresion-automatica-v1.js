@@ -1240,10 +1240,36 @@ async function autoPrint(event){
   status(saved?'Cierre pendiente: '+err.message:'No se confirmó la impresión: '+(err.name==='AbortError'?'conexión agotada':err.message||'revisa el puente en Windows')+'. Verifica Windows antes de repetir. El carrito se conservó.',true);
  }finally{clearTimeout(timeout);busy=false;button.disabled=false;button.textContent=label}
 }
+// Ruta exclusiva de impresión. No usa el despachador comercial ni crea ventas.
+const LOCAL_PRINT='https://local.ferrematerialesnavarro.bid:8767/impresion-local-v1';
+function puedeImprimirLocal(id){
+ try{
+  const ctx=offlineIdentity(),k=OFF_PREFIX+String(id),raw=localStorage.getItem(k);
+  if(!raw||ctx.box!=='PABLO'||!grantValid(ctx,read(OFF_GRANT)))return false;
+  const x=offlineRecord(k,JSON.parse(raw));
+  return x.phase==='ready'&&!x.reportAck&&x.box===ctx.box&&x.deviceId===ctx.deviceId;
+ }catch{return false;}
+}
+async function imprimirLocal(id){
+ if(busy||offSync||!puedeImprimirLocal(id))return {ok:false,error:'Esta venta todavía no está lista para imprimir sin Internet.'};
+ busy=true;
+ try{
+  const ctx=offlineIdentity(),entry=read(OFF_PREFIX+String(id)),j=entry.job;
+  const deviceToken=ctx.deviceToken;
+  const job={jobId:j.jobId,at:j.at,rows:j.rows.map(({id,name,qty,total})=>({id,name,qty,total})),subtotal:j.subtotal,flete:j.flete,state:j.state,address:j.address,phone:j.phone};
+  const resp=await window.fetch(LOCAL_PRINT,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',
+   headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json'},
+   body:JSON.stringify({deviceId:ctx.deviceId,deviceToken,job}),signal:AbortSignal.timeout(32000)});
+  const r=await resp.json();
+  if(!resp.ok||!r.ok||r.id!==j.jobId||r.queued!==true)return {ok:false,error:r.error||'Windows no confirmó la impresión local.'};
+  return {ok:true,queued:true,provisional:true,duplicate:r.duplicate===true};
+ }catch{return {ok:false,error:'No se confirmó la impresión local. Revisa el papel y que el iPhone y Windows estén en el mismo Wi-Fi. La venta sigue guardada.'};}
+ finally{busy=false;}
+}
 // Reimpresión explícita desde historial. Siempre crea un ID nuevo para que
 // Windows pueda aceptar otra copia; nunca toca el carrito ni el pago actuales.
 async function reimprimir(id){
- if(localStorage.getItem(OFF_PREFIX+String(id))!==null)return {ok:false,error:'La venta sigue pendiente de sincronización. Espera su folio oficial antes de imprimir.'};
+ if(localStorage.getItem(OFF_PREFIX+String(id))!==null){if(puedeImprimirLocal(id))return imprimirLocal(id);return {ok:false,error:'La venta sigue pendiente de sincronización. Espera su folio oficial antes de imprimir.'};}
  if(!pair)return {ok:false,error:'Esta app no tiene impresora vinculada.'};
  if(busy)return {ok:false,error:'Ya existe un trabajo en curso; evita imprimir dos veces.'};
  const old=window.NAVARRO_HISTORIAL?.get?.(id);
@@ -1329,7 +1355,7 @@ async function imprimirPresupuesto(d){
   try{const r=await folioRequest(ctx,{action:'complete',job:reserva.jobId});if(r.confirmed&&r.job===reserva.jobId)localStorage.removeItem(ack)}catch{}
  }
 
-window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3149,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
+window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3149,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
 function init(){
  receivePair();
  const button=$('nv-print-ticket-button');
