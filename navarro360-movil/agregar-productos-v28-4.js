@@ -5,6 +5,9 @@
  function altaValues(v){return /^\d{5,30}$/.test(v.code)&&v.name.length>=3&&v.name.length<=110&&typeof v.priceText==='string'&&v.priceText.trim()!==''&&Number.isFinite(v.price)&&v.price>=0.01&&v.price<=100000000&&Math.abs(v.price*100-Math.round(v.price*100))<0.001&&typeof v.stockText==='string'&&v.stockText.trim()!==''&&Number.isFinite(v.stock)&&v.stock>=0&&v.stock<=100000000&&Math.abs(v.stock*1000-Math.round(v.stock*1000))<0.001&&['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'].includes(v.cat)&&['pieza','metro','kilo','litro'].includes(v.unit)}
  const CATS=['Construcción','Plomería','Electricidad','Herramientas','Pintura','Todos'];
  const RE_CODE=/^\d{5,30}$/, RE_TOKEN=/^[a-f0-9]{64}$/, RE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ const supplierOrigin='https://navarro-reportes-movil.ferrematerialesnavar.chatgpt.site';
+ const supplierLaunch=location.hash.match(/^#proveedores-alta=([0-9a-f-]{36})(?:&codigo=(\d{12,14}))?$/i);
+ let supplierReply=supplierLaunch&&RE_UUID.test(supplierLaunch[1])&&window.opener?window.opener:null;
  let busy=false,loading=false,photoPending=false;
  let loadPromise=null,lastAttempt=0,lastSuccess=0,failures=0,mutation=0,lastSnapshot='',lastSnapshotKey='',lastForced=0;
  const authorized=()=>!!smart.key();
@@ -877,6 +880,13 @@
   localStorage.removeItem(pendingKey(key,x.code));
   if(x.privateData.duplicate&&mobileAlta()&&smart.valid()){setAltaStep('code');status('✓ Producto guardado. Introduce el código de la siguiente variante.');}
   if(result.published)void window.NAVARRO_PUBLICOS_V25?.recargar();
+  if(supplierReply){
+   const target=supplierReply;supplierReply=null;
+   target.postMessage({type:'navarro-proveedores-alta-confirmada',nonce:supplierLaunch[1],code:x.code,name:x.name},supplierOrigin);
+   const notice=document.createElement('p');notice.setAttribute('role','status');
+   notice.textContent='Producto guardado en Windows. Regresa a la nota de Proveedores para usarlo.';
+   button.parentNode?.insertBefore(notice,button);
+  }
   return saved?.show?x.code:null;
  }
  function lockAlta(active){
@@ -1063,6 +1073,22 @@
   status('Código capturado: '+code+'. Completa el producto para guardarlo.');
   try{fields.name.focus({preventScroll:true})}catch{fields.name.focus()}
   return true;
+ }
+ if(supplierReply){
+  history.replaceState(history.state,'',location.pathname+location.search);
+  const start=()=>{if(!supplierReply||busy||!mask.hidden||!smart.key())return false;
+   button.click();
+   if(mask.hidden)return false;
+   const barcode=supplierLaunch[2];
+   if(barcode&&!codeField.value){
+    codeField.value=barcode;smart.refresh();smart.persist();
+   }
+   return true;
+  };
+  if(!start()){
+   const deadline=Date.now()+9000;
+   const timer=setInterval(()=>{if(start()||Date.now()>=deadline)clearInterval(timer);},300);
+  }
  }
  window.NAVARRO_AGREGAR_PRODUCTOS_V25=Object.freeze({version:28,build:3232,recargar:load,validarEscaneoAlta,desdeEscaner});
 })();
