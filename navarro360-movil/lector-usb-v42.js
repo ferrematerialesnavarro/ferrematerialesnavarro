@@ -63,6 +63,7 @@ function finish(el,byEnter){
  const speed=trace.el===el&&trace.count>=MIN;
  const isScan=byEnter||speed;
  if(!isScan||!/^\d{5,30}$/.test(raw.replace(/[\s-]/g,'')))return;
+ if(window.NAVARRO_BUSQUEDA_CLAVES_V3272?.esConsultaCorta(raw))return;
  const token=++lookupEpoch;
  const product=lookup(raw);
  if(product){addKnown(product,el);return;}
@@ -106,6 +107,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'||e.key==='Tab'){
   const code=el.value.trim();
   if(/^(?:00|00000|productos varios)$/i.test(code)&&typeof window.NAVARRO_ESCANER_AGREGAR==='function'){e.preventDefault();e.stopImmediatePropagation();clearTimeout(timer);if(!e.repeat&&window.NAVARRO_ESCANER_AGREGAR('00000')?.ok)reset(el);return}
+  if(window.NAVARRO_BUSQUEDA_CLAVES_V3272?.esConsultaCorta(code))return;
   if(/^\d{5,30}$/.test(code.replace(/[\s-]/g,''))){e.preventDefault();e.stopImmediatePropagation();finish(el,true)}
  }
 },true);

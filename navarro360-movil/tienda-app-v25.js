@@ -226,6 +226,92 @@ function save(prices=salePrices()){
 function toast(msg){let t=document.querySelector('.toast');if(t)t.remove();t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.append(t);setTimeout(()=>t.remove(),2400)}
 let searchCorrection='',scanCardCode='',selectedCardCode='',lastScanCode='',numericPreviewTimer=0,nameSearchWaiting=false,catalogSearchNotice=null,lastProductMarkup=null;
 function cancelNumericPreview(){clearTimeout(numericPreviewTimer);numericPreviewTimer=0;q('#catalogo')?.classList.remove('nv3107c-entrada-numerica');}
+
+// Índices existentes de fabricante. La clave solo apunta a fichas del catálogo,
+// nunca crea productos, reemplaza su código interno ni suma al carrito.
+const navOrderCodes=new Map();
+let navOrderLoading=false,navOrderFailedAt=0;
+const navModel=s=>String(s??'').normalize('NFKC').trim().toUpperCase().replace(/[‐‑–—]/g,'-');
+const navCompact=s=>s.replace(/[./-]/g,'');
+const navExplicitKey=raw=>/^CLAVE\s+([A-Z0-9][A-Z0-9./-]{0,39})$/.exec(navModel(raw))?.[1]||'';
+function navCodeCandidates(code){
+ if(/^\d{12}$/.test(code))return [code,'0'+code];
+ if(/^0\d{12}$/.test(code))return [code,code.slice(1)];
+ return [code];
+}
+function navNumericQuery(raw){
+ const value=String(raw??'').trim();
+ const grouped=value.replace(/[\s-]/g,'');
+ return /^\d{12,30}$/.test(grouped)?grouped:value.replace(/\s/g,'');
+}
+function navCodeKind(raw){
+ const value=navModel(raw);
+ if(navExplicitKey(value))return 'explicit';
+ return /^\d{4,6}$/.test(value)?'short':/^(?=.{2,40}$)(?=.*[A-Z])(?=.*\d)[A-Z\d]+(?:[.\/-][A-Z\d]+)*$/.test(value)?'model':'';
+}
+function navLoadOrderCodes(){
+ if(navOrderLoading||Date.now()-navOrderFailedAt<10000)return;
+ const sources=[['./faltantes-truper-indice-v1.json',3],['./faltantes-urrea-indice-v3.json',2]].filter(([url])=>!navOrderCodes.has(url));
+ if(!sources.length)return;
+ navOrderLoading=true;
+ Promise.allSettled(sources.map(async ([url,n])=>{
+  const response=await fetch(url,{signal:AbortSignal.timeout?.(8000)});
+  if(!response.ok)throw Error('Índice no disponible');
+  const rows=await response.json(),map=new Map(),aliases=new Map();
+  if(!Array.isArray(rows)||!rows.length)throw Error('Índice vacío');
+  for(const row of rows){
+   if(!Array.isArray(row)||!/^[0-9]{12,14}$/.test(row[0]))continue;
+   for(const value of row.slice(1,n)){
+    const key=navModel(value);if(!key)continue;
+    if(!map.has(key))map.set(key,new Set());
+    map.get(key).add(row[0]);
+    if(/[A-Z]/.test(key)){
+     const k=navCompact(key);if(!aliases.has(k))aliases.set(k,new Set());
+     aliases.get(k).add(row[0]);
+    }
+   }
+  }
+  navOrderCodes.set(url,{map,aliases});
+ })).then(outcomes=>{
+  navOrderLoading=false;
+  if(outcomes.some(x=>x.status==='rejected'))navOrderFailedAt=Date.now();
+  if(search.trim())renderProducts();
+  window.dispatchEvent(new Event('navarro:claves-producto-listas'));
+ });
+}
+function navExistingCode(code){
+ for(const candidate of navCodeCandidates(code)){
+  const item=dictionary.get(canonicalCode(candidate));
+  if(item)return item; // No reinterpretar como otro producto si la ficha está inhabilitada.
+ }
+ return null;
+}
+function navOrderMatches(raw){
+ const key=navExplicitKey(raw)||navModel(raw),kind=navCodeKind(raw);
+ if(kind||/^[A-Z]{2,24}$/.test(key))navLoadOrderCodes();
+ const matches=new Map();
+ const indexes=[...navOrderCodes.values()];
+ const literal=indexes.flatMap(({map})=>[...(map.get(key)||[])]);
+ const matchesEAN=literal.length?literal:indexes.flatMap(({aliases})=>[...(aliases.get(navCompact(key))||[])]);
+ for(const ean of matchesEAN){
+  const item=navExistingCode(ean);
+  if(item&&!isInactive(item.id))matches.set(item.id,item);
+ }
+ return [...matches.values()];
+}
+function navExactMatches(raw){
+ const numeric=navNumericQuery(raw);
+ const direct=/^\d{4,30}$/.test(numeric)?navExistingCode(numeric):null;
+ const byModel=navOrderMatches(raw).filter(i=>i.id!==direct?.id);
+ return direct&&!isInactive(direct.id)?[direct,...byModel]:byModel;
+}
+// El lector físico conserva códigos internos y EAN. Una clave corta que no
+// sea código interno es búsqueda, no una orden para abrir Alta o cobrar.
+window.NAVARRO_BUSQUEDA_CLAVES_V3272=Object.freeze({
+ esConsultaCorta:raw=>/^\d{4,6}$/.test(navNumericQuery(raw))&&!navExistingCode(navNumericQuery(raw)),
+ cargando:raw=>!!navCodeKind(raw)&&navOrderLoading
+});
+
 function exactProduct(code){
  code=canonicalCode(code);const item=dictionary.get(code);if(!item)return null;
  const feat=publicList.find(p=>p.id===code),manual=nv23Products.get(code);
@@ -237,14 +323,16 @@ function productResults(){
   const preview=scanPreview();if(preview){nameMatches=1;return [preview]}
   // Búsqueda por código siempre exacta, en los 17,835 artículos disponibles.
   const entered=String(search||'').trim();
-  const code=entered==='00'?'00000':entered.replace(/\s+/g,'');
+  const code=entered==='00'?'00000':navNumericQuery(entered);
   // Índice temporal por búsqueda: respeta altas y fotos actualizadas, y la primera ficha de cada código.
   let featuredById;
   const featured=id=>{if(!featuredById){featuredById=new Map();for(const p of publicList)if(!featuredById.has(p.id))featuredById.set(p.id,p)}return featuredById.get(id)};
   const photoFor=id=>featured(id)?.img||window.NAVARRO_FOTOS_PAGINA?.[id]||'';
-  if (/^\d{5,}$/.test(code)) {
-    nameMatches=0;
-    const item=exactProduct(code);return item&&!isInactive(item.id)?[item]:[];
+  if(code==='00000'){nameMatches=1;return [exactProduct(code)];}
+  const exact=navCodeKind(entered)||/^\d+$/.test(code)?navExactMatches(entered):[];
+  if(exact.length){
+    nameMatches=exact.length;
+    return exact.slice(0,nameLimit).map(p=>exactProduct(p.id));
   }
   if (/^\d+$/.test(code)) {nameMatches=0;return [];} // Código incompleto: nunca adivinar.
   const matchVarios=norm(entered);
@@ -272,6 +360,10 @@ function productResults(){
   }
   const snapshot=nameSearchSnapshot(entered);
   if(!snapshot.ready){nameSearchWaiting=true;nameMatches=0;return [];}
+  if(!snapshot.rows.length&&/^[A-Z]{2,24}$/.test(navModel(entered))){
+    const models=navOrderMatches(entered);nameMatches=models.length;
+    if(models.length)return models.slice(0,nameLimit).map(p=>exactProduct(p.id));
+  }
   searchCorrection=snapshot.correction;
   const combined=snapshot.rows.slice(0,nameLimit).map(p=>{
     const item={...p,img:photoFor(p.id)},manual=nv23Products.get(p.id);
@@ -374,6 +466,9 @@ function renderProducts(reuseCards=false){
  q('#results-info').textContent=(search.trim()||category==='Construcción')&&nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!((search.trim()||category==='Construcción')&&nameMatches>results.length);
  showCatalogSearchStatus(nameSearchWaiting);
  if(nameSearchWaiting){q('#results-info').textContent='Catálogo actualizándose';q('#no-results').hidden=true;q('#search-more-wrap').hidden=true;}
+ if(!results.length&&window.NAVARRO_BUSQUEDA_CLAVES_V3272.cargando(search)){
+  q('#results-info').textContent='Buscando clave del producto…';q('#no-results').hidden=true;
+ }
  if(searchCorrection&&results.length)q('#results-info').textContent+=' · Posible corrección: '+searchCorrection;
  if(results.some(p=>p.searchPartial?.length))q('#results-info').textContent+=' · Coincidencias parciales: revisa las palabras no encontradas en cada ficha.';
  q('#catalogo').classList.toggle('nv3092-ficha-escaneada',!!preview);
@@ -756,14 +851,13 @@ function addBulk(id,quantity){
 function counterSearch(raw){
  const term=String(raw||'').trim();if(term.length<2)return [];
  if(term==='00'||/^PRODUCTOS?\s+VARIOS$/i.test(term))return [{id:'00000',name:'PRODUCTOS VARIOS',cents:null}];
- const code=term.replace(/[\s-]/g,'');
- if(/^\d+$/.test(code)){
-  const item=dictionary.get(canonicalCode(code));return item&&!isInactive(item.id)?[{id:item.id,name:item.name,cents:unitCents(item.id,salePrices())}]:[];
- }
+ const exact=navCodeKind(term)||/^\d+$/.test(navNumericQuery(term))?navExactMatches(term):[],prices=salePrices();
+ if(exact.length)return exact.slice(0,12).map(item=>({id:item.id,name:shownName(item.name),cents:unitCents(item.id,prices)}));
+ if(/^\d+$/.test(navNumericQuery(term)))return [];
  const engine=window.NAVARRO_BUSCADOR_COMPLETO;
  if(!engine||engine.total!==LIST.length||engine.genericos!==2189)return [];
- const prices=salePrices();
- return engine.searchByName(term,dictionary,()=>null).filter(x=>!isInactive(x.id)).slice(0,12).map(x=>({id:x.id,name:x.name,cents:unitCents(x.id,prices)}));
+ const rows=engine.searchByName(term,dictionary,()=>null).filter(x=>!isInactive(x.id));
+ return (rows.length?rows:navOrderMatches(term)).slice(0,12).map(x=>({id:x.id,name:x.name,cents:unitCents(x.id,prices)}));
 }
 // V3101: lectura de ficha y precio efectivo; no modifica catálogo.
 window.NAVARRO_COTIZAR_DATOS_V3101=Object.freeze({

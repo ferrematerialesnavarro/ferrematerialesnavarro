@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es-MX">
-<head><meta name="navarro-offline-build" content="3271">
+<head><meta name="navarro-offline-build" content="3272">
 <link rel="preload" as="script" href="./catalogo-navarro-v71.js">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071a39"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Materiales de construcción, plomería, electricidad y pintura. Compra por WhatsApp en Ferremateriales Navarro y prepara tu pedido por WhatsApp.">
@@ -10,7 +10,7 @@
 <link rel="manifest" href="./manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="NAVARRO 360"><link rel="stylesheet" href="./electricidad.css?v=6">
 <script src="./puente-transporte-v3104.js?v=3147-red-automatica"></script>
 <script defer src="./navarro-v40-mejoras.js?v=3241-fotos-otra-medida"></script>
-<script defer src="./lector-usb-v42.js?v=3133-alta-automatica"></script>
+<script defer src="./lector-usb-v42.js?v=3272-lector"></script>
 <script defer src="./fotos-plomeria-carrito-v47.js?v=47"></script>
 <script defer src="./truper-fotos-catalogo-v53.js?v=53"></script>
 <script defer src="./truper-fotos-integracion-v48.js?v=52"></script>
@@ -180,7 +180,7 @@ html.nv3174-caja #catalogo{padding-top:8px}
   <div class="header-actions"><button type="button" id="cart-top" class="cart-head" aria-label="Abrir carrito"><span class="cart-icon" aria-hidden="true"><svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><path d="M4 7h7l5 25h22l5-18H14M19 40h2m13 0h2" stroke="currentColor" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="cart-top-n">0</span></button><button type="button" id="mobile-nav-toggle" class="nav-menu" aria-label="Abrir menú" aria-expanded="false">☰</button></div>
 </header>
 <nav class="mobile-menu-panel" id="mobile-menu-panel" aria-label="Menú para móvil" hidden><a href="#inicio">Inicio</a><a href="#catalogo">Productos y categorías</a><a href="#como-comprar">Cómo comprar</a><a href="https://wa.me/525639129040" target="_blank" rel="noopener">WhatsApp de pedidos</a></nav>
-<div class="mobile-search-wrap"><label for="search-mobile" aria-label="Buscar productos">⌕</label><input type="search" id="search-mobile" placeholder="Nombre o código" autocomplete="off" aria-label="Buscar productos por nombre o código"><button type="button" id="clear-search-mobile" aria-label="Borrar búsqueda" title="Limpiar búsqueda" hidden>✕</button></div><nav id="nv3097-bar" aria-label="Atajos rápidos de caja NAVARRO 360" hidden></nav><main>
+<div class="mobile-search-wrap"><label for="search-mobile" aria-label="Buscar productos">⌕</label><input type="search" id="search-mobile" placeholder="Nombre, clave o barras" autocomplete="off" aria-label="Buscar por nombre, clave de producto o código de barras"><button type="button" id="clear-search-mobile" aria-label="Borrar búsqueda" title="Limpiar búsqueda" hidden>✕</button></div><nav id="nv3097-bar" aria-label="Atajos rápidos de caja NAVARRO 360" hidden></nav><main>
 <section class="hero" id="inicio" aria-label="La ferretería de tu barrio">
  <div class="hero-content"><p class="eyebrow"><span class="spark"></span> TU FERRETERÍA, A UN MENSAJE</p>
   <h1>Todo para tu <em>obra,</em><br>reparación y hogar.</h1>
@@ -209,7 +209,7 @@ html.nv3174-caja #catalogo{padding-top:8px}
 
 
  <div class="section-heading"><div><p class="eyebrow dark">EL CATÁLOGO NAVARRO</p><h2>Productos destacados</h2><p>Elige tus materiales, agrégalos al carrito y cotiza por WhatsApp.</p></div><div class="section-pill">Precios de última copia disponible</div><button class="subfilters-toggle" id="subfilters-toggle" type="button" aria-controls="subfilters" aria-expanded="true" hidden>Tipos</button></div>
- <div class="search-wrap"><span class="search-glyph" aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Nombre, material, medida o código de barras" aria-label="Buscar materiales por nombre o código de barras"><button type="button" id="clear-search" aria-label="Borrar búsqueda" title="Limpiar" hidden>✕</button></div>
+ <div class="search-wrap"><span class="search-glyph" aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Nombre, clave de producto o código de barras" aria-label="Buscar por nombre, clave de producto o código de barras"><button type="button" id="clear-search" aria-label="Borrar búsqueda" title="Limpiar" hidden>✕</button></div>
  <div class="filters" id="filters" role="group" aria-label="Filtrar por categoría"></div>
  <div class="subfilters" id="subfilters" role="group" aria-label="Tipos de materiales de construcción" hidden></div>
  <div id="plumbing-panel" class="plumbing-panel" hidden aria-label="Explorar plomería"></div>
@@ -234,9 +234,9 @@ html.nv3174-caja #catalogo{padding-top:8px}
 <script src="./actualizacion-catalogo-20261123.js?v=3072"></script>
 <script src="./existencias-completas-20261123.js?v=3072"></script><script src="./destacados-navarro-v71.js?v=3075-materiales"></script><script src="./plomeria-base-v71.js?v=3255-producto-activo"></script><script src="./genericos-verificados-v71.js?v=3072"></script><script src="./atlas-fotos-v71.js"></script><script src="./electricidad-nav.js?v=3255-producto-activo"></script>
 <script src="./buscador-completo.js?v=3257-ficha-busqueda"></script>
-<script src="./tienda-app-v25.js?v=3259-ficha-menus"></script><script defer src="./altas-publicas-v25.js?v=3233-foto-catalogo"></script>
+<script src="./tienda-app-v25.js?v=3272-claves"></script><script defer src="./altas-publicas-v25.js?v=3233-foto-catalogo"></script>
 <script defer src="./cobro-rapido-v3079.js?v=3089-cursor"></script>
-<script defer src="./mostrador-v3080.js?v=3260-mostrador-faltantes"></script>
+<script defer src="./mostrador-v3080.js?v=3272-mostrador"></script>
 <script defer src="./carrito-seguro.js?v=3138-estabilidad"></script>
 <script defer src="./ticket-directo-v1.js?v=3067-folios"></script>
 <script defer src="./cobranza-entrega-v1.js?v=3109-domicilios-locales"></script>
@@ -250,7 +250,7 @@ html.nv3174-caja #catalogo{padding-top:8px}
 <script defer src="./reportes-diarios-v1.js?v=1-comparativos-caja"></script>
 <script defer src="./respaldo-datos-v1.js?v=3254-respaldo-folios"></script>
 
-<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3271-alta-confirmada',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3107c"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3271-alta-confirmada"></script><script defer src="./agregar-productos-v28-4.js?v=3271-alta-confirmada"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3272-claves',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3107c"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3271-alta-confirmada"></script><script defer src="./agregar-productos-v28-4.js?v=3271-alta-confirmada"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
 <script defer src="./inventario-integral-v29.js?v=3063-auditoria"></script>
 <script defer src="./ventas-espera-v1.js?v=3148-carlos"></script>
 <script defer src="./inventario-fisico-v298.js?v=3153-inventario-continuo"></script>
