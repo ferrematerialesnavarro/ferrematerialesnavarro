@@ -730,6 +730,18 @@ function offlineSale(x){
 function offlineEntries(){
  return Object.keys(localStorage).filter(k=>k.startsWith(OFF_PREFIX)).map(k=>({key:k,x:offlineRecord(k,JSON.parse(localStorage.getItem(k)))})).sort((a,b)=>Date.parse(a.x.job.at)-Date.parse(b.x.job.at)||a.key.localeCompare(b.key));
 }
+function checkOfflineCapacity(x){
+ const key='navarro-v3266-reserva-offline:'+x.job.jobId;
+ const sample=' '.repeat(JSON.stringify(x).length+1024);
+ try{
+  localStorage.setItem(key,sample);
+  if(localStorage.getItem(key)!==sample)throw Error('No se verificó espacio');
+ }catch{
+  throw Error('Este dispositivo no tiene espacio para otra venta sin Internet. El carrito y las ventas guardadas se conservan. Reconecta para sincronizar antes de cobrar.');
+ }finally{
+  try{localStorage.removeItem(key)}catch{}
+ }
+}
 function persistOffline(x){const k=OFF_PREFIX+x.job.jobId,raw=JSON.stringify(x);offlineRecord(k,x);localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se pudo conservar la venta en este equipo. No se vació el carrito.');}
 function offlineItems(){const out=Object.create(null);try{for(const {x} of offlineEntries()){if(x.reportAck)continue;for(const row of x.job.rows){if(row.id==='00000'||row.id==='7777000010')continue;out[row.id]=Math.round(((out[row.id]||0)+row.qty)*1000)/1000}}}catch{}return out}
 function pendingOfflineClose(){return offlineEntries().find(e=>e.x.phase==='closing')?.x||null}
@@ -771,15 +783,17 @@ async function saveOfflineCash(){
  return navigator.locks.request('navarro-offline-cierre:'+ctx.box,async()=>{
   const reserved=read(FOLIO_PENDING+ctx.box);if(acceptedPrint()||pendingOfflineClose()||(reserved.job&&!reserved.done)||read(ORDER_KEY).record?.id)throw Error('Existe un cierre o pedido anterior pendiente. No se generará una segunda venta.');
   if(Object.keys(localStorage).some(k=>k.startsWith('navarro-recuperador-v3044-pendiente:'))||localStorage.getItem('navarro-recuperador-v3044-activo'))throw Error('Termina la recuperación del presupuesto antes de cobrar sin Internet.');
-  if(offlineEntries().length>=200)throw Error('Hay 200 ventas locales pendientes. Reconecta antes de continuar.');
+  offlineEntries(); // Revisa la integridad del diario; no limita por número de ventas.
   const payment=window.NAVARRO_CAJA_EXPRES_V3?.prepararFinalizacion?.();
   const job=buildTicket(),version=saleVersion(),method=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job);
   if(payment?.method!=='cash'||method!=='cash'||job.state!=='pagado'||job.creditClientId||job.address||job.flete||$('nv-cobro-domicilio')?.checked||job.rows.some(r=>r.id==='7777000010'))throw Error('Sin Internet solo se permite efectivo de mostrador, sin domicilio ni crédito.');
   const hash=await saleHash(job,'cash','offline-cash');
+  const x={v:1,phase:'closing',box:ctx.box,deviceId:ctx.deviceId,version,hash,job,reportAck:false};
+  checkOfflineCapacity(x);
   if(!confirm('¿Confirmas que recibiste '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(job.subtotal/100)+' de esta venta en efectivo? Se guardará localmente sin imprimir y recibirá folio al reconectar.'))return;
   if(version!==saleVersion()||hash!==await saleHash(buildTicket(),'cash','offline-cash')||!offlineMode())throw Error('Cambió la venta o la conexión. Revisa el carrito.');
-  const x={v:1,phase:'closing',box:ctx.box,deviceId:ctx.deviceId,version,hash,job,reportAck:false};
-  persistOffline(x);offlineChanged();
+  try{persistOffline(x)}catch{throw Error('No se guardó el cierre local. El carrito se conserva. Si ya recibiste efectivo, no lo cobres de nuevo: reconecta y revisa la venta.');}
+  offlineChanged();
   await recoverOfflineClose(x);
  });
 }
