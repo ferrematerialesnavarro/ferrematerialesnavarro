@@ -40,6 +40,31 @@ desktopReturns.addEventListener('click',()=>{
  if(locked()||$('drawer')?.classList.contains('open')){alert('Cierra el carrito o espera a que termine la operación de caja.');return}
  returnsPreview();
 });
+// Linked teller access also exists when the mobile toolbar is out of view.
+function returnsEntry(id,container){
+ const b=el('button','Devoluciones por producto');
+ b.id=id;b.type='button';b.hidden=true;b.setAttribute('aria-haspopup','dialog');
+ if(container)container.prepend(b);
+ return b;
+}
+const mobileReturns=returnsEntry('nv3264-devoluciones-movil');
+bar.after(mobileReturns);
+const drawerReturns=returnsEntry('nv3264-devoluciones-carrito',$('drawer')?.querySelector('.drawer-bottom'));
+style.textContent+=' #nv3264-devoluciones-movil[hidden],#nv3264-devoluciones-carrito[hidden]{display:none!important}#nv3264-devoluciones-movil,#nv3264-devoluciones-carrito{min-height:44px;border:1px solid #205e40;border-radius:10px;background:#edf6ef;color:#205e40;font:750 14px system-ui;padding:8px 12px;margin:4px 0}#nv3264-devoluciones-carrito{width:100%}#nv3264-devoluciones-movil{margin:5px 10px 8px}html.nv3073-cart-open #nv3264-devoluciones-movil,body.nav-scan-open #nv3264-devoluciones-movil{display:none!important}';
+function openMobileReturn(fromCart){
+ if(!phone()||!linked())return;
+ const drawer=$('drawer');
+ if(locked()){alert('Cierra la ventana abierta o espera a que termine la operación de caja.');return}
+ if(fromCart){
+  const close=$('cart-close');
+  if(!drawer?.classList.contains('open')||!close||close.disabled)return;
+  close.click(); // The regular close action preserves every cart line.
+ }
+ if(drawer?.classList.contains('open'))return;
+ returnsPreview();
+}
+mobileReturns.addEventListener('click',()=>openMobileReturn(false));
+drawerReturns.addEventListener('click',()=>openMobileReturn(true));
 const top=el('div',null,bar);top.className='nv3097-top';el('span','Atajos rápidos · Caja vinculada',top);
 const grid=el('div',null,bar);grid.className='nv3097-grid';
 const help=el('p','Mantén presionada una tarjeta para ver sus acciones.',bar);help.style.cssText='font:12px/1.4 system-ui;margin:5px 7px 1px;color:#e1f3e5';
@@ -185,6 +210,8 @@ window.addEventListener('click',e=>{
 let lastFixed=false;
 function refresh(){
  desktopReturns.hidden=phone()||!linked();
+ mobileReturns.hidden=!phone()||!linked()||(permitted()&&!root.classList.contains('nv3097-keyboard'));
+ drawerReturns.hidden=!phone()||!linked();
  const allow=permitted(),was=root.classList.contains('nv3097-trial');root.classList.toggle('nv3097-trial',allow);bar.hidden=!allow;
  if(!allow){barPay.hidden=true;bottomPay.hidden=true;root.classList.remove('nv3222-has-pay');root.classList.remove('nv3118-fixed');bottom.hidden=true;lastFixed=false;if(hold?.key!=='product'||!productReady(hold.id))cancelHold();if(guard?.key!=='product'||!findCard(guard.id)?.querySelector('[data-nv3095-field],[data-nv3041-price]'))guard=null;if(!menuCardId||!findCard(menuCardId)?.querySelector('[data-nv3095-field],[data-nv3041-price]'))closeMenu(false);if(was)window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.();return}
  returnsBar.hidden=false;
@@ -194,12 +221,12 @@ function refresh(){
  const n=api()?.count?.()||0;barPay.hidden=!n||fixed();bottomPay.hidden=!n||!fixed();root.classList.toggle('nv3222-has-pay',n>0);const aria='Abrir carrito, '+n+' unidades, '+value;if(cartBtn.getAttribute('aria-label')!==aria)cartBtn.setAttribute('aria-label',aria);
  const shortValue=bottomMoney.format((api()?.subtotal?.()||0)/100);if(bottomAmount.textContent!==shortValue)bottomAmount.textContent=shortValue;const cartLabel='Abrir carrito, subtotal '+value;if(bottomCart.getAttribute('aria-label')!==cartLabel)bottomCart.setAttribute('aria-label',cartLabel);
 }
-function viewport(){const v=window.visualViewport;root.classList.toggle('nv3097-keyboard',!!v&&window.innerHeight-v.height>140)}
+function viewport(){const v=window.visualViewport;root.classList.toggle('nv3097-keyboard',!!v&&window.innerHeight-v.height>140);refresh()}
 mobile.addEventListener?.('change',refresh);fixedMedia.addEventListener?.('change',()=>{refresh();window.NAVARRO_TARJETAS_MOVIL_V3118?.refresh?.()});window.visualViewport?.addEventListener('resize',viewport);
 window.addEventListener('navarro:cart-updated-v3079',refresh);window.addEventListener('navarro:stock-refresh',refresh);window.addEventListener('pageshow',refresh);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelHold();guard=null;closeMenu()}else refresh()});
 const productHost=$('products');let cardFrame=0;if(productHost)new MutationObserver(()=>{if(!cardFrame)cardFrame=requestAnimationFrame(()=>{cardFrame=0;syncCardQuantities()})}).observe(productHost,{childList:true});
 $('nv3103-loading')?.remove();bar.dataset.ready='1';
-setInterval(()=>{if(!document.hidden)refresh()},1500);refresh();viewport();
+setInterval(()=>{if(!document.hidden)refresh()},1500);viewport();
 window.NAVARRO_ATAJOS_PRUEBA_V3097=Object.freeze({active:()=>active(),version:3222});
 })();
