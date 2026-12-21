@@ -120,7 +120,7 @@ function mount(o){
   const duplicateRequested=submitter===duplicate||submitter?.id==='nv3132-alta-duplicate';
   return {c,s,n,duplicate:duplicateRequested,next:duplicateRequested||submitter===next||queue.length>0,key:active};
  }
- function saved(x,data){let note=x.published?'✓ Disponible para cobrar en esta caja. Enviado a publicación.':'✓ Disponible para cobrar en esta caja. Publicación para clientes pendiente.';
+ function saved(x,data){let note=x.displayReady===false?'✓ Guardado en Windows. Actualizando la ficha en esta caja.':x.published?'✓ Disponible para cobrar en esta caja. Enviado a publicación.':'✓ Disponible para cobrar en esta caja. Publicación para clientes pendiente.';
   if(!valid()||active!==data.key){o.state.textContent=note+' La caja cambió. Verifica el registro.';return}
   if(data.c!==null||data.s||data.n){try{if(window.NAVARRO_COMPRAS_V3042?.altaPrivada?.(x.code,data.c,data.s,data.n,data.key)!==true)throw Error('Servicio privado no disponible.')}catch(e){const kept=put(active+':private-pending:'+x.code,{code:x.code,c:data.c,s:data.s,n:data.n,at:new Date().toISOString()});note+=' Costo/proveedor no guardado: '+(e?.message||'error privado')+(kept?' · Datos conservados en esta caja; reintenta desde Historial de altas.':' · No se pudo conservar el costo; regístralo manualmente en Compras.');}}
   countSaved(x.code);
@@ -136,7 +136,7 @@ function mount(o){
   }else if(data.next){f.elements.cat.value=x.cat;f.elements.unit.value=x.unit;supplier.value=data.s;queue=remaining;if(queue.length)f.elements.name.value=queue.shift();showQueue();o.mask.querySelector('#nv23-panel').scrollTop=0;queueMicrotask(()=>persist())}
   else{history.open=true;history.scrollIntoView({block:'nearest'})}
   paintRecent();if(history.open)renderHistory();o.state.textContent=note;
-  if(!data.next){const shortcut=btn('Ver producto para cobrar',rows,()=>go(x.code));shortcut.style.cssText='display:block;width:100%;background:#205e40;color:white;font-weight:800';rows.prepend(shortcut);}
+  if(!data.next&&x.displayReady!==false){const shortcut=btn('Ver producto para cobrar',rows,()=>go(x.code));shortcut.style.cssText='display:block;width:100%;background:#205e40;color:white;font-weight:800';rows.prepend(shortcut);}
   return {show:!data.next};
  }
  f.addEventListener('keydown',e=>{
