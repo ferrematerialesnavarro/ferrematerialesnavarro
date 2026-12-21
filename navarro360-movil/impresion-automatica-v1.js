@@ -719,8 +719,17 @@ async function prepareOfflineGrant(){
   localStorage.setItem(OFF_GRANT,JSON.stringify(grant));
  }catch{}finally{offGrantBusy=false;paintOfflineQueue()}
 }
+// Efectivo ya recibido: misma venta y folio, sin generar un segundo pedido.
+function validateOfflineDelivery(job, delivery){
+ const address=job.address??'',phone=job.phone??'';
+ if(typeof address!=='string'||address.length>260||typeof phone!=='string'||(phone&&!/^[+()\d\s.\-]{5,30}$/.test(phone)))throw Error('Revisa la dirección y el teléfono de entrega.');
+ if(delivery&&(!address.trim()||address==='RECOGER EN SUCURSAL'))throw Error('Escribe la dirección de entrega antes de guardar la venta.');
+ if(!delivery&&(address||phone||job.flete))throw Error('Confirma el domicilio antes de guardar la venta con flete.');
+ if(job.rows.some(r=>r.id==='7777000010'))throw Error('Para guardar sin Internet, configura el flete en Domicilio en lugar de agregarlo como producto.');
+}
 function offlineRecord(key,x){
- if(!x||x.v!==1||key!==OFF_PREFIX+x.job?.jobId||!['closing','ready'].includes(x.phase)||typeof x.version!=='string'||typeof x.hash!=='string'||!FOLIO_BOXES.includes(x.box)||typeof x.deviceId!=='string'||x.job.state!=='pagado'||x.job.address||x.job.flete||x.job.creditClientId||x.job.rows?.some(r=>r.id==='7777000010')||x.job.folio&&!/^[0-9]{4,12}$/.test(x.job.folio))throw Error('Registro offline inválido: '+key);
+ if(!x||x.v!==1||key!==OFF_PREFIX+x.job?.jobId||!['closing','ready'].includes(x.phase)||typeof x.version!=='string'||typeof x.hash!=='string'||!FOLIO_BOXES.includes(x.box)||typeof x.deviceId!=='string'||x.job.state!=='pagado'||x.job.creditClientId||!Array.isArray(x.job.rows)||(x.delivery!==undefined&&x.delivery!==true)||x.job.folio&&!/^[0-9]{4,12}$/.test(x.job.folio))throw Error('Registro offline inválido: '+key);
+ validateOfflineDelivery(x.job,x.delivery===true);
  const sale=offlineSale(x);if(!validQueuedSale(sale,REPORT_PREFIX+sale.id,REPORT_PREFIX))throw Error('Importes offline inválidos: '+key);
  return x;
 }
@@ -786,11 +795,13 @@ async function saveOfflineCash(){
   offlineEntries(); // Revisa la integridad del diario; no limita por número de ventas.
   const payment=window.NAVARRO_CAJA_EXPRES_V3?.prepararFinalizacion?.();
   const job=buildTicket(),version=saleVersion(),method=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job);
-  if(payment?.method!=='cash'||method!=='cash'||job.state!=='pagado'||job.creditClientId||job.address||job.flete||$('nv-cobro-domicilio')?.checked||job.rows.some(r=>r.id==='7777000010'))throw Error('Sin Internet solo se permite efectivo de mostrador, sin domicilio ni crédito.');
+  const delivery=!!$('nv-cobro-domicilio')?.checked||!!job.address;
+  if(payment?.method!=='cash'||method!=='cash'||job.state!=='pagado'||job.creditClientId)throw Error('Sin Internet solo se permite efectivo ya recibido. Para crédito, tarjeta o cobro al entregar, recupera la conexión.');
+  validateOfflineDelivery(job,delivery);
   const hash=await saleHash(job,'cash','offline-cash');
-  const x={v:1,phase:'closing',box:ctx.box,deviceId:ctx.deviceId,version,hash,job,reportAck:false};
+  const x={v:1,phase:'closing',box:ctx.box,deviceId:ctx.deviceId,version,hash,job,...(delivery?{delivery:true}:{}),reportAck:false};
   checkOfflineCapacity(x);
-  if(!confirm('¿Confirmas que recibiste '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(job.subtotal/100)+' de esta venta en efectivo? Se guardará localmente sin imprimir y recibirá folio al reconectar.'))return;
+  if(!confirm('¿Confirmas que recibiste '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((job.subtotal+job.flete)/100)+' de esta venta en efectivo'+(delivery?' a domicilio':'')+'? Se guardará localmente sin imprimir y recibirá folio al reconectar.'))return;
   if(version!==saleVersion()||hash!==await saleHash(buildTicket(),'cash','offline-cash')||!offlineMode())throw Error('Cambió la venta o la conexión. Revisa el carrito.');
   try{persistOffline(x)}catch{throw Error('No se guardó el cierre local. El carrito se conserva. Si ya recibiste efectivo, no lo cobres de nuevo: reconecta y revisa la venta.');}
   offlineChanged();
