@@ -846,14 +846,18 @@ function persistReturn(key,value){
 async function stageReturn(rows){
  const ctx=folioContext();if(!ctx)throw Error('Vincula esta caja.');
  if(!navigator.locks)throw Error('Abre NAVARRO en un navegador actualizado para aplicar la devolución.');
- const key=returnKey(ctx),prior=storedReturn(key);
- if(prior)throw Error('Ya hay una devolución pendiente en esta caja.');
- const ready=await returnPost(ctx,{action:'check'});
- if(!ready.cartReady||!ready.byProductReady||ready.box!==ctx.box)throw Error('La recepción de devoluciones está desactivada.');
- buildTicket();
- persistReturn(key,{id:crypto.randomUUID(),rows,version:saleVersion()});
- window.dispatchEvent(new Event('navarro:devolucion-carrito'));
- status('Devolución preparada. Finaliza el carrito para confirmar el importe.',false);
+ const key=returnKey(ctx);
+ return navigator.locks.request(key,{ifAvailable:true},async lock=>{
+  if(!lock)throw Error('La devolución se está preparando en otra pestaña.');
+  if(storedReturn(key))throw Error('Ya hay una devolución pendiente en esta caja.');
+  requireNoOfflineClose();
+  if(!Array.isArray(rows)||!rows.length)throw Error('Agrega un producto a la devolución.');
+  const ready=await returnPost(ctx,{action:'check'});
+  if(!ready.cartReady||!ready.byProductReady||ready.box!==ctx.box)throw Error('La recepción de devoluciones está desactivada.');
+  persistReturn(key,{id:crypto.randomUUID(),rows,cartLater:true});
+  window.dispatchEvent(new Event('navarro:devolucion-carrito'));
+  status('Saldo a favor preparado. Agrega los productos de la compra y finaliza el carrito.',false);
+ });
 }
 function pendingReturn(){
  if(!Object.keys(localStorage).some(k=>k.startsWith('navarro-devolucion-v3157:')))return null;
@@ -861,7 +865,8 @@ function pendingReturn(){
 }
 function returnCartTotals(gross){
  const draft=pendingReturn();if(!draft)return null;
- if(!Number.isSafeInteger(gross)||gross<=0||draft.version!==saleVersion())throw Error('Cambió el carrito. Revisa o descarta la devolución preparada antes de cobrar.');
+ if(!Number.isSafeInteger(gross)||gross<0)throw Error('Importe de compra inválido.');
+ if((draft.request||!draft.cartLater)&&draft.version!==saleVersion())throw Error(draft.request?'Hay una operación por recuperar. No vuelvas a cobrar.':'Cambió el carrito. Revisa o descarta la devolución preparada antes de cobrar.');
  const total=draft.rows.reduce((n,r)=>n+Math.round(r.qtyMilli*r.unitCents/1000),0);
  if(!Number.isSafeInteger(total)||total<=0)throw Error('No se confirmó el descuento de devolución.');
  const applied=Math.min(gross,total),net=gross-applied,refund=total-applied;
@@ -869,7 +874,7 @@ function returnCartTotals(gross){
   const {operation,confirmation}=draft.request;
   if(operation.sale.expectedGross!==gross||confirmation.receivedCents!==net||confirmation.refundCents!==refund)throw Error('El folio está pendiente; no vuelvas a cobrar.');
  }
- return {gross,total,applied,net,refund};
+ return {gross,total,applied,net,refund:gross?refund:0,waitingForPurchase:gross===0};
 }
 async function finishReturn(print){
  if(!navigator.locks)throw Error('Esta caja requiere un navegador con bloqueo de cobros entre pestañas.');
@@ -891,7 +896,7 @@ async function submitReturn(print){
  if(acceptedPrint()||offSync)throw Error('Resuelve primero el cierre pendiente de la caja.');
  requireNoOfflineClose();
  if(!draft.request){
-   if(draft.version!==saleVersion())throw Error('Cambió el carrito. Descarta la devolución y vuelve a prepararla.');
+   if(!draft.cartLater&&draft.version!==saleVersion())throw Error('Cambió el carrito. Descarta la devolución y vuelve a prepararla.');
    window.NAVARRO_CAJA_EXPRES_V3.prepararFinalizacion();
    const job=buildTicket(),method=window.NAVARRO_CAJA_EXPRES_V3.metodoConfirmado(job);
    if(job.state!=='pagado'||!['cash','card','transfer'].includes(method)||job.address||job.flete||job.creditClientId||$('nv-cobro-domicilio')?.checked)throw Error('La devolución requiere una compra pagada de mostrador.');
@@ -900,12 +905,16 @@ async function submitReturn(print){
      if(r.special||Math.abs(qtyMilli-r.qty*1000)>0.000001||Math.round(qtyMilli*r.unit/1000)!==r.total)throw Error('Importe o cantidad incompatible.');
      return {code:r.id,name:r.name,qtyMilli,unitCents:r.unit};
    });
-   const {gross,net,refund}=returnCartTotals(job.subtotal+job.flete);
+   if(!job.rows.length)throw Error('Agrega productos de la nueva compra para aplicar el saldo a favor.');
+   const version=saleVersion();
+   const {gross,net,refund,waitingForPurchase}=returnCartTotals(job.subtotal+job.flete);
+   if(waitingForPurchase)throw Error('Agrega productos de la nueva compra para aplicar el saldo a favor.');
    const operation={id:draft.id,mode:'cart',rows:draft.rows,sale:{method,flete:job.flete,rows,expectedGross:gross,expectedNet:net,expectedRefund:refund,acceptExcess:refund>0}};
    await validateReturnQuote(ctx,operation,net,refund);
-   if(draft.version!==saleVersion())throw Error('Cambió el carrito durante la validación. No confirmes el cobro.');
+   if(version!==saleVersion())throw Error('Cambió el carrito durante la validación. No confirmes el cobro.');
    if(!window.confirm('Confirma una sola vez el movimiento en caja. Cobrado: '+amount(net)+'. Devuelto en efectivo: '+amount(refund)+'.'))return;
-   draft.job=job;draft.print=print;
+   if(version!==saleVersion())throw Error('Cambió el carrito durante la confirmación. Revisa los importes antes de volver a intentar.');
+   draft.version=version;draft.job=job;draft.print=print;
    draft.request={action:'commit',operation,confirmation:{confirmed:true,receivedCents:net,refundCents:refund}};
    persistReturn(key,draft);
  }
@@ -978,7 +987,23 @@ async function cashReturn(rows){
 window.NAVARRO_DEVOLUCION_CARRITO=Object.freeze({
  preparar:stageReturn,efectivo:cashReturn,totalesCarrito:returnCartTotals,
  async comprobar(){const ctx=folioContext();if(!ctx)throw Error('Vincula esta caja primero.');return returnPost(ctx,{action:'check'});},
- descartar(){const ctx=folioContext();if(!ctx)return;const key=returnKey(ctx),d=storedReturn(key);if(d?.request)throw Error('Movimiento enviado. Reintenta para recuperar el mismo folio.');localStorage.removeItem(key);window.dispatchEvent(new Event('navarro:devolucion-carrito'));}
+ estadoPreparado(){
+  const d=pendingReturn();if(!d)return null;
+  const total=d.rows.reduce((n,r)=>n+Math.round(r.qtyMilli*r.unitCents/1000),0);
+  return {total,porRecuperar:!!d.request};
+ },
+ async descartar(){
+  const ctx=folioContext();if(!ctx)return;
+  if(!navigator.locks)throw Error('Abre NAVARRO en un navegador actualizado.');
+  const key=returnKey(ctx);
+  return navigator.locks.request(key,{ifAvailable:true},lock=>{
+   if(!lock)throw Error('La devolución está en proceso en otra pestaña.');
+   const d=storedReturn(key);
+   if(d?.request)throw Error('Movimiento enviado. Reintenta para recuperar el mismo folio.');
+   localStorage.removeItem(key);
+   window.dispatchEvent(new Event('navarro:devolucion-carrito'));
+  });
+ }
 });
 
 async function finishWithoutPrint(){

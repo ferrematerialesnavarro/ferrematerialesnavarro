@@ -83,7 +83,7 @@ function quote(){
  if(!Number.isSafeInteger(fee)||![0,5000].includes(fee))throw Error('Flete incorrecto. Revisa tu venta.');
  const entries=Object.entries(read(CART)),db=mapCatalog();
  const cl=read(CLAVOS),im=read(IMPORTES),ov=read(PRECIOS);
- if(!entries.length){window.NAVARRO_DEVOLUCION_CARRITO?.totalesCarrito?.(0);return {subtotal:0,flete:0,total:0,count:0};}
+ if(!entries.length)return {subtotal:0,flete:0,total:0,count:0,exchange:!esInvitado()?window.NAVARRO_DEVOLUCION_CARRITO?.totalesCarrito?.(0):null};
  if(entries.length>100)throw Error('Revisa el carrito: tiene más de 100 productos.');
  const rows=[];
  let subtotal=0,hasFreight=false;
@@ -433,6 +433,7 @@ function prepareFinalPayment(){
  const q=quote(),state=$('nv-ticket-status'),cash=$('nv-ce-v2-cash');
  if(!state)throw Error('No se encontró el estado del ticket.');
  const method=view.method.value||'cash';
+ if(q.exchange?.waitingForPurchase)throw Error('Agrega productos de la nueva compra para aplicar el saldo a favor.');
  if(q.exchange&&!['cash','card','transfer'].includes(method))throw Error('La devolución al carrito requiere efectivo, tarjeta o transferencia de mostrador.');
  const result=resolvePayment(method,esInvitado(),q.total,cashAuto?'':cash.value,!!q.exchange);
  if(method==='credit'&&!esInvitado()&&typeof window.NAVARRO_CLIENTES_V299?.bindCheckout!=='function')throw Error('El módulo de clientes no está disponible. No se puede finalizar el crédito.');
@@ -652,6 +653,32 @@ function mount(){
   }
  });
  const cart=$('cart-items');
+ const returnBanner=document.createElement('aside');
+ returnBanner.hidden=true;
+ returnBanner.style.cssText='margin:0 0 10px;padding:12px;border:1px solid #8ab69a;border-radius:10px;background:#eaf5ee;color:#174f33;font-size:14px';
+ const returnText=document.createElement('div');returnText.setAttribute('role','status');
+ const removeReturn=document.createElement('button');removeReturn.type='button';removeReturn.textContent='Quitar saldo del carrito';
+ removeReturn.className='nv3181-return-remove';removeReturn.style.cssText='margin-top:6px;min-height:44px;color:#174f33';
+ returnBanner.append(returnText,removeReturn);cart?.before(returnBanner);
+ removeReturn.onclick=async()=>{
+  removeReturn.disabled=true;
+  try{await window.NAVARRO_DEVOLUCION_CARRITO?.descartar?.();}
+  catch(e){returnText.textContent=e.message}
+  finally{removeReturn.disabled=false}
+ };
+ function showPreparedReturn(has){
+  let state=null;
+  if(!esInvitado()){
+   try{state=window.NAVARRO_DEVOLUCION_CARRITO?.estadoPreparado?.()}catch(e){
+    returnBanner.hidden=false;removeReturn.hidden=true;returnText.textContent=e.message;return;
+   }
+  }
+  returnBanner.hidden=!state;removeReturn.hidden=!state||state.porRecuperar;
+  if(!state){returnText.textContent='';return}
+  const message=state.porRecuperar?'Devolución pendiente de recuperar. No vuelvas a cobrar.':
+    'Saldo a favor: '+money(state.total)+(has?' · Se aplica al finalizar la compra.':' · Agrega productos para aplicarlo.');
+  if(returnText.textContent!==message)returnText.textContent=message;
+ }
  const confirmCart=$('nv-confirmar-carrito');
  const deliveryPanel=$('nv-cobro-panel');
  if(confirmCart && deliveryPanel)deliveryPanel.after(confirmCart);
@@ -660,6 +687,7 @@ function mount(){
  function syncConfirmCart(){
   const has=Object.values(read(CART)).some(qty=>Number(qty)>0);
   details.hidden=!has;
+  showPreparedReturn(has);
   if(!has){resetOnNewSale();return}
   render();
  }
@@ -675,8 +703,9 @@ function mount(){
  document.addEventListener('click',e=>{
   if(e.target?.closest?.('#clear-cart'))setTimeout(()=>{if(!Object.keys(read(CART)).length){resetOnNewSale();syncConfirmCart()}},60);
  },true);
- window.addEventListener('storage',e=>{if(!e.key||[CART,CLAVOS,IMPORTES,PRECIOS].includes(e.key))syncConfirmCart()});
+ window.addEventListener('storage',e=>{if(!e.key||([CART,CLAVOS,IMPORTES,PRECIOS].includes(e.key)||e.key.startsWith('navarro-devolucion-v3157:')))syncConfirmCart()});
  window.addEventListener('pageshow',syncConfirmCart);
+ document.addEventListener('click',e=>{if(e.target?.closest('#cart-top,#floating-cart,#mobile-cart-open'))syncConfirmCart()},true);
  window.addEventListener('navarro:devolucion-carrito',()=>{cashAuto=true;paymentConfirmation=null;syncConfirmCart()});
  let lastSaleSignature='';
  setInterval(()=>{if(details.hidden)return;const now=[...([CART,CLAVOS,IMPORTES,PRECIOS].map(k=>localStorage.getItem(k)||'')),$('nv-cobro-flete')?.checked,$('nv-cobro-domicilio')?.checked,esInvitado()].join('|');if(now!==lastSaleSignature){lastSaleSignature=now;render()}},750);
