@@ -888,6 +888,13 @@ async function validateReturnQuote(ctx,operation,receivedCents,refundCents){
  const result=await returnPost(ctx,{action:'validate',operation});
  if(result.version!==3157||result.id!==operation.id||result.mode!==operation.mode||result.netCents!==receivedCents||result.refundCents!==refundCents)
   throw Error('No se confirmaron los importes. No hagas movimientos de dinero todavía.');
+ return Array.isArray(result.stockWarnings)?result.stockWarnings:[];
+}
+function returnStockNotice(rows,warnings){
+ const products=new Map(rows.map(row=>[row.code,row.name]));
+ const lines=warnings.filter(w=>products.has(w?.code)&&Number.isFinite(w.registeredQty)&&Number.isFinite(w.requestedQty)&&w.registeredQty<w.requestedQty)
+   .map(w=>products.get(w.code)+': stock registrado '+w.registeredQty+', venta '+w.requestedQty);
+ return lines.length?'Aviso: stock en cero o insuficiente según el inventario.\n'+lines.slice(0,5).join('\n')+(lines.length>5?'\nY '+(lines.length-5)+' productos más.':'')+'\nSi tienes la mercancía físicamente, puedes continuar.\n\n':'';
 }
 async function submitReturn(print){
  const ctx=folioContext(),key=returnKey(ctx),draft=storedReturn(key);
@@ -910,9 +917,9 @@ async function submitReturn(print){
    const {gross,net,refund,waitingForPurchase}=returnCartTotals(job.subtotal+job.flete);
    if(waitingForPurchase)throw Error('Agrega productos de la nueva compra para aplicar el saldo a favor.');
    const operation={id:draft.id,mode:'cart',rows:draft.rows,sale:{method,flete:job.flete,rows,expectedGross:gross,expectedNet:net,expectedRefund:refund,acceptExcess:refund>0}};
-   await validateReturnQuote(ctx,operation,net,refund);
+   const stockWarnings=await validateReturnQuote(ctx,operation,net,refund);
    if(version!==saleVersion())throw Error('Cambió el carrito durante la validación. No confirmes el cobro.');
-   if(!window.confirm('Confirma una sola vez el movimiento en caja. Cobrado: '+amount(net)+'. Devuelto en efectivo: '+amount(refund)+'.'))return;
+   if(!window.confirm(returnStockNotice(rows,stockWarnings)+'Confirma una sola vez el movimiento en caja. Cobrado: '+amount(net)+'. Devuelto en efectivo: '+amount(refund)+'.'))return;
    if(version!==saleVersion())throw Error('Cambió el carrito durante la confirmación. Revisa los importes antes de volver a intentar.');
    draft.version=version;draft.job=job;draft.print=print;
    draft.request={action:'commit',operation,confirmation:{confirmed:true,receivedCents:net,refundCents:refund}};
