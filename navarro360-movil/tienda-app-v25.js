@@ -443,13 +443,15 @@ function prioritizeScanCard(active){
 // Keep the original interactive cards and their listeners. On phones the desktop search
 // container is hidden; put results under the visible mobile search before the admin links.
 const mobileResultsMedia=matchMedia('(max-width:700px)');
-let mobileResultHome=null;
+let mobileResultHome=null,mobileResultObserver=null;
 function placeMobileResults(active,hasCards){
  const panel=q('#nv3275-mobile-results'),heading=q('#listing-title')?.closest('.listing-head');
  const host=q('#products'),more=q('#search-more-wrap'),empty=q('#no-results');
- if(!panel||!heading||!host||!more||!empty)return false;
+ const wrap=q('#search-mobile')?.closest('.mobile-search-wrap');
+ if(!panel||!heading||!host||!more||!empty||!wrap?.parentElement)return false;
  const nodes=[heading,host,more,empty];
  if(!active){
+  mobileResultObserver?.disconnect();mobileResultObserver=null;
   if(mobileResultHome){
    mobileResultHome.forEach((mark,i)=>mark.replaceWith(nodes[i]));
    if(catalogSearchNotice)empty.after(catalogSearchNotice);
@@ -463,6 +465,16 @@ function placeMobileResults(active,hasCards){
  }
  if(catalogSearchNotice&&catalogSearchNotice.parentNode!==panel)panel.append(catalogSearchNotice);
  panel.dataset.cards=hasCards?'yes':'no';panel.hidden=false;
+ const stayBelowSearch=()=>{
+  if(!panel.hidden&&wrap.nextElementSibling!==panel)wrap.after(panel);
+ };
+ stayBelowSearch();
+ // The administration shortcut is also inserted after the search asynchronously
+ // when Windows identifies the linked box. It belongs below the search results.
+ if(!mobileResultObserver){
+  mobileResultObserver=new MutationObserver(stayBelowSearch);
+  mobileResultObserver.observe(wrap.parentElement,{childList:true});
+ }
  return true;
 }
 function revealMobileResults(){
