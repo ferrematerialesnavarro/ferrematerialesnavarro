@@ -973,7 +973,15 @@ async function submitReturn(print){
  window.dispatchEvent(new Event('navarro:devolucion-carrito'));
  status('Devolución confirmada · Folio '+ack.folio+' · Cobrado '+amount(ack.ticket.netCents),false);
 }
-async function cashReturn(rows){
+async function cashReturn(rows,ui={}){
+ const progress=stage=>{try{ui.onProgress?.(stage)}catch{}};
+ const confirmCash=async info=>{
+  // The return form provides its own visible confirmation inside its containing dialog.
+  // Never depend on a native browser prompt after an asynchronous quote.
+  if(typeof ui.confirm!=='function')throw Error('Cierra y vuelve a abrir Devoluciones para confirmar en pantalla.');
+  if(ui.signal?.aborted)return false;
+  return (await ui.confirm(info))===true&&!ui.signal?.aborted;
+ };
  const ctx=folioContext();
  if(!ctx||!navigator.locks)throw Error('Vincula la caja para devolver efectivo.');
  const key='navarro-efectivo-v3157:'+ctx.deviceId+':'+ctx.box;
@@ -981,8 +989,10 @@ async function cashReturn(rows){
   if(!lock)throw Error('Otra pestaña está confirmando la devolución.');
   let request=JSON.parse(localStorage.getItem(key)||'null');
   if(!request){
+   if(ui.signal?.aborted)return null;
    if(acceptedPrint()||offSync||pendingReturn())throw Error('Resuelve el movimiento pendiente antes de devolver efectivo.');
    requireNoOfflineClose();
+   progress('checking');
    const state=await returnPost(ctx,{action:'check'});
    if(!state.cashReady||state.box!==ctx.box)throw Error('La recepción de efectivo está desactivada.');
    if(!state.byProductReady&&!(ctx.box==='COMPUTADORA'&&state.pilot))throw Error('Devoluciones reales aún no están habilitadas en esta caja.');
@@ -992,18 +1002,28 @@ async function cashReturn(rows){
    if(state.pilot&&(rows.length!==1||rows[0].code!==state.pilot.code||rows[0].qtyMilli!==state.pilot.qtyMilli||
      rows[0].unitCents!==state.pilot.unitCents||rows[0].restore!==true))throw Error('Primera prueba: solo 1 kg de cemento gris de $8, en buen estado.');
    const operation={id:state.pilot?.id||crypto.randomUUID(),mode:'cash',rows};
+   progress('validating');
    await validateReturnQuote(ctx,operation,0,total);
-   if(!window.confirm('¿Confirmas que devolviste '+(total/100).toLocaleString('es-MX',{style:'currency',currency:'MXN'})+' en efectivo?'))return null;
+   if(!await confirmCash({type:'cash',totalCents:total}))return null;
+   if(folioContext()?.deviceId!==ctx.deviceId||folioContext()?.box!==ctx.box)throw Error('La caja cambió. Abre la caja original antes de confirmar.');
    request={action:'commit',operation,confirmation:{confirmed:true,receivedCents:0,refundCents:total}};
    persistReturn(key,request);
   }
-  const ack=await returnPost(ctx,{action:request.action,operation:request.operation,confirmation:request.confirmation});
+  if(ui.signal?.aborted)return null;
+  progress('recording');
+  let ack;
+  try{ack=await returnPost(ctx,{action:request.action,operation:request.operation,confirmation:request.confirmation});}
+  catch(err){
+   const detail=err?.name==='TimeoutError'||err?.name==='AbortError'?'':(err?.message?' '+err.message:'');
+   throw Error('No se confirmó el registro.'+detail+' Recupera esta misma devolución sin volver a entregar dinero.');
+  }
   if(ack.id!==request.operation.id||ack.caja!==ctx.box||ack.refundCents!==request.confirmation.refundCents||!/^\d{4,12}$/.test(ack.folio||''))throw Error('Revisa el acuse antes de otra devolución.');
   if(ack.folioPending)throw Error('Conserva el folio '+ack.folio+'. El dinero ya se registró; recupera el mismo folio sin volver a devolver efectivo.');
   persistReturn('navarro-comprobante-v3157:'+ack.id,ack);
   if(request.printReview===true){
-   if(!window.confirm('El folio '+ack.folio+' ya está registrado. Si revisaste el papel, ¿cerrar sin volver a imprimir ni devolver efectivo?'))return null;
+   if(!await confirmCash({type:'receipt',folio:ack.folio,totalCents:ack.refundCents}))return null;
   }else{
+   progress('printing');
    try{
     const print=await returnPost(ctx,{id:ack.id},true);
     if(print.id!==ack.id||print.folio!==ack.folio||print.queued!==true||print.recorded!==false)throw Error('Impresión no confirmada');
@@ -1018,6 +1038,10 @@ async function cashReturn(rows){
 }
 window.NAVARRO_DEVOLUCION_CARRITO=Object.freeze({
  preparar:stageReturn,efectivo:cashReturn,totalesCarrito:returnCartTotals,
+ efectivoPorRecuperar(){
+  const ctx=folioContext();
+  return !!(ctx&&localStorage.getItem('navarro-efectivo-v3157:'+ctx.deviceId+':'+ctx.box));
+ },
  async comprobar(){const ctx=folioContext();if(!ctx)throw Error('Vincula esta caja primero.');return returnPost(ctx,{action:'check'});},
  estadoPreparado(){
   const d=pendingReturn();if(!d)return null;

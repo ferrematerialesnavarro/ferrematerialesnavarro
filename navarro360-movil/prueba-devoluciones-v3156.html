@@ -1,5 +1,5 @@
 <!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NAVARRO 360 · Devoluciones (prueba)</title><style>
-*{box-sizing:border-box}body{margin:0;background:#eef3f0;color:#112a22;font:16px system-ui}header{padding:18px;background:#071a39;color:white;font-weight:800}main{max-width:650px;margin:auto;padding:14px}section{background:white;padding:15px;border-radius:14px;margin-bottom:12px;box-shadow:0 2px 9px #10201012}h1,h2,p{margin:0 0 12px}h2{font-size:18px}label{display:block;margin:8px 0;font-weight:600}input,select,button{font:inherit;padding:12px;min-height:46px;border:1px solid #b5c7bd;border-radius:9px}input:not([type=checkbox]),select{width:100%;margin-top:4px}button{background:#17643e;color:white;font-weight:700;cursor:pointer}button.secondary{background:white;color:#17643e}.results button{display:block;width:100%;margin:5px 0;text-align:left;background:white;color:#153e30}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}small{display:block;color:#58685e}.warning{background:#fff3d8;color:#6a4600;padding:12px;border-radius:10px;margin-bottom:12px}.line{border-bottom:1px solid #ddd;padding:10px 0}.total{font-size:26px;color:#17643e;font-weight:800}.searchbox{display:flex;align-items:center;gap:7px}.searchbox input{flex:1;min-width:0}.searchbox button{flex:0 0 46px;margin-top:4px}.results{max-height:45dvh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.results button small{margin-top:4px}#searchInfo{margin:7px 0;min-height:1em}[hidden]{display:none!important}.wide{width:100%}#status{color:#8a351b}</style><header>NAVARRO 360 · DEVOLUCIONES <a href="./index.html" id="back" style="color:white;float:right;font-size:13px">Volver a tienda</a></header><main><div class="warning"><strong id="return-mode-label">CONSULTA SIN REGISTRAR MOVIMIENTOS</strong><br>Usa el catálogo principal al abrir desde la caja; el acceso directo utiliza una copia base. No confirma existencias en vivo. No modifica inventario, ventas ni dinero. El importe del carrito, si se abre desde la caja, se toma únicamente como referencia.</div><section><h2>1. Busca el producto</h2><label>Nombre o código de barras<div class="searchbox"><input id="return-search" type="search" placeholder="Buscar producto o código" autocomplete="off" enterkeyhint="search"><button type="button" id="clearSearch" class="secondary" aria-label="Limpiar búsqueda" hidden>✕</button></div></label><small id="searchInfo" role="status" aria-live="polite"></small><div id="results" class="results"></div><p id="selected">Ningún producto seleccionado</p><div class="grid"><label>Cantidad<input id="qty" inputmode="decimal" value="1"></label><label>Precio devolución ($)<input id="price" inputmode="decimal"></label></div><label><input type="checkbox" id="restore" checked> Restaurar stock (producto en buen estado)</label><button id="add" class="wide">Agregar a devolución</button><button id="clearSelection" class="secondary wide" hidden>Quitar selección</button></section><section><h2>2. Productos devueltos</h2><div id="rows"></div><div class="total" id="total">$0.00</div></section><section><h2>3. Aplicar devolución</h2><label>Forma<select id="mode"><option value="cart">Aplicar a compra actual</option><option value="cash">Devolver dinero</option></select></label><label id="saleLabel">Total de compra para simular ($)<input id="sale" inputmode="decimal" value="670"></label><div id="summary"></div><button id="simulate" class="wide">Cerrar simulación</button><button id="stage" hidden>Aplicar al carrito de caja</button><button id="cashReturn" hidden>Confirmar o recuperar devolución en efectivo</button><button id="discard" hidden>Descartar devolución preparada</button><p id="status" role="status"></p></section></main><script src="./devoluciones-core-v3156.js"></script><script>
+*{box-sizing:border-box}body{margin:0;background:#eef3f0;color:#112a22;font:16px system-ui}header{padding:18px;background:#071a39;color:white;font-weight:800}main{max-width:650px;margin:auto;padding:14px}section{background:white;padding:15px;border-radius:14px;margin-bottom:12px;box-shadow:0 2px 9px #10201012}h1,h2,p{margin:0 0 12px}h2{font-size:18px}label{display:block;margin:8px 0;font-weight:600}input,select,button{font:inherit;padding:12px;min-height:46px;border:1px solid #b5c7bd;border-radius:9px}input:not([type=checkbox]),select{width:100%;margin-top:4px}button{background:#17643e;color:white;font-weight:700;cursor:pointer}button.secondary{background:white;color:#17643e}.results button{display:block;width:100%;margin:5px 0;text-align:left;background:white;color:#153e30}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}small{display:block;color:#58685e}.warning{background:#fff3d8;color:#6a4600;padding:12px;border-radius:10px;margin-bottom:12px}.line{border-bottom:1px solid #ddd;padding:10px 0}.total{font-size:26px;color:#17643e;font-weight:800}.searchbox{display:flex;align-items:center;gap:7px}.searchbox input{flex:1;min-width:0}.searchbox button{flex:0 0 46px;margin-top:4px}.results{max-height:45dvh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.results button small{margin-top:4px}#searchInfo{margin:7px 0;min-height:1em}[hidden]{display:none!important}.wide{width:100%}#status{color:#8a351b;margin:10px 0 0}#cashConfirm{background:#e4f0e9;padding:13px;border-radius:10px;margin:10px 0}#cashConfirm button{width:100%;margin:5px 0}button:disabled{opacity:.62}</style><header>NAVARRO 360 · DEVOLUCIONES <a href="./index.html" id="back" style="color:white;float:right;font-size:13px">Volver a tienda</a></header><main><div class="warning"><strong id="return-mode-label">CONSULTA SIN REGISTRAR MOVIMIENTOS</strong><br>Usa el catálogo principal al abrir desde la caja; el acceso directo utiliza una copia base. No confirma existencias en vivo. No modifica inventario, ventas ni dinero. El importe del carrito, si se abre desde la caja, se toma únicamente como referencia.</div><section><h2>1. Busca el producto</h2><label>Nombre o código de barras<div class="searchbox"><input id="return-search" type="search" placeholder="Buscar producto o código" autocomplete="off" enterkeyhint="search"><button type="button" id="clearSearch" class="secondary" aria-label="Limpiar búsqueda" hidden>✕</button></div></label><small id="searchInfo" role="status" aria-live="polite"></small><div id="results" class="results"></div><p id="selected">Ningún producto seleccionado</p><div class="grid"><label>Cantidad<input id="qty" inputmode="decimal" value="1"></label><label>Precio devolución ($)<input id="price" inputmode="decimal"></label></div><label><input type="checkbox" id="restore" checked> Restaurar stock (producto en buen estado)</label><button id="add" class="wide">Agregar a devolución</button><button id="clearSelection" class="secondary wide" hidden>Quitar selección</button></section><section><h2>2. Productos devueltos</h2><div id="rows"></div><div class="total" id="total">$0.00</div></section><section><h2>3. Aplicar devolución</h2><label>Forma<select id="mode"><option value="cart">Aplicar a compra actual</option><option value="cash">Devolver dinero</option></select></label><label id="saleLabel">Total de compra para simular ($)<input id="sale" inputmode="decimal" value="670"></label><div id="summary"></div><button id="simulate" class="wide">Cerrar simulación</button><button id="stage" hidden>Aplicar al carrito de caja</button><button id="cashReturn" class="wide" hidden>Revisar devolución en efectivo</button><div id="cashConfirm" hidden aria-labelledby="cashConfirmTitle"><h2 id="cashConfirmTitle" tabindex="-1"></h2><p id="cashConfirmDetail"></p><button id="cashConfirmYes" type="button"></button><button id="cashConfirmNo" class="secondary" type="button">Cancelar</button></div><button id="discard" hidden>Descartar devolución preparada</button><p id="status" role="status"></p></section></main><script src="./devoluciones-core-v3156.js"></script><script>
 'use strict';const $=s=>document.getElementById(s),core=window.NAVARRO_DEVOLUCIONES_CORE;let selected=null,rows=[];if(window.parent!==window)$('back').hidden=true;const compra=new URL(location.href).searchParams.get('compra');if(compra!==null&&/^\d{1,10}$/.test(compra))$('sale').value=(Number(compra)/100).toFixed(2);const money=n=>(n/100).toLocaleString('es-MX',{style:'currency',currency:'MXN'});function say(t){$('status').textContent=t}
 // La caja reutiliza el catálogo y el mismo motor principal, sin cargar otra copia.
 const embedded=window.parent!==window, field=$('return-search'), info=$('searchInfo'), out=$('results');
@@ -64,13 +64,41 @@ if(embedded&&window.parent.NAVARRO_DEVOLUCION_CARRITO){
  const cartOption=$('mode').querySelector('option[value="cart"]');
  cartOption.textContent='Agregar saldo al carrito';
  $('stage').textContent='Agregar saldo al carrito';
- let cash=false,cart=false;
+ let cash=false,cart=false,runningCash=false,resolveCash=null,isActive=true;
+ const cashButton=$('cashReturn'),cashBox=$('cashConfirm'),cancelCash=new AbortController();
+ function recovery(){try{return adapter.efectivoPorRecuperar?.()===true}catch{return false}}
+ function flash(message){say(message);$('status').scrollIntoView({block:'nearest'});}
+ function finishPrompt(value){
+   const done=resolveCash;resolveCash=null;cashBox.hidden=true;
+   if(done)done(value);
+ }
+ function confirmInside(info){
+   if(!isActive||cancelCash.signal.aborted)return false;
+   const receipt=info.type==='receipt';
+   $('cashConfirmTitle').textContent=receipt?'Folio '+info.folio+' ya registrado':'Devolver '+money(info.totalCents)+' en efectivo';
+   $('cashConfirmDetail').textContent=receipt?'Revisa el papel. Puedes cerrar sin imprimir otra vez y sin volver a entregar dinero.':'Pulsa «Ya entregué el dinero» solo si le diste ese importe al cliente.';
+   $('cashConfirmYes').textContent=receipt?'Cerrar sin volver a imprimir':'Ya entregué el dinero';
+   say('');cashBox.hidden=false;
+   return new Promise(done=>{
+    resolveCash=done;
+    $('cashConfirmTitle').focus({preventScroll:true});
+    cashBox.scrollIntoView({block:'nearest'});
+   });
+ }
+ $('cashConfirmYes').onclick=()=>finishPrompt(true);
+ $('cashConfirmNo').onclick=()=>finishPrompt(false);
+ function abandon(){isActive=false;cancelCash.abort();finishPrompt(false);}
+ window.addEventListener('pagehide',abandon,{once:true});
+ try{window.frameElement?.closest('dialog')?.addEventListener('close',abandon,{once:true});}catch{}
  function banner(title,detail){
    label.textContent=title;
    label.parentElement.replaceChildren(label,document.createElement('br'),document.createTextNode(detail));
  }
  function paintActions(){
-   $('cashReturn').hidden=!(cash&&$('mode').value==='cash');
+   const pending=recovery();
+   cashButton.hidden=!(pending||cash&&$('mode').value==='cash');
+   cashButton.disabled=runningCash;
+   cashButton.textContent=pending?'Recuperar devolución en efectivo':'Revisar devolución en efectivo';
    $('stage').hidden=!(cart&&$('mode').value==='cart');
    $('discard').hidden=!cart;
  }
@@ -86,17 +114,40 @@ if(embedded&&window.parent.NAVARRO_DEVOLUCION_CARRITO){
     if(!cash&&!cart)throw Error('Las devoluciones no están habilitadas en esta caja.');
     banner(cart?'EFECTIVO Y DESCUENTO AL CARRITO ACTIVOS':'DEVOLUCIONES EN EFECTIVO ACTIVAS',
       cart?'Registra por producto sin buscar un ticket. Puedes preparar el saldo a favor con el carrito vacío. Se aplica al terminar la compra nueva.':'Confirma solo si ya entregaste el efectivo.');
-    cartOption.disabled=!cart;$('mode').value=cash?'cash':'cart';$('mode').disabled=!cart||!cash;
+    cartOption.disabled=!cart;$('mode').value=cash||recovery()?'cash':'cart';$('mode').disabled=!cart||!cash||runningCash;
     render();paintActions();
     say('Caja '+r.box+' conectada · Efectivo '+(cash?'activo':'no disponible')+' · Carrito '+(cart?'activo':'no disponible'));
    }catch(e){
     cash=false;cart=false;$('mode').disabled=true;paintActions();check.hidden=false;
     banner('DEVOLUCIONES NO DISPONIBLES',e.message);say('');
-   }finally{check.disabled=false;}
+   }finally{check.disabled=false;paintActions();}
  }
  check.onclick=checkConnection;
  void checkConnection();
- $('cashReturn').onclick=async()=>{try{if($('mode').value!=='cash'||selected)throw Error('Selecciona Devolver dinero y revisa los productos.');const folio=await adapter.efectivo(rows);if(folio){rows=[];render();say('Efectivo confirmado. Folio '+folio);}}catch(e){say(e.message)}};
+ cashButton.onclick=async()=>{
+  if(runningCash)return;
+  if(!recovery()){
+   if($('mode').value!=='cash')return flash('Elige «Devolver dinero».');
+   if(selected){$('add').focus({preventScroll:true});return flash('Agrega el producto seleccionado con «Agregar a devolución» antes de continuar.');}
+   if(!rows.length)return flash('Agrega por lo menos un producto a la devolución.');
+  }
+  runningCash=true;paintActions();$('mode').disabled=true;
+  const sections=[...document.querySelectorAll('main > section')].slice(0,2);
+  sections.forEach(x=>{x.inert=true;});
+  try{
+   const progress={
+    checking:'Comprobando la caja…',validating:'Verificando los productos y el importe…',
+    recording:'Registrando la devolución. No vuelvas a entregar dinero…',printing:'Devolución registrada. Preparando el comprobante…'};
+   const folio=await adapter.efectivo(rows.map(x=>({...x})),{signal:cancelCash.signal,confirm:confirmInside,onProgress:step=>{if(isActive)flash(progress[step]||'');}});
+   if(!isActive)return;
+   if(folio){rows=[];render();flash('Efectivo confirmado · Folio '+folio);}
+   else flash(recovery()?'La devolución sigue guardada para recuperar. No vuelvas a entregar dinero.':'Cancelaste la confirmación. No se registró ningún movimiento.');
+  }catch(e){
+   if(isActive)flash(e?.name==='TimeoutError'?'La caja tardó en responder. Revisa la conexión antes de entregar efectivo.':e.message||'No se pudo revisar la devolución.');
+  }finally{
+   sections.forEach(x=>{x.inert=false;});runningCash=false;finishPrompt(false);paintActions();$('mode').disabled=!cart||!cash;
+  }
+ };
  $('stage').onclick=async()=>{try{if(!rows.length||selected||$('mode').value!=='cart')throw Error('Selecciona los artículos para aplicar a compra.');await adapter.preparar(rows);finishPreview()}catch(e){say(e.message)}};
  $('discard').onclick=async()=>{try{await adapter.descartar();say('Borrador descartado.')}catch(e){say(e.message)}};
 }
