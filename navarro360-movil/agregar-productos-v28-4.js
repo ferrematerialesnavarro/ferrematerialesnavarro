@@ -204,14 +204,32 @@
   let sum=0;for(let i=code.length-2,f=3;i>=0;i--,f=4-f)sum+=Number(code[i])*f;
   return (10-sum%10)%10===Number(code.at(-1))?code:'';
  }
- function nv28Profile(name,barcode,rawModel,rawBrand){
+ function nv28PhotoIdentity(rawName,rawCode){
+  const value=String(rawName||'').normalize('NFKC').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\bEXTENCION\b/gi,'EXTENSIÓN').slice(0,200);
+  const codes=[...new Set((value.match(/\b\d{8,14}\b/g)||[]).map(nv28Commercial).filter(Boolean))];
+  const barcode=nv28Commercial(rawCode)||(codes.length===1?codes[0]:'');
+  const name=value.replace(/(?:\b(?:c[oó]digo(?: de barras)?|ean|upc|gtin)\s*[:#-]?\s*)?\b\d{8,14}\b/gi,token=>{
+   const code=/\d+$/.exec(token)?.[0]||'';
+   return nv28Commercial(code)||/^777700\d{4}$|^2\d{11,12}$/.test(code)?' ':token;
+  }).replace(/\s+/g,' ').trim();
+  return {name,barcode};
+ }
+ function nv28Profile(rawName,rawBarcode,rawModel,rawBrand){
+  const {name,barcode}=nv28PhotoIdentity(rawName,rawBarcode);
   const lex=nv28Lex(name), model=nv28Model(rawModel),
    brandText=nv28Lex(String(rawBrand||'').slice(0,35)).join(' '),
    brands=new Set(brandText?brandText.split(' '):lex.filter(w=>nv28BrandNames.has(w))),
    pins=new Set(lex.filter(w=>/^\d+(?:[./]\d+)?$/.test(w)||/(?=.*[a-z])(?=.*\d)/.test(w))),
    specs=nv28Specs(lex),
    words=[...new Set(lex.filter(w=>/^[a-z]{3,}$/.test(w)&&!nv28Stop.has(w)&&!brands.has(w)))];
-  return {name,barcode:nv28Commercial(barcode),model,brands,pins,specs,words,lex};
+  return {name,barcode,model,brands,pins,specs,words,lex};
+ }
+ // Treat the barcode as an extra term, not a quoted requirement on the image page.
+ function nv28ExactQuery(p,includeBarcode=true){
+  const name=p.name.slice(0,160);
+  const model=p.model&&!nv28ContainsModel(name,p.model)?p.model.toUpperCase():'';
+  const brand=[...p.brands].filter(b=>!p.lex.includes(b)).map(b=>b.toUpperCase()).join(' ');
+  return [name,brand,model,includeBarcode?p.barcode:''].filter(Boolean).join(' ');
  }
  function nv28Specs(lex){
   const units=new Set(['mm','cm','ml','m','l','kg','g','pulg','v','w','hp','awg','grados']);
@@ -308,11 +326,6 @@
  const nv28PickRank=(p,profile)=>p?.kind==='size'?nv28FamilyRank(p,profile):nv28Rank(p,profile);
 
  const nv28Reason=p=>p.kind==='size'?'Catálogo NAVARRO · Otra medida':p.kind==='code'?'Código coincidente':p.kind==='model'?'Marca y modelo coinciden':'Nombre y detalles coinciden';
- const nv28ExactQuery=(p,quote='"')=>{
-  const model=p.model?quote+p.model+quote:'', code=p.barcode?quote+p.barcode+quote:'';
-  return [code,model,p.name,[...p.brands].filter(b=>!p.lex.includes(b)).join(' ')].filter(Boolean).join(' ').slice(0,180);
- };
-
  function nv28SafeUrl(value){
   try{
    const u=new URL(String(value||''));
@@ -471,15 +484,20 @@
  nv28ExternalLink.textContent='Buscar en Google Imágenes';
  nv28ExternalLink.style.cssText='font:750 13px system-ui;color:#14543a;text-decoration:underline';
  nv28Local.insertAdjacentElement('afterend',nv28ExternalLink);
+ const nv28NameLink=document.createElement('a');
+ nv28NameLink.target='_blank';nv28NameLink.rel='noopener noreferrer';
+ nv28NameLink.textContent='Buscar solo por nombre';
+ nv28NameLink.style.cssText=nv28ExternalLink.style.cssText+';display:block;margin-top:8px';
+ nv28ExternalLink.insertAdjacentElement('afterend',nv28NameLink);
  const nv28GoogleNote=document.createElement('p');nv28GoogleNote.className='nv28-note';
  nv28GoogleNote.textContent='Si encuentras la foto exacta y tienes permiso para usarla, descárgala y elige Galería.';
- nv28ExternalLink.insertAdjacentElement('afterend',nv28GoogleNote);
+ nv28NameLink.insertAdjacentElement('afterend',nv28GoogleNote);
  function nv28UpdateGoogle(){
   const p=nv28Current();
-  nv28ExternalLink.hidden=nv28GoogleNote.hidden=!p.barcode&&p.name.length<3&&!p.model;
-  const google=new URL('https://www.google.com/search');
-  google.searchParams.set('tbm','isch');google.searchParams.set('q',nv28ExactQuery(p));
-  nv28ExternalLink.href=google.href;
+  nv28ExternalLink.hidden=nv28GoogleNote.hidden=nv28ExactQuery(p).length<3;
+  nv28NameLink.hidden=!p.barcode||nv28ExactQuery(p,false).length<3;
+  nv28ExternalLink.href=nv28GoogleUrl(p);
+  nv28NameLink.href=nv28GoogleUrl(p,false);
  }
  function nv28Sort(list,p,key=nv28Key()) {
   const used=new Set();
@@ -540,7 +558,9 @@
   return [...new Set([p.barcode,detailed].filter(q=>q.length>=3))];
  }
  nv28UpdateGoogle();
- nv28ExternalLink.addEventListener('click',event=>{nv28UpdateGoogle();if(nv28ExternalLink.hidden)event.preventDefault();});
+ for(const link of [nv28ExternalLink,nv28NameLink])link.addEventListener('click',event=>{
+  nv28UpdateGoogle();if(link.hidden)event.preventDefault();
+ });
 
  async function nv28SearchOpenverse(term){
   const query=new URL('https://api.openverse.org/v1/images/');
@@ -584,12 +604,13 @@
  }
  // The linked product card reuses the very same match and license rules as Alta.
  const nv28CardProfile=(name,code)=>nv28Profile(String(name||'').slice(0,160),String(code||''),'','');
- function nv28GoogleUrl(profile){
-  const u=new URL('https://www.google.com/search');u.searchParams.set('tbm','isch');u.searchParams.set('q',nv28ExactQuery(profile));
+ function nv28GoogleUrl(profile,includeBarcode=true){
+  const u=new URL('https://www.google.com/search');u.searchParams.set('tbm','isch');u.searchParams.set('q',nv28ExactQuery(profile,includeBarcode));
   return u.href;
  }
  window.NAVARRO_RECOMENDAR_FOTO_V1=Object.freeze({
   google:(name,code)=>nv28GoogleUrl(nv28CardProfile(name,code)),
+  googleByName:(name,code)=>nv28GoogleUrl(nv28CardProfile(name,code),false),
   thumbnail:nv28Thumb,
   async search(name,code,show,exclude=[]){
    const p=nv28CardProfile(name,code);const key='tarjeta:'+String(code)+'|'+p.name;

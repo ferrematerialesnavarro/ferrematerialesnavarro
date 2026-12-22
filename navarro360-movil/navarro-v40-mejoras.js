@@ -163,7 +163,7 @@ function menuInit(){
   '<p data-foto-product></p><div class="nav-card-foto-choices"><label class="nav-card-photo-input">📷 Tomar foto<input type="file" data-native-photo="camera" accept="image/*" capture="environment" aria-label="Tomar foto"></label>'+
   '<label class="nav-card-photo-input">Seleccionar foto<input type="file" data-native-photo="file" accept="image/*" aria-label="Seleccionar foto"></label><button type="button" data-foto-action="recommend">Recomendar foto</button></div>'+
   '<p data-foto-message role="status"></p><div data-foto-results></div>'+
-  '<details class="nav-card-foto-google"><summary>Google Imágenes y pegar foto</summary><a data-foto-google target="_blank" rel="noopener noreferrer" href="https://www.google.com/imghp">Buscar en Google Imágenes</a>'+
+  '<details class="nav-card-foto-google"><summary>Google Imágenes y pegar foto</summary><a data-foto-google target="_blank" rel="noopener noreferrer" href="https://www.google.com/imghp">Buscar en Google Imágenes</a><a data-foto-google-name target="_blank" rel="noopener noreferrer" hidden>Buscar solo por nombre</a>'+
   '<p>Mantén apretada la imagen en Google o en su página y elige «Copiar imagen», no «Copiar enlace». Vuelve aquí y pégala. Usa solo una foto que tengas permiso de publicar.</p>'+
   '<button type="button" data-foto-action="paste">Pegar foto copiada</button>'+
   '<div data-foto-paste hidden><div data-foto-paste-field role="textbox" aria-label="Pegar la imagen copiada" contenteditable="true" inputmode="none" spellcheck="false">Mantén apretado aquí y toca Pegar</div></div></details>'+
@@ -171,7 +171,7 @@ function menuInit(){
  const css=document.createElement('style');
  css.textContent='#nav-card-foto-menu[hidden],#nav-card-foto-menu [hidden]{display:none!important}#nav-card-foto-menu{position:fixed;inset:0;z-index:2147483645;background:#09261acf;display:grid;place-items:center;padding:12px}#nav-card-foto-menu section{width:min(100%,500px);box-sizing:border-box;max-height:92dvh;overflow:auto;background:#fff;border-radius:16px;padding:16px;color:#123d2c;font:15px system-ui}#nav-card-foto-menu h2{font-size:20px;margin:0}#nav-card-foto-menu p{margin:8px 0}#nav-card-foto-menu button{cursor:pointer;border:1px solid #a9cbb9;border-radius:9px;min-height:42px;padding:8px 10px;background:#eaf5ee;color:#16593b;font:750 14px system-ui;margin:3px}#nav-card-foto-menu button[data-foto-action="recommend"]{background:#186641;color:white}#nav-card-foto-menu a{display:block;margin:10px 0;color:#16593b;font-weight:750}#nav-card-foto-menu [data-foto-results]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}#nav-card-foto-menu [data-foto-results] button{margin:0;text-align:left;overflow-wrap:anywhere}#nav-card-foto-menu img{width:100%;height:100px;object-fit:contain;background:#fff}';
  
- css.textContent+='#nav-card-foto-menu .nav-card-foto-google{border-top:1px solid #bdd4c6;margin-top:12px;padding-top:2px}#nav-card-foto-menu [data-foto-paste-field]{padding:12px;border:1px dashed #578b72;border-radius:9px;margin:6px 3px;user-select:text;-webkit-user-select:text}';
+ css.textContent+='#nav-card-foto-menu [data-foto-google-name]{display:block;margin-top:6px}#nav-card-foto-menu .nav-card-foto-google{border-top:1px solid #bdd4c6;margin-top:12px;padding-top:2px}#nav-card-foto-menu [data-foto-paste-field]{padding:12px;border:1px dashed #578b72;border-radius:9px;margin:6px 3px;user-select:text;-webkit-user-select:text}';
 
  css.textContent+='#nav-card-foto-menu .nav-card-photo-input{box-sizing:border-box;position:relative;display:inline-flex;align-items:center;min-height:44px;margin:3px;padding:8px 10px;border:1px solid #a9cbb9;border-radius:9px;background:#eaf5ee;color:#16593b;font:750 14px system-ui}#nav-card-foto-menu .nav-card-photo-input:focus-within{outline:2px solid #176641}#nav-card-foto-menu .nav-card-photo-input input{display:block;position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer;font-size:16px}#nav-card-foto-menu summary{cursor:pointer;padding:9px 0;font-weight:750}';
  document.head.append(css);document.body.append(box);photoMenu=box;
@@ -218,8 +218,10 @@ function openCardPhoto(b){
 
 
  photoMenu.querySelector('.nav-card-foto-google').open=false;
- photoMenu.querySelector('[data-foto-google]').href='https://www.google.com/imghp';
- try{photoMenu.querySelector('[data-foto-google]').href=cardGoogle(s)}catch{}
+ const googleLink=photoMenu.querySelector('[data-foto-google]'),byName=photoMenu.querySelector('[data-foto-google-name]');
+ googleLink.href=cardGoogle(s);
+ byName.href=cardGoogle(s,false);
+ byName.hidden=byName.href===googleLink.href;
  photoMenu.querySelector('[data-foto-paste]').hidden=true;
  for(const chooser of photoMenu.querySelectorAll('[data-native-photo]')){chooser.value='';chooser.disabled=false;}
  photoMenu.querySelector('[data-foto-action="paste"]').disabled=false;
@@ -254,12 +256,16 @@ async function cardRecommend(s){
  finally{if(photoSession===s){s.searching=false;button.disabled=!!(s.saving||s.done)}}
 }
 
-function cardGoogle(s){
- const name=s.name.replace(/\bEXTENCION\b/ig,'EXTENSIÓN');
- const code=/^777700\d{4}$/.test(s.id)?'':s.id;
+function cardGoogle(s,includeBarcode=true){
+ const name=String(s.name||'').replace(/\bEXTENCION\b/ig,'EXTENSIÓN');
  const api=window.NAVARRO_RECOMENDAR_FOTO_V1;
- if(api)return api.google(name,code);
- const url=new URL('https://www.google.com/search');url.searchParams.set('tbm','isch');url.searchParams.set('q',name+' '+code);return url.href;
+ try{
+  const u=includeBarcode?api?.google?.(name,s.id):api?.googleByName?.(name,s.id);
+  if(u)return u;
+ }catch{}
+ const url=new URL('https://www.google.com/search');
+ url.searchParams.set('tbm','isch');url.searchParams.set('q',name.trim().slice(0,160));
+ return url.href;
 }
 function rasterPaste(type){return /^image\/(?:png|jpeg|webp|avif|gif|bmp)$/i.test(type||'')}
 function showPasteField(s,message){
