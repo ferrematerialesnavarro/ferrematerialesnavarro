@@ -561,7 +561,12 @@ function init(){
   hide();field.value=choice.text;
   field.dispatchEvent(new Event('input',{bubbles:true}));
  }
+ function inlineCards(input){
+  const result=document.getElementById('nv3275-mobile-results');
+  return input?.id==='search-mobile'&&result&&!result.hidden&&result.dataset.cards==='yes';
+ }
  function show(){
+  if(inlineCards(active)){hide();return;}
   if(!active||document.activeElement!==active||composing){hide();return;}
   options=suggest(active.value);selected=-1;
   if(!options.length){hide();return;}
@@ -596,6 +601,7 @@ function init(){
   el.addEventListener('click',()=>{if(popup.hidden)schedule(el)});
   el.addEventListener('input',()=>{if(!composing)schedule(el);});
   el.addEventListener('keydown',e=>{
+   if(inlineCards(el)){if(!popup.hidden)hide();return;}
    if(popup.hidden||!options.length)return;
    if(e.key==='Escape'){hide();return;}
    if(e.key==='ArrowDown'||e.key==='ArrowUp'){

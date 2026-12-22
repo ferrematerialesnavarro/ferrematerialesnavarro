@@ -440,6 +440,40 @@ function prioritizeScanCard(active){
   scanHome=null;
  }
 }
+// Keep the original interactive cards and their listeners. On phones the desktop search
+// container is hidden; put results under the visible mobile search before the admin links.
+const mobileResultsMedia=matchMedia('(max-width:700px)');
+let mobileResultHome=null;
+function placeMobileResults(active,hasCards){
+ const panel=q('#nv3275-mobile-results'),heading=q('#listing-title')?.closest('.listing-head');
+ const host=q('#products'),more=q('#search-more-wrap'),empty=q('#no-results');
+ if(!panel||!heading||!host||!more||!empty)return false;
+ const nodes=[heading,host,more,empty];
+ if(!active){
+  if(mobileResultHome){
+   mobileResultHome.forEach((mark,i)=>mark.replaceWith(nodes[i]));
+   if(catalogSearchNotice)empty.after(catalogSearchNotice);
+   mobileResultHome=null;
+  }
+  panel.hidden=true;delete panel.dataset.cards;return false;
+ }
+ if(!mobileResultHome){
+  mobileResultHome=nodes.map(node=>{const mark=document.createComment('navarro-mobile-result-home');node.before(mark);return mark;});
+  panel.append(...nodes);
+ }
+ if(catalogSearchNotice&&catalogSearchNotice.parentNode!==panel)panel.append(catalogSearchNotice);
+ panel.dataset.cards=hasCards?'yes':'no';panel.hidden=false;
+ return true;
+}
+function revealMobileResults(){
+ if(q('#nv3275-mobile-results')?.hidden!==false)return false;
+ const wrap=q('#search-mobile')?.closest('.mobile-search-wrap');
+ if(!wrap?.getClientRects().length)return false;
+ const rect=wrap.getBoundingClientRect(),height=window.visualViewport?.height||innerHeight;
+ if(rect.top<0||rect.bottom>height-120)wrap.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+ return true;
+}
+mobileResultsMedia.addEventListener?.('change',()=>renderProducts(true));
 function showCatalogSearchStatus(show){
  if(!catalogSearchNotice&&!show)return;
  if(!catalogSearchNotice){
@@ -472,8 +506,12 @@ function renderProducts(reuseCards=false){
  if(searchCorrection&&results.length)q('#results-info').textContent+=' · Posible corrección: '+searchCorrection;
  if(results.some(p=>p.searchPartial?.length))q('#results-info').textContent+=' · Coincidencias parciales: revisa las palabras no encontradas en cada ficha.';
  q('#catalogo').classList.toggle('nv3092-ficha-escaneada',!!preview);
- prioritizeScanCard(!!preview);
- const dismiss=q('#nv3092-dismiss');if(dismiss){dismiss.hidden=!preview;dismiss.textContent=scanned?'Volver al catálogo':'Quitar ficha';}
+ const mobileSearch=mobileResultsMedia.matches&&!!(search.trim()||preview);
+ // Restore phone results first when changing to desktop; its scan position has its own markers.
+ if(!mobileSearch)placeMobileResults(false,false);
+ prioritizeScanCard(!!preview&&!mobileSearch);
+ if(mobileSearch)placeMobileResults(true,results.length>0);
+ const dismiss=q('#nv3092-dismiss');if(dismiss){dismiss.hidden=!preview&&!mobileSearch;dismiss.textContent=mobileSearch||scanned?'Volver al catálogo':'Quitar ficha';}
  const materials=q('#nv3258-materiales');if(materials)materials.hidden=!preview;
  if(preview){q('#listing-title').textContent=scanned?'Último producto escaneado':'Producto seleccionado';q('#results-info').textContent='Ficha del artículo · buscador listo para el siguiente';q('#search-more-wrap').hidden=true;}
  const productHost=q('#products');
@@ -1159,6 +1197,11 @@ function keepSelectedCard(id,preferred,keyboard=false){
  const input=field||[q('#search'),q('#search-mobile')].find(el=>el?.getClientRects().length);
  if(input){input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));}else syncSearchField('');
  if(keyboard)focusWithoutScroll(q('#products').firstElementChild);
+ if(mobileResultsMedia.matches){
+  // Before relayout, keep the result at the top of the viewport without reopening the keyboard.
+  if(document.activeElement===q('#search-mobile'))document.activeElement.blur();
+  requestAnimationFrame(revealMobileResults);
+ }
  return true;
 }
 window.NAVARRO_CURSOR_CAJA_V3089=Object.freeze({activo:desktopRegister,preparar:readyForNextProduct,enfocar:focusProductSearch,fijarFicha:keepSelectedCard});
@@ -1206,7 +1249,15 @@ function openLastScanCard(){
  focusWithoutScroll(f);revealScanCard(f);return true;
 }
 window.NAVARRO_FICHA_ESCANEO_V3092=Object.freeze({registrar:registerScanCard,completar:completeScanCard,mostrar:revealScanCard,verUltimo:openLastScanCard,ultimo:()=>desktopRegister()?lastScanCode:''});
-q('#nv3092-dismiss')?.addEventListener('click',()=>{scanCardCode=selectedCardCode='';renderProducts();focusProductSearch(q('#search'))});
+q('#nv3092-dismiss')?.addEventListener('click',()=>{
+ scanCardCode=selectedCardCode='';
+ if(mobileResultsMedia.matches&&q('#nv3275-mobile-results')?.hidden===false){
+  syncSearchField('');
+  q('#search-mobile')?.closest('.mobile-search-wrap')?.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+  return;
+ }
+ renderProducts();focusProductSearch(q('#search'));
+});
 // Consultar una ficha confirmada sin registrarla como venta ni simular una lectura USB.
 window.NAVARRO_MOSTRAR_ALTA_V3096=code=>{
  const id=canonicalCode(code);if(!dictionary.has(id)||id==='00000')return false;
@@ -1222,7 +1273,14 @@ function clearSearchField(input){
  input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));focusWithoutScroll(input);
 }
 q('#search').addEventListener('input',e=>syncSearchField(e.target.value,true));
-q('#search-mobile').addEventListener('input',e=>syncSearchField(e.target.value,true));
+q('#search-mobile').addEventListener('input',e=>{
+ syncSearchField(e.target.value,true);
+ if(e.target.value.trim())revealMobileResults();
+});
+q('#search-mobile').addEventListener('keyup',e=>{
+ if(e.key!=='Enter'||e.isComposing||q('#nv3275-mobile-results')?.dataset.cards!=='yes')return;
+ e.target.blur();revealMobileResults();
+});
 q('#clear-search').addEventListener('click',()=>clearSearchField(q('#search')));
 q('#clear-search-mobile')?.addEventListener('click',()=>clearSearchField(q('#search-mobile')));
 q('#search-more').addEventListener('click',()=>{nameLimit+=LIMIT;renderProducts()});
