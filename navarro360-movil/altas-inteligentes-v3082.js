@@ -2,12 +2,39 @@
 (function(){'use strict';
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
 function category(name){
- const n=norm(name);
- if(/\b(CPVC|PVC|PPR|PEX|HIDRAULIC[OA]|VALVULA|TUBO DE COBRE|CODO DE COBRE)\b/.test(n))return {cat:'Plomería',family:/\bCPVC\b/.test(n)?'CPVC':/\bHIDRAULIC[OA]\b/.test(n)?'Hidráulico':/\bPPR\b/.test(n)?'PPR':/\bPVC\b/.test(n)?'PVC':'Plomería'};
- if(/\b(CEMENTO|VARILLA|MORTERO|CAL HIDRATADA|BLOCK|LADRILLO|PEGA AZULEJO|YESO|ARENA|GRAVA)\b/.test(n))return {cat:'Construcción',family:'Construcción'};
- if(/\b(CABLE|FOCO|LAMPARA|CONTACTO|APAGADOR|INTERRUPTOR|CANALETA)\b/.test(n))return {cat:'Electricidad',family:'Electricidad'};
- if(/\b(PINTURA|ESMALTE|BARNIZ|RODILLO|BROCHA|THINNER)\b/.test(n))return {cat:'Pintura',family:'Pintura'};
- if(/\b(TALADRO|MARTILLO|DESARMADOR|PINZA|FLEXOMETRO|ESMERILADORA|BROCA)\b/.test(n))return {cat:'Herramientas',family:'Herramientas'};return null;
+ const n=String(name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9/.-]+/g,' ').trim();
+ const has=re=>re.test(n);
+ if(!n||has(/\b(?:CABLE (?:DE ACERO|ACERADO)|CABLE PARA FRENO)\b/))return null;
+ const core=new Set(['Construcción','Plomería','Electricidad','Herramientas','Pintura']);
+ const found=[];
+ const add=(department,family)=>found.push({cat:core.has(department)?department:'Todos',department,family});
+ if(has(/\b(?:PIJAS?|TORNILLOS?|TAQUETES?|CLAVOS?|RONDANAS?|TUERCAS?)\b/)&&has(/^(?:(?:CAJA|BOLSA)(?: CON)? \d+ )?(?:PIJAS?|TORNILLOS?|TAQUETES?|CLAVOS?|RONDANAS?|TUERCAS?)\b/)&&!has(/DE BANCO|TANQUE Y TAZA|PARA WC|PARA MOTOR|PARA PVC/))
+  add('Fijaciones',has(/TAQUETE/)?'Taquetes y anclas':has(/\bCLAVOS?\b/)?'Clavos y grapas':has(/RONDANA|TUERCA/)?'Tuercas y rondanas':'Pijas y tornillos');
+ if(has(/\b(?:MANGUERA(?:S)? (?:DE JARDIN|PARA JARDIN|PARA RIEGO)|ASPERSORES?|FUMIGADORES?|TIJERAS? DE PODA|PODADORAS?)\b/)&&!has(/LAVABO|FREGADERO|PARA GAS|REGADERA/))
+  add('Jardinería',has(/MANGUERA/)?'Mangueras de jardín':has(/ASPERSOR/)?'Aspersores y pistolas':has(/FUMIGADOR/)?'Fumigadores':'Herramientas de jardín');
+ if(has(/\b(?:BISAGRAS?|CERRADURAS?|CANDADOS?|CERROJOS?|CORTINEROS?|JALADERAS?|CORREDERAS? PARA CAJON)\b/)&&!has(/TIPO BISAGRA|PARA INSTALAR CERRADURAS|PIJA|TORNILLO/))
+  add('Herrajes',has(/BISAGRA/)?'Bisagras':has(/CERRADURA/)?'Cerraduras y chapas':has(/CANDADO/)?'Candados':has(/CERROJO/)?'Pasadores y cerrojos':has(/CORTINERO/)?'Cortineros':has(/CORREDERA/)?'Correderas para cajón':'Jaladeras y perillas');
+ if(has(/\b(?:REGADERAS?|TOALLEROS?|JABONERAS?|ASIENTO PARA WC|KIT DE INSTALACION (?:PARA )?WC|SAPO (?:PARA )?WC|FLOTADOR PARA WC|TORNILLO PARA TANQUE Y TAZA)\b/)&&!has(/MANGUERA PARA JARDIN|CALEFACCION INDUSTRIAL/))
+  add('Baños',has(/REGADERA/)?'Regaderas y accesorios':has(/ASIENTO/)?'Sanitarios y asientos':has(/WC|TANQUE Y TAZA/)?'Reparación de sanitario':'Accesorios para baño');
+ if(has(/\b(?:CODO|TUBO|TUBERIA|COPLE|TEE|REDUCCION|VALVULA|PEGAMENTO|CEMENTO|CONECTOR|NIPLE)\b/)&&!has(/\b(?:CABLE|CONDUIT|POLIDUCTO|CORTADOR|TIJERA|TORNILLO|BROCA)\b/)){
+  if(has(/\bCPVC\b/))add('Plomería','CPVC');
+  else if(has(/\b(?:PPR|TERMOFUSION|TERMO FUSION|TUBOPLUS)\b/))add('Plomería','PPR');
+  else if(has(/\b(?:HIDRAULIC[OA]|VALVULA (?:DE )?(?:ESFERA|BOLA|COMPUERTA|CHECK))\b/)&&!has(/\b(?:GATO|MAQUINA|MOTOR|CARBURADOR|GAS)\b/))add('Plomería','Hidráulico');
+  else if(has(/\bPVC\b/)&&!has(/\bVALVULA\b/)&&has(/\b(?:1 (?:Y )?1[/-]2|(?:DE|X) [2-9](?: |$)|(?:40|50|63|75|90|100|110|125|150|160|200) ?MM)\b/))add('Plomería','PVC');
+  else if(has(/\bCOBRE\b/))add('Plomería','Cobre');
+  else if(has(/\bGALVANIZAD[OA]\b/))add('Plomería','Galvanizado');
+ }
+ if(!found.some(x=>x.department==='Plomería')&&has(/\b(?:LLAVE (?:ANGULAR|DE JARDIN|DE CHORRO|COMPUERTA)|MEZCLADORA PARA (?:LAVABO|FREGADERO)|MONOMANDO|CESPOL|COLADERA|TINACO|MANGUERA (?:FLEXIBLE )?PARA (?:LAVABO|WC|FREGADERO))\b/))
+  add('Plomería',has(/TINACO/)?'Tinacos y depósitos':'Fontanería');
+ if(has(/\b(?:CEMENTO|MORTERO|CAL HIDRATADA|BLOCK|LADRILLO|YESO|VARILLA CORRUGADA|GRAVA|ARENA (?:DE RIO|AMARILLA)|PEGA (?:AZULEJO|PORCELANATO)|PEGAPISO|JUNTEADOR)\b/)&&!has(/\b(?:PVC|CPVC|PPR|PIJA|TORNILLO|CORTADOR|BROCA|SERRUCHO|DISCO|PINTURA)\b/))
+  add('Construcción',has(/ARENA|GRAVA/)?'Arenas y agregados':has(/LADRILLO|BLOCK/)?'Ladrillos y paneles':has(/VARILLA/)?'Acero y estructuras':has(/JUNTEADOR/)?'Junteadores y boquillas':has(/PEGAPISO|PEGA /)?'Pegapisos y acabados':'Cementos y morteros');
+ if(has(/\b(?:CABLE (?:DUPLEX|ELECTRICO|UNIPOLAR|THW|THHW|COAXIAL|USO RUDO|PARA BOCINA)|EXTEN[SC]ION (?:ELECTRICA|PARA LUZ)|CANALETA ELECTRICA|CONDUIT|POLIDUCTO|CLAVIJA|FOCO|LAMPARA|MULTICONTACTO|APAGADOR|CONTACTO (?:DOBLE|DUPLEX|ATERRIZADO)|CINTA AISLANTE|PASTILLA PARA (?:LA )?LUZ|CENTRO DE CARGA)\b/)&&!has(/\b(?:ESTUFA|GAS|SOPLETE|MOTOR|ROTOMARTILLO|ELECTRODO)\b/))
+  add('Electricidad',has(/FOCO|LAMPARA/)?'Iluminación':has(/CONDUIT|POLIDUCTO|CANALETA/)?'Canalización y conduit':has(/AISLANTE/)?'Cintas aislantes':has(/PASTILLA|CENTRO DE CARGA/)?'Protección y tableros':has(/CLAVIJA/)?'Clavijas y adaptadores':has(/CONTACTO|APAGADOR/)?'Contactos y apagadores':'Cables y conductores');
+ if(has(/\b(?:PINTURA|ESMALTE|BARNIZ|BROCHA|THINNER|RODILLO PARA PINTURA)\b/))add('Pintura',has(/BROCHA|RODILLO/)?'Brochas y rodillos':has(/THINNER/)?'Solventes y preparadores':'Pinturas y esmaltes');
+ if(has(/\b(?:TALADRO|ROTOMARTILLO|MARTILLO|DESARMADOR|PINZA|FLEXOMETRO|ESMERILADORA|BROCA|SERRUCHO|CAJA PARA HERRAMIENTAS)\b/))
+  add('Herramientas',has(/TALADRO|BROCA/)?'Taladros y rotomartillos':has(/DESARMADOR/)?'Desarmadores':has(/MARTILLO/)?'Martillos y marros':has(/PINZA/)?'Pinzas y prensas':has(/ESMERILADORA/)?'Esmeriladoras':has(/SERRUCHO/)?'Serruchos y sierras':has(/FLEXOMETRO/)?'Medición y trazado':'Herramientas de taller');
+ const unique=new Map(found.map(x=>[x.department,x]));
+ return unique.size===1?[...unique.values()][0]:null;
 }
 const el=(tag,txt,parent)=>{const e=document.createElement(tag);if(txt!==null)e.textContent=txt;if(parent)parent.append(e);return e};
 const btn=(txt,parent,fn)=>{const b=el('button',txt,parent);b.type='button';b.addEventListener('click',fn);return b};
@@ -102,7 +129,7 @@ function mount(o){
    if(found.length){el('strong','Productos similares · verifica marca y medida',matches);for(const x of found)product(x,matches,false)}
   }
   const k=name+'\n'+f.elements.cat.value;
-  if(k!==categoryKey){categoryKey=k;cat.replaceChildren();const c=category(name);if(c){el('small','Familia sugerida: '+c.family,cat);if(f.elements.cat.value!==c.cat)btn('Usar '+c.cat,cat,()=>{f.elements.cat.value=c.cat;refresh();persist()})}}
+  if(k!==categoryKey){categoryKey=k;cat.replaceChildren();const c=category(name);if(c){el('small','Familia sugerida: '+c.family,cat);if(f.elements.cat.value!==c.cat)btn('Usar '+c.cat,cat,()=>{f.elements.cat.value=c.cat;f.elements.cat.dispatchEvent(new Event('change',{bubbles:true}));refresh();persist()})}}
 
   const a=Number(cost.value),b=Number(f.elements.price.value);margin.textContent=a>0&&b>0?'Margen bruto estimado: '+money(b-a)+' por unidad · '+((b-a)/b*100).toFixed(1)+'%':'Datos locales; no se publican ni se comparten entre cajas.';
   o.save.disabled=!!p||o.busy();next.disabled=duplicate.disabled=o.save.disabled;
