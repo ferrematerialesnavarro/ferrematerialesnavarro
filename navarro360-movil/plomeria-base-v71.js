@@ -743,9 +743,35 @@ function unique(items){return [...new Set(items)];}
 function orderedSizes(items){return unique(items).sort((a,b)=>sizeOrder.indexOf(a)-sizeOrder.indexOf(b));}
 function create({dictionary,panel,onChange,isInactive=()=>false}){
  let state={material:'',section:'',size:'',family:'',length:''};
- const offered=r=>dictionary.has(String(r[0]))&&!isInactive(String(r[0]));
+ const offered=r=>dictionary.has(String(r[0]))&&!isInactive(String(r[0]))&&(window.NAVARRO_DEPARTAMENTOS_V3288?.belongs(String(r[0]),'Plomería')??true);
  const count=rs=>rs.filter(offered).length;
- const exact=()=>ROWS.filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos'))&&(!state.size||r[2]===state.size)&&(!state.family||r[3]===state.family)&&(!state.length||r[4]===state.length));
+ const built=new Set(ROWS.map(r=>String(r[0])));
+ let cached=null,rev=-1;
+ function available(){
+  const api=window.NAVARRO_DEPARTAMENTOS_V3288,now=api?.revision?.()||0;
+  if(cached&&now===rev)return cached;
+  const supplemental=[];
+  for(const p of api?.rows('Plomería')||[]){
+   if(!p.dynamicAlta||built.has(p.id))continue;
+   const material=p.family==='PPR'?'PPR / Termofusión':p.family;
+   if(!['PVC','CPVC','Hidráulico','PPR / Termofusión','Cobre','Galvanizado'].includes(material))continue;
+   const n=p.name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+   // One explicit nominal diameter; reducing connectors and nipples need two/length metadata and are not guessed.
+   if(/REDUCCION|REDUCTOR|NIPLE|\sX\s|\bPIPA\b/.test(n))continue;
+   const mm=n.match(/\b(?:DE|MEDIDA)\s+(?:(1|2|3|4)\s+(?:Y\s+)?)?(1[/-]2|3[/-]4|1[/-]4|MEDIA|TRES CUARTOS)\b/);
+   if(!mm)continue;
+   const symbol=/^1[/-]4$/.test(mm[2])?'¼':/(?:^3[/-]4$|TRES CUARTOS)/.test(mm[2])?'¾':'½';
+   if(material==='PVC'&&(!mm[1]||symbol!=='½'))continue;
+   const size=(mm[1]||'')+symbol+'”';
+   // Keep the existing size vocabulary. Selectable dimensions never expand due to this overlay.
+   if(!ROWS.some(r=>r[1]===material&&r[2]===size))continue;
+   const type=/\bCODO\b/.test(n)?(material==='Galvanizado'&&/\b(?:45|90)\b/.test(n)?(/\b45\b/.test(n)?'Codos 45°':'Codos 90°'):'Codos'):/\bTEE\b/.test(n)?'Tes':/\bCOPLE\b/.test(n)?'Coples':/\bTUBO\b/.test(n)?'Tubos':/\b(?:CONECTOR|ADAPTADOR)\b/.test(n)?'Conectores y adaptadores':/\bTAPON\b/.test(n)?'Tapones':/\bVALVULA\b/.test(n)?'Válvulas':'';
+   if(!type||!ROWS.some(r=>r[1]===material&&r[2]===size&&r[3]===type))continue;
+   supplemental.push([p.id,material,size,type,'']);
+  }
+  rev=now;cached=[...ROWS,...supplemental];return cached;
+ }
+ const exact=()=>available().filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos'))&&(!state.size||r[2]===state.size)&&(!state.family||r[3]===state.family)&&(!state.length||r[4]===state.length));
  const nodes=(name,opts,active,attr)=>`<div class="pl-nav-buttons ${name==='Material'?'pl-nav-materials':''}">${opts.map(o=>`<button type="button" class="pl-nav-button ${active===o?'is-selected':''}" data-pl-nav="${attr}" data-value="${textSafe(o)}" aria-pressed="${active===o?'true':'false'}">${name==='Material'?`<span class="pl-icon">${SYMBOLS[o]||'🚰'}</span>`:''}<span>${textSafe(o)}</span>${name==='Material'?`<small>${count(ROWS.filter(r=>r[1]===o))} productos</small>`:''}</button>`).join('')}</div>`;
  function render(active){
   if(!panel)return;
@@ -765,11 +791,11 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
     body+=step(2,'Conexiones, tubos o niples',nodes('Tipo',['Conexiones','Tubos','Niples rectos'],state.section,'section'),!!state.section);
    }
    if(state.material==='Fontanería'){
-    const families=unique(ROWS.filter(r=>r[1]==='Fontanería'&&offered(r)).map(r=>r[3])).sort((a,b)=>a.localeCompare(b,'es'));
+    const families=unique(available().filter(r=>r[1]==='Fontanería'&&offered(r)).map(r=>r[3])).sort((a,b)=>a.localeCompare(b,'es'));
     body+=step(2,'Tipo de artículo',nodes('Producto',families,state.family,'family'),!!state.family);
     if(state.family)body+=`<div class="pl-persist-summary" role="status"><strong>${count(exact())} productos</strong> · ${textSafe(state.family)}</div>`;
    }else if(!galvanized||state.section){
-    const eligible=ROWS.filter(r=>offered(r)&&r[1]===state.material&&(!galvanized||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos')));
+    const eligible=available().filter(r=>offered(r)&&r[1]===state.material&&(!galvanized||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos')));
     const sizes=orderedSizes(eligible.map(r=>r[2]));
     body+=step(galvanized?3:2,'Medida',nodes('Medida',sizes,state.size,'size'),!!state.size);
     if(state.size){
@@ -806,7 +832,7 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
  function products(){
   if(!state.material||!state.size||(state.material==='Galvanizado'&&!state.section)||(state.material==='Fontanería'&&!state.family))return [];
   if(state.material==='Galvanizado'&&state.section==='Niples rectos'&&!state.length)return [];
-  return exact().slice(0,140).map(r=>{
+  return exact().map(r=>{
    const p=dictionary.get(String(r[0]));
    return {...p,display:p.name,cat:'Plomería',sub:[r[3],r[2],r[4]].filter(Boolean).join(' · '),img:NAVARRO_CPVC_FOTOS[String(r[0])]||NAVARRO_PVC_FOTOS_ESPECIALES[String(r[0])]||NAVARRO_PVC_FOTOS_TODAS[String(r[0])]||''};
   });

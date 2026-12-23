@@ -100,15 +100,24 @@ function init(){
  st.id='navarro-garden-style';
  st.textContent='.navarro-garden-panel[hidden]{display:none!important}.navarro-garden-panel{padding:15px 12px;margin:12px 0 16px;border-radius:18px;background:white;border:1px solid #dce6e2;color:#173847;box-shadow:0 6px 20px #071a3910}.garden-head h3{font-size:20px;margin:0 0 5px;color:#0b3b36}.garden-head p{font-size:12px;line-height:1.45;color:#5b6e78;margin:0 0 13px}.garden-step{padding:12px 0;border-top:1px solid #e4eceb}.garden-step strong{display:block;font-size:12px;color:#254a50;margin-bottom:9px}.garden-chips{display:flex;flex-wrap:wrap;gap:7px}.garden-chip{border:1px solid #d0dfd9;background:#f8fbfa;color:#244850;padding:9px 10px;font-size:12px;min-height:42px;border-radius:10px;font-weight:750;cursor:pointer;touch-action:manipulation}.garden-chip[aria-pressed=true]{background:#0a4c45;color:white;border-color:#0a4c45}.garden-count{font-size:12px;color:#526a71;line-height:1.4;margin:9px 0 3px}.garden-note{font-size:11px;color:#6a7a84;line-height:1.45;margin:12px 0 0}.garden-more{border:0;color:white;background:#0a4c45;border-radius:12px;width:100%;min-height:44px;font-size:13px;font-weight:800;margin:10px 0 16px}.garden-visual{display:grid;place-items:center;width:100%;height:100%;font-size:34px;background:#f0f7f4}.garden-visual.garden-blue{background:#d5e8ff}.garden-visual.garden-gray{background:#e3e6e9}.garden-empty{background:white;padding:22px 12px;border-radius:13px;text-align:center;color:#5b6977;font-size:13px}.garden-photo{width:100%;height:100%;object-fit:contain;max-height:150px;background:white}.garden-badge{font-size:10px;color:#526b70;font-weight:800}.garden-brand{font-weight:850;font-size:11px;color:#0b5c52}.garden-filter.active{border-color:#63988a!important}';
  document.head.appendChild(st);
+ const activeRows=()=>{
+  const api=window.NAVARRO_DEPARTAMENTOS_V3288;if(!api)return rows;
+  const known=new Map(rows.map(r=>[r.id,r]));
+  return api.rows('Jardinería',rows).map(p=>{
+   const old=known.get(p.id);
+   return old?{...p,...old,name:p.name,price:p.price,photo:p.photo}:{...p,group:p.family,icon:'🌿',brand:brandOf(norm(p.name)),type:subtype(p.family,norm(p.name)),size:sizeOf(p.family,norm(p.name))};
+  });
+ };
+ const scope=()=>window.NAVARRO_DEPARTAMENTOS_V3288?.revision?.()||0;
  let selected={group:'',brand:'',type:'',size:''},sort='destacados',limit=48,scheduled=false;
  const unique=(a,k)=>[...new Set(a.map(x=>x[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
- const chosen=()=>rows.filter(x=>(!selected.group||x.group===selected.group)&&(!selected.brand||x.brand===selected.brand)&&(!selected.type||x.type===selected.type)&&(!selected.size||x.size===selected.size));
+ const chosen=()=>activeRows().filter(x=>(!selected.group||x.group===selected.group)&&(!selected.brand||x.brand===selected.brand)&&(!selected.type||x.type===selected.type)&&(!selected.size||x.size===selected.size));
  const cmp=(a,b)=>a.price-b.price||a.name.localeCompare(b.name,'es',{numeric:true});
  function results(){
   const pool=chosen().slice();
   if(sort==='baratos')return pool.sort(cmp);
   if(sort==='nombre')return pool.sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
-  const buckets=GROUPS.map(([g])=>pool.filter(x=>x.group===g).sort((a,b)=>
+  const buckets=unique(activeRows(),'group').map(g=>pool.filter(x=>x.group===g).sort((a,b)=>
    (a.brand==='Pretul'?-1:a.brand==='Truper'?0:1)-(b.brand==='Pretul'?-1:b.brand==='Truper'?0:1)||cmp(a,b)));
   const out=[];let more=true;
   while(more){more=false;for(const bucket of buckets){if(bucket.length){out.push(bucket.shift());more=true}}}
@@ -118,9 +127,9 @@ function init(){
  const options=(k,vals,all,sel)=>'<div class="garden-step"><strong>'+esc(k==='group'?'1 · Subcategoría':k==='brand'?'2 · Marca':k==='type'?'3 · Tipo':'4 · Medida')+'</strong><div class="garden-chips">'+chip(k,'',all,!sel)+vals.map(v=>chip(k,v,v,sel===v)).join('')+'</div></div>';
  function renderPanel(){
   let html='<div class="garden-head"><h3>🌿 Jardinería, riego y lonas</h3><p>Mangueras, lonas azules y grises, aspersores y herramientas económicas. Todos los artículos usan el carrito de NAVARRO 360.</p></div>';
-  const groupNames=GROUPS.filter(([g])=>rows.some(x=>x.group===g)).map(x=>x[0]);
+  const groupNames=unique(activeRows(),'group');
   html+=options('group',groupNames,'Todas las familias',selected.group);
-  const sameGroup=rows.filter(x=>!selected.group||x.group===selected.group);
+  const sameGroup=activeRows().filter(x=>!selected.group||x.group===selected.group);
   html+=options('brand',unique(sameGroup,'brand'),'Todas las marcas',selected.brand);
   if(selected.group){
    const withBrand=sameGroup.filter(x=>!selected.brand||x.brand===selected.brand);
@@ -130,7 +139,7 @@ function init(){
   }
   html+='<div class="garden-step"><strong>Orden de productos</strong><div class="garden-chips">'+
    [['destacados','Variedad económica'],['baratos','Menor precio'],['nombre','Nombre A–Z']].map(([k,v])=>'<button type="button" class="garden-chip" data-garden-sort="'+k+'" aria-pressed="'+String(sort===k)+'">'+esc(v)+'</button>').join('')+'</div></div>';
-  html+='<p class="garden-count">'+chosen().length+' productos de esta selección · '+rows.length+' referencias integradas</p>';
+  html+='<p class="garden-count">'+chosen().length+' productos de esta selección · '+activeRows().length+' referencias integradas</p>';
   html+='<p class="garden-note">Los precios son de la copia del catálogo, no de SIFO en vivo. Las medidas ambiguas se señalan para confirmar. Las lonas azules Pretul son de 110 g/m² y las grises Truper de 180 g/m², según su descripción de catálogo.</p>';
   section.innerHTML=html;
  }
@@ -139,15 +148,15 @@ function init(){
  }
  function render(){
   const all=results(),subset=all.slice(0,limit),cart=readCart(),atlas=window.NAVARRO_ATLAS;
-  const sig=[selected.group,selected.brand,selected.type,selected.size,sort,limit].join('|');
+  const sig=[selected.group,selected.brand,selected.type,selected.size,sort,limit,scope()].join('|');
   renderPanel();
   let html=subset.map(p=>{
    const qty=Math.max(0,Math.min(9999,Math.trunc(Number(cart[p.id])||0)));
-   const file=atlas?.byCode?.[p.id]||'';
+   const file=p.img||atlas?.byCode?.[p.id]||'';
    const ix=atlas?.files?.[file],sprite=Number.isInteger(ix);
    const posX=sprite?(ix%atlas.columns)*atlas.size:0,posY=sprite?Math.floor(ix/atlas.columns)*atlas.size:0;
    const cls=p.group==='Lonas azules'?'garden-blue':p.group==='Lonas grises'?'garden-gray':'';
-   const picture=sprite?'<span class="product-sprite" role="img" aria-label="Fotografía de producto" style="background-position:-'+posX+'px -'+posY+'px;background-size:'+(atlas.columns*atlas.size)+'px '+(atlas.rows*atlas.size)+'px"></span>':
+   const picture=p.photo?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':sprite?'<span class="product-sprite" role="img" aria-label="Fotografía de producto" style="background-position:-'+posX+'px -'+posY+'px;background-size:'+(atlas.columns*atlas.size)+'px '+(atlas.rows*atlas.size)+'px"></span>':
     '<span class="product-symbol garden-visual '+cls+'" role="img" aria-label="Imagen referencial, no fotografía exacta">'+esc(p.icon)+'</span>';
    const controls=qty?'<div class="card-qty"><button type="button" data-dec="'+esc(p.id)+'" aria-label="Quitar una unidad">−</button><strong aria-live="polite">'+qty+'</strong><button type="button" data-inc="'+esc(p.id)+'" aria-label="Agregar una unidad">+</button></div>':
    '<span class="card-prompt">+ Toca para agregar</span>';
@@ -177,7 +186,7 @@ function init(){
  }
  function refresh(){
   ensureTab();const shown=active();section.hidden=!shown;if(!shown)return;
-  const sig=[selected.group,selected.brand,selected.type,selected.size,sort,limit].join('|');
+  const sig=[selected.group,selected.brand,selected.type,selected.size,sort,limit,scope()].join('|');
   if(products.firstElementChild?.getAttribute('data-garden-render')!==sig)render();
  }
  function schedule(){
@@ -199,7 +208,7 @@ function init(){
  new MutationObserver(schedule).observe(products,{childList:true,subtree:false});
  ['search','search-mobile'].forEach(id=>document.getElementById(id)?.addEventListener('input',schedule));
  refresh();
- window.NAVARRO_JARDINERIA_ESTADO=Object.freeze({version:1,catalogLength:window.NAVARRO_DB.length,curated:GROUPS.reduce((a,g)=>a+g[2].length,0),integrated:rows.length,rejected:Object.freeze(rejected),byGroup:Object.freeze(GROUPS.map(([name])=>Object.freeze({name,count:rows.filter(p=>p.group===name).length}))),cartUntouched:true,genericSearchUntouched:true});
+ window.NAVARRO_JARDINERIA_ESTADO=Object.freeze({version:1,catalogLength:window.NAVARRO_DB.length,curated:GROUPS.reduce((a,g)=>a+g[2].length,0),integrated:activeRows().length,rejected:Object.freeze(rejected),byGroup:Object.freeze(GROUPS.map(([name])=>Object.freeze({name,count:activeRows().filter(p=>p.group===name).length}))),cartUntouched:true,genericSearchUntouched:true});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

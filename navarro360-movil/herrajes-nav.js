@@ -171,15 +171,24 @@ function init(){
  const style=document.createElement('style');
  style.textContent='.navarro-herrajes-panel[hidden]{display:none!important}.navarro-herrajes-panel{background:white;border:1px solid #d9e1eb;border-radius:17px;padding:14px 12px;margin:12px 0 16px;box-shadow:0 6px 18px #071a3910}.nh-title{font-weight:850;font-size:20px;color:#102b54;margin:0 0 4px}.nh-intro{font-size:12px;color:#637289;margin:0 0 11px;line-height:1.5}.nh-step{border-top:1px solid #e4eaf2;padding:11px 0 7px}.nh-step b{font-size:12px;display:block;margin-bottom:8px;color:#334761}.nh-choices{display:flex;flex-wrap:wrap;gap:7px}.nh-choice{border:1px solid #cad9e7;border-radius:10px;background:#f9fbfe;color:#253f5b;font-size:12px;min-height:42px;padding:9px 10px;font-weight:750;cursor:pointer}.nh-choice[aria-pressed=true]{background:#102b54;color:white;border-color:#102b54}.nh-counter{margin:8px 0 3px;font-size:12px;color:#58687a}.nh-foot{font-size:11px;color:#65798f;line-height:1.5;margin:10px 0 0}.nh-more{display:block;width:100%;border:0;background:#102b54;color:white;font-weight:800;font-size:13px;min-height:44px;margin:12px 0 16px;border-radius:12px}.nh-fallback{display:grid;place-items:center;font-size:35px;width:100%;height:100%;background:#f2f5f9}.nh-photo{width:100%;height:145px;object-fit:contain;position:absolute;inset:0;background:#fff}.nh-photo[hidden]{display:none}.nh-empty{text-align:center;padding:24px 10px;font-size:13px;color:#637389;background:white;border-radius:12px}.nh-brand{font-size:11px;color:#2e617b;font-weight:850}.nh-category{font-size:10px;color:#52637c}';
  document.head.appendChild(style);
+ const activeRows=()=>{
+  const api=window.NAVARRO_DEPARTAMENTOS_V3288;if(!api)return rows;
+  const known=new Map(rows.map(r=>[r.id,r]));
+  return api.rows('Herrajes',rows).map(p=>{
+   const old=known.get(p.id);
+   return old?{...p,...old,name:p.name,price:p.price,photo:p.photo}:{...p,icon:'🚪',kind:classify(p.name)?.kind||p.family,measure:classify(p.name)?.measure||'',brand:brandOf(p.name),finish:finishOf(p.name)};
+  });
+ };
+ const scope=()=>window.NAVARRO_DEPARTAMENTOS_V3288?.revision?.()||0;
  let selected={family:'',kind:'',measure:'',finish:'',brand:''},sort='variedad',limit=48,queued=false;
  const byPrice=(a,b)=>a.price-b.price||a.name.localeCompare(b.name,'es',{numeric:true});
  const uniq=(data,k)=>[...new Set(data.map(x=>x[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
- const chosen=()=>rows.filter(x=>(!selected.family||x.family===selected.family)&&(!selected.kind||x.kind===selected.kind)&&(!selected.measure||x.measure===selected.measure)&&(!selected.finish||x.finish===selected.finish)&&(!selected.brand||x.brand===selected.brand));
+ const chosen=()=>activeRows().filter(x=>(!selected.family||x.family===selected.family)&&(!selected.kind||x.kind===selected.kind)&&(!selected.measure||x.measure===selected.measure)&&(!selected.finish||x.finish===selected.finish)&&(!selected.brand||x.brand===selected.brand));
  function ordered(){
   const pool=chosen();
   if(sort==='precio')return pool.sort(byPrice);
   if(sort==='nombre')return pool.sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
-  const pools=CATEGORIES.map(c=>pool.filter(p=>p.family===c[0]).sort((a,b)=>rank(a)-rank(b)||byPrice(a,b)));
+  const pools=uniq(pool,'family').map(f=>pool.filter(p=>p.family===f).sort((a,b)=>rank(a)-rank(b)||byPrice(a,b)));
   const out=[];let more=true;
   while(more){more=false;for(const p of pools){if(p.length){out.push(p.shift());more=true}}}
   return out;
@@ -190,10 +199,10 @@ function init(){
  }
  function panelHtml(){
   let s='<h3 class="nh-title">🚪 Cerraduras y herrajes</h3><p class="nh-intro">Selecciona chapas, candados, bisagras y accesorios por tipo, medida, acabado y marca. Se da prioridad a opciones económicas.</p>';
-  const families=CATEGORIES.filter(c=>rows.some(x=>x.family===c[0])).map(c=>c[0]);
+  const families=CATEGORIES.filter(c=>activeRows().some(x=>x.family===c[0])).map(c=>c[0]);
   s+=step('1 · Familia','family',families,'Todas las familias');
   if(selected.family){
-   const base=rows.filter(x=>x.family===selected.family);
+   const base=activeRows().filter(x=>x.family===selected.family);
    s+=step('2 · Tipo de producto','kind',uniq(base,'kind'),'Todos los tipos');
    const typed=base.filter(x=>!selected.kind||x.kind===selected.kind);
    const sizes=uniq(typed,'measure');
@@ -202,12 +211,12 @@ function init(){
    const finishes=uniq(measured,'finish');
    if(finishes.length>1)s+=step('4 · Acabado','finish',finishes,'Todos los acabados');
   }
-  const brands=uniq(rows.filter(x=>!selected.family||x.family===selected.family),'brand');
+  const brands=uniq(activeRows().filter(x=>!selected.family||x.family===selected.family),'brand');
   s+=step('Marca','brand',brands,'Todas las marcas');
   s+='<div class="nh-step"><b>Ordenar productos</b><div class="nh-choices">'+[
    ['variedad','Destacados económicos'],['precio','Menor precio'],['nombre','Nombre A–Z']
   ].map(([v,l])=>'<button type="button" class="nh-choice" data-nh-sort="'+v+'" aria-pressed="'+(v===sort?'true':'false')+'">'+l+'</button>').join('')+'</div></div>';
-  s+='<p class="nh-counter">'+chosen().length+' artículos · '+rows.length+' destacados seleccionados</p>';
+  s+='<p class="nh-counter">'+chosen().length+' artículos · '+activeRows().length+' destacados seleccionados</p>';
   s+='<p class="nh-foot">Precios de referencia del catálogo móvil, sujetos a confirmación. Solo se muestran fotos ya vinculadas al código exacto; de lo contrario, imagen ilustrativa. Para buscar cualquier otra referencia, usa el buscador o escáner de barras.</p>';
   return s;
  }
@@ -232,13 +241,13 @@ function init(){
  }
  function render(){
   const all=ordered(),subset=all.slice(0,limit),state=cart(),atlas=window.NAVARRO_ATLAS;
-  const sig=[selected.family,selected.kind,selected.measure,selected.finish,selected.brand,sort,limit].join('|');
+  const sig=[selected.family,selected.kind,selected.measure,selected.finish,selected.brand,sort,limit,scope()].join('|');
   panel.innerHTML=panelHtml();
   let markup=subset.map(row=>{
    const qty=Math.max(0,Math.min(9999,Math.trunc(Number(state[row.id])||0)));
    const controls=qty?'<div class="card-qty"><button type="button" data-dec="'+row.id+'" aria-label="Quitar una unidad">−</button><strong aria-live="polite">'+qty+'</strong><button type="button" data-inc="'+row.id+'" aria-label="Agregar una unidad">+</button></div>':
     '<span class="card-prompt">+ Toca para agregar</span>';
-   return '<article class="product tap-product '+(qty?'in-cart':'')+'" tabindex="0" data-card="'+row.id+'" data-nh-render="'+escapeHTML(sig)+'" aria-label="'+escapeHTML(row.name)+'; '+escapeHTML(cash(row.price))+'. Toca para agregar"><div class="product-visual">'+photoTag(row,atlas)+'<span class="product-cat">'+escapeHTML(row.measure||row.kind)+'</span></div><div class="product-info"><span class="nh-brand">'+escapeHTML(row.brand)+'</span><h3>'+escapeHTML(row.name)+'</h3><small class="product-code">Código '+row.id+' · '+escapeHTML(row.kind)+'</small><div class="product-bottom"><div><div class="price">'+escapeHTML(cash(row.price))+'</div><div class="price-note">Precio del catálogo · confirmar</div></div>'+controls+'</div></div></article>';
+   return '<article class="product tap-product '+(qty?'in-cart':'')+'" tabindex="0" data-card="'+row.id+'" data-nh-render="'+escapeHTML(sig)+'" aria-label="'+escapeHTML(row.name)+'; '+escapeHTML(cash(row.price))+'. Toca para agregar"><div class="product-visual">'+(row.photo?'<img loading="lazy" alt="" src="'+escapeHTML(row.photo)+'">':photoTag(row,atlas))+'<span class="product-cat">'+escapeHTML(row.measure||row.kind)+'</span></div><div class="product-info"><span class="nh-brand">'+escapeHTML(row.brand)+'</span><h3>'+escapeHTML(row.name)+'</h3><small class="product-code">Código '+row.id+' · '+escapeHTML(row.kind)+'</small><div class="product-bottom"><div><div class="price">'+escapeHTML(cash(row.price))+'</div><div class="price-note">Precio del catálogo · confirmar</div></div>'+controls+'</div></div></article>';
   }).join('');
   if(!subset.length)markup='<div class="nh-empty" data-nh-render="'+escapeHTML(sig)+'">Sin artículos para esta combinación. Cambia algún filtro.</div>';
   products.innerHTML=markup;
@@ -267,7 +276,7 @@ function init(){
  function sync(){
   ensureTab();
   const show=active();panel.hidden=!show;if(!show)return;
-  const sig=[selected.family,selected.kind,selected.measure,selected.finish,selected.brand,sort,limit].join('|');
+  const sig=[selected.family,selected.kind,selected.measure,selected.finish,selected.brand,sort,limit,scope()].join('|');
   if(products.firstElementChild?.getAttribute('data-nh-render')!==sig)render();
  }
  function schedule(){if(queued)return;queued=true;Promise.resolve().then(()=>{queued=false;sync()})}
@@ -289,8 +298,8 @@ function init(){
  for(const id of ['search','search-mobile'])document.getElementById(id)?.addEventListener('input',schedule);
  sync();
  window.NAVARRO_HERRAJES_ESTADO=Object.freeze({
-  version:1,source:window.NAVARRO_DB.length,eligible:rowsAll.length,selected:rows.length,
-  categories:CATEGORIES.map(([name])=>({name,total:rows.filter(r=>r.family===name).length})),
+  version:1,source:window.NAVARRO_DB.length,eligible:rowsAll.length,selected:activeRows().length,
+  categories:CATEGORIES.map(([name])=>({name,total:activeRows().filter(r=>r.family===name).length})),
   brands:[...new Set(rows.map(r=>r.brand))],
   cartUntouched:true,scannerUntouched:true,genericSearchUntouched:true
  });

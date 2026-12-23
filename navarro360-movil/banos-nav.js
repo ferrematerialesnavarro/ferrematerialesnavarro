@@ -126,24 +126,33 @@ function init(){
  const css=document.createElement('style');css.id='nav-bath-styles';
  css.textContent='.nav-bath-panel[hidden]{display:none!important}.nav-bath-panel{padding:14px 12px;margin:12px 0 16px;background:#fff;border:1px solid #dfe5ed;border-radius:18px;box-shadow:0 6px 22px #071a3910;color:#15314c}.nav-bath-title{font-size:20px;color:#0b2c4e;font-weight:850;margin:0 0 5px}.nav-bath-intro{font-size:12px;line-height:1.55;color:#5d7184;margin:0 0 12px}.nav-bath-step{border-top:1px solid #e4eaf1;padding:11px 0}.nav-bath-step b{font-size:12px;display:block;margin-bottom:8px;color:#253e57}.nav-bath-options{display:flex;gap:7px;flex-wrap:wrap}.nav-bath-chip{min-height:42px;border:1px solid #d1ddea;background:#f8fafd;color:#263e59;border-radius:10px;padding:9px 10px;font-size:12px;font-weight:800;cursor:pointer;touch-action:manipulation}.nav-bath-chip[aria-pressed=true]{background:#102b54;border-color:#102b54;color:white}.nav-bath-sub{font-size:11px;color:#64788b;margin:8px 0;line-height:1.5}.nav-bath-brand{font-size:11px;font-weight:800;color:#286a7d}.nav-bath-icon{font-size:38px;display:grid;place-items:center;width:100%;height:100%;background:#eef5fa}.nav-bath-photo{width:100%;height:100%;max-height:150px;position:absolute;inset:0;object-fit:contain;background:white}.nav-bath-photo[hidden]{display:none!important}.nav-bath-more{display:block;width:100%;min-height:44px;border:0;color:#fff;background:#102b54;border-radius:12px;font-weight:800;margin:10px 0 16px}.nav-bath-empty{padding:25px 12px;text-align:center;background:white;border-radius:12px;color:#52647c}.nav-bath-counter{font-size:12px;font-weight:700;color:#587184;margin:10px 0 3px}';
  document.head.appendChild(css);
+ const activeRows=()=>{
+  const api=window.NAVARRO_DEPARTAMENTOS_V3288;if(!api)return rows;
+  const known=new Map(rows.map(r=>[r.id,r]));
+  return api.rows('Baños',rows).map(p=>{
+   const old=known.get(p.id);
+   return old?{...p,...old,name:p.name,price:p.price,photo:p.photo}:{...p,icon:'🚿',type:typeOf(p.family,N(p.name)),size:sizeOf(p.family,N(p.name)),finish:finish(N(p.name)),brand:brand(N(p.name))};
+  });
+ };
+ const scope=()=>window.NAVARRO_DEPARTAMENTOS_V3288?.revision?.()||0;
  let selection={family:'',type:'',size:'',finish:'',brand:''},sort='sugeridos',limit=48,queued=false;
  const uniq=(rs,k)=>[...new Set(rs.map(r=>r[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
- const valid=()=>rows.filter(r=>(!selection.family||r.family===selection.family)&&(!selection.type||r.type===selection.type)&&(!selection.size||r.size===selection.size)&&(!selection.finish||r.finish===selection.finish)&&(!selection.brand||r.brand===selection.brand));
+ const valid=()=>activeRows().filter(r=>(!selection.family||r.family===selection.family)&&(!selection.type||r.type===selection.type)&&(!selection.size||r.size===selection.size)&&(!selection.finish||r.finish===selection.finish)&&(!selection.brand||r.brand===selection.brand));
  const byPrice=(a,b)=>a.price-b.price||a.name.localeCompare(b.name,'es',{numeric:true});
  function sorted(){
   const rs=valid().slice();
   if(sort==='precio')return rs.sort(byPrice);
   if(sort==='nombre')return rs.sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
   // Variedad por familia con artículos económicos primero, sin ocultar los costosos.
-  const groups=GROUPS.map(([f])=>rs.filter(r=>r.family===f).sort(byPrice));
+  const groups=uniq(rs,'family').map(f=>rs.filter(r=>r.family===f).sort(byPrice));
   const out=[];let more=true;while(more){more=false;for(const g of groups){if(g.length){out.push(g.shift());more=true}}}return out;
  }
  const chip=(k,v,label,active)=>'<button type="button" class="nav-bath-chip" data-bath-key="'+HTML(k)+'" data-bath-value="'+HTML(v)+'" aria-pressed="'+String(active)+'">'+HTML(label)+'</button>';
  const step=(label,key,values,all)=>'<div class="nav-bath-step"><b>'+HTML(label)+'</b><div class="nav-bath-options">'+chip(key,'',all,!selection[key])+values.map(x=>chip(key,x,x,selection[key]===x)).join('')+'</div></div>';
  function panel(){
   let html='<h3 class="nav-bath-title">🛁 Baños y accesorios</h3><p class="nav-bath-intro">Regaderas, mezcladoras, sanitarios, céspoles, mangueras y refacciones. Filtra por tipo, medida, acabado o marca. Cada artículo utiliza el mismo carrito de WhatsApp.</p>';
-  html+=step('1 · Subcatálogo','family',GROUPS.filter(([f])=>rows.some(r=>r.family===f)).map(g=>g[0]),'Todos');
-  const same=rows.filter(r=>!selection.family||r.family===selection.family);
+  html+=step('1 · Subcatálogo','family',uniq(activeRows(),'family'),'Todos');
+  const same=activeRows().filter(r=>!selection.family||r.family===selection.family);
   if(selection.family){
    const types=uniq(same,'type');
    if(types.length>1)html+=step('2 · Tipo de producto','type',types,'Todos');
@@ -157,7 +166,7 @@ function init(){
   html+='<div class="nav-bath-step"><b>Orden de productos</b><div class="nav-bath-options">'+[
    ['sugeridos','Variedad económica'],['precio','Menor precio'],['nombre','Nombre A–Z']
   ].map(([k,l])=>'<button type="button" class="nav-bath-chip" data-bath-sort="'+k+'" aria-pressed="'+String(sort===k)+'">'+l+'</button>').join('')+'</div></div>';
-  html+='<p class="nav-bath-counter">'+valid().length+' productos encontrados · '+rows.length+' productos seleccionados</p><p class="nav-bath-sub">Precios de la copia del catálogo, no sincronizados con SIFO. Las fotos del fabricante se muestran solo para modelos verificados. Las demás son referenciales cuando no existe una foto asignada.</p>';
+  html+='<p class="nav-bath-counter">'+valid().length+' productos encontrados · '+activeRows().length+' productos seleccionados</p><p class="nav-bath-sub">Precios de la copia del catálogo, no sincronizados con SIFO. Las fotos del fabricante se muestran solo para modelos verificados. Las demás son referenciales cuando no existe una foto asignada.</p>';
   section.innerHTML=html;
  }
  function cart(){
@@ -165,12 +174,12 @@ function init(){
  }
  function render(){
   const all=sorted(),part=all.slice(0,limit),qty=cart(),atlas=window.NAVARRO_ATLAS;
-  const signature=[selection.family,selection.type,selection.size,selection.finish,selection.brand,sort,limit].join('|');
+  const signature=[selection.family,selection.type,selection.size,selection.finish,selection.brand,sort,limit,scope()].join('|');
   panel();
   let html=part.map(p=>{
    const count=Math.max(0,Math.min(9999,Math.trunc(Number(qty[p.id])||0)));
    const controls=count?'<div class="card-qty"><button type="button" data-dec="'+p.id+'" aria-label="Quitar unidad">−</button><strong aria-live="polite">'+count+'</strong><button type="button" data-inc="'+p.id+'" aria-label="Agregar unidad">+</button></div>':'<span class="card-prompt">+ Toca para agregar</span>';
-   return '<article class="product tap-product '+(count?'in-cart':'')+'" data-card="'+p.id+'" data-bath-render="'+HTML(signature)+'" tabindex="0" aria-label="'+HTML(p.name)+'; '+HTML(pesos(p.price))+'. Toca para agregar"><div class="product-visual">'+photoFor(p,atlas)+'<span class="product-cat">'+HTML(p.size||p.type)+'</span></div><div class="product-info"><span class="nav-bath-brand">'+HTML(p.brand)+'</span><h3>'+HTML(p.name)+'</h3><small class="product-code">Código '+p.id+' · '+HTML(p.type)+'</small><div class="product-bottom"><div><div class="price">'+HTML(pesos(p.price))+'</div><div class="price-note">Precio de catálogo · confirmar</div></div>'+controls+'</div></div></article>';
+   return '<article class="product tap-product '+(count?'in-cart':'')+'" data-card="'+p.id+'" data-bath-render="'+HTML(signature)+'" tabindex="0" aria-label="'+HTML(p.name)+'; '+HTML(pesos(p.price))+'. Toca para agregar"><div class="product-visual">'+(p.photo?'<img loading="lazy" alt="" src="'+HTML(p.photo)+'">':photoFor(p,atlas))+'<span class="product-cat">'+HTML(p.size||p.type)+'</span></div><div class="product-info"><span class="nav-bath-brand">'+HTML(p.brand)+'</span><h3>'+HTML(p.name)+'</h3><small class="product-code">Código '+p.id+' · '+HTML(p.type)+'</small><div class="product-bottom"><div><div class="price">'+HTML(pesos(p.price))+'</div><div class="price-note">Precio de catálogo · confirmar</div></div>'+controls+'</div></div></article>';
   }).join('');
   if(!part.length)html='<div class="nav-bath-empty" data-bath-render="'+HTML(signature)+'">No hay artículos con esta combinación. Cambia algún filtro.</div>';
   grid.innerHTML=html;
@@ -197,7 +206,7 @@ function init(){
  }
  function sync(){
   ensureTab();const showing=active();section.hidden=!showing;if(!showing)return;
-  const signature=[selection.family,selection.type,selection.size,selection.finish,selection.brand,sort,limit].join('|');
+  const signature=[selection.family,selection.type,selection.size,selection.finish,selection.brand,sort,limit,scope()].join('|');
   if(grid.firstElementChild?.getAttribute('data-bath-render')!==signature)render();
  }
  function schedule(){if(queued)return;queued=true;Promise.resolve().then(()=>{queued=false;sync()})}
@@ -219,8 +228,8 @@ function init(){
  ['search','search-mobile'].forEach(id=>document.getElementById(id)?.addEventListener('input',schedule));
  sync();
  window.NAVARRO_BANOS_ESTADO=Object.freeze({
-  version:1,source:window.NAVARRO_DB.length,curated:GROUPS.reduce((a,g)=>a+g[2].length,0),integrated:rows.length,rejected:Object.freeze(rejected),
-  byCategory:GROUPS.map(([family])=>({family,total:rows.filter(r=>r.family===family).length})),photoLinks:8,cartUnchanged:true,scannerUnchanged:true
+  version:1,source:window.NAVARRO_DB.length,curated:GROUPS.reduce((a,g)=>a+g[2].length,0),integrated:activeRows().length,rejected:Object.freeze(rejected),
+  byCategory:GROUPS.map(([family])=>({family,total:activeRows().filter(r=>r.family===family).length})),photoLinks:8,cartUnchanged:true,scannerUnchanged:true
  });
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

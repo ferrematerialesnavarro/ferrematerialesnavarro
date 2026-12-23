@@ -323,6 +323,43 @@ function effectiveFamily(id,name,receivedCategory){
  if(!guess)return null;
  return {...guess,previousCategory:raw,dynamic:true};
 }
+const deptKey=x=>x==='Tornillería'?'Fijaciones':x;
+const deptLabel=x=>String(x||'').trim()||'Sin subfamilia confirmada';
+let deptEpoch=0;
+const collateCatalog=new Intl.Collator('es',{numeric:true});
+function metadataFor(id){
+ const item=dictionary.get(String(id));return item&&effectiveFamily(String(id),item.name);
+}
+function belongsDepartment(id,department){
+ const tag=metadataFor(id);
+ return !isInactive(String(id))&&(!tag||tag.department===deptKey(department));
+}
+function effectiveDepartmentRows(department,legacy=[]){
+ department=deptKey(department);
+ const rows=new Map();
+ for(const row of legacy)if(row?.id&&belongsDepartment(row.id,department)&&dictionary.has(String(row.id)))
+  {const product=departmentProduct(String(row.id),department);
+   rows.set(String(row.id),{...row,...product,sub:row.sub||product.sub,legacy:true});}
+ const add=(id,tag)=>{
+  if(rows.has(id)||!tag||tag.department!==department||!belongsDepartment(id,department))return;
+  const item=dictionary.get(id);
+  if(!item)return;
+  const catalogAllowed=nv23Products.has(id)?!tag.exactOnly&&!/\b(?:TRUPER|PRETUL|FOSET|HERMEX|VOLTECK|FIERO|KLINTEK|ULTRACRAFT|EXPERT)\b/i.test(item.name):window.NAVARRO_BUSCADOR_GENERICO?.isApproved?.(id,item.name)===true;
+  if(!catalogAllowed)return;
+  rows.set(id,{...departmentProduct(id,department),legacy:false});
+ };
+ for(const api of [window.NAVARRO_FAMILIAS_ALTA_V1,window.NAVARRO_FAMILIAS_BASE_V1]){
+  for(const id of api?.ids?.(department)||[])add(id,metadataFor(id));
+ }
+ for(const id of nv23Products.keys())add(id,metadataFor(id));
+ return [...rows.values()];
+}
+function departmentProduct(id,department){
+ const p=exactProduct(id),tag=metadataFor(id);
+ return {...p,name:dictionary.get(id)?.name||p.name,family:deptLabel(tag?.family||p.sub),department,
+  cat:department,sub:tag?.family||p.sub||'',dynamicAlta:nv23Products.has(id)};
+}
+window.NAVARRO_DEPARTAMENTOS_V3288=Object.freeze({belongs:belongsDepartment,rows:effectiveDepartmentRows,revision:()=>deptEpoch,tag:metadataFor,linked:assignedRegister});
 function exactProduct(code){
  code=canonicalCode(code);const item=dictionary.get(code);if(!item)return null;
  const feat=publicList.find(p=>p.id===code),manual=nv23Products.get(code);
@@ -357,9 +394,11 @@ function productResults(){
   }
   if (!entered) {
     nameMatches=0;
-    if(category==='Plomería'&&plomeria)return plomeria.products();
-    if(category==='Electricidad'&&electricidad)return electricidad.products();
-    const selected=publicList.filter(p=>(category==='Todos'||p.cat===category)&&(!['Construcción','Herramientas'].includes(category)||subcat==='Todos'||p.sub===subcat));
+    if(category==='Todos')return publicList.filter(p=>!isInactive(p.id)).slice(0,LIMIT);
+    if(category==='Plomería'&&plomeria){const rows=plomeria.products();nameMatches=rows.length;return rows.slice(0,nameLimit);}
+    if(category==='Electricidad'&&electricidad){const rows=electricidad.products();nameMatches=rows.length;return rows.slice(0,nameLimit);}
+    const legacy=publicList.filter(p=>p.cat===category);
+    const selected=effectiveDepartmentRows(category,legacy).filter(p=>!['Construcción','Herramientas'].includes(category)||subcat==='Todos'||p.family===subcat||p.sub===subcat);
     // Mostrar todas las familias en su orden definido y conservar las fichas originales.
     if(category==='Construcción'){
       const priority=p=>{const i=subs.indexOf(p.sub);return i>0?i:subs.length};
@@ -367,7 +406,8 @@ function productResults(){
       nameMatches=selected.length;
       return selected.slice(0,nameLimit);
     }
-    return selected.slice(0,LIMIT);
+    nameMatches=selected.length;
+    return selected.slice(0,nameLimit);
   }
   const snapshot=nameSearchSnapshot(entered);
   if(!snapshot.ready){nameSearchWaiting=true;nameMatches=0;return [];}
@@ -390,10 +430,11 @@ function renderFilters(){
  q('#subfilters').hidden=!hasSubs;
  const toggle=q('#subfilters-toggle');if(toggle){toggle.hidden=true;toggle.setAttribute('aria-expanded',String(hasSubs));}
  q('#subfilters').classList.toggle('expanded',hasSubs);
+ const departmental=hasSubs?effectiveDepartmentRows(category,publicList.filter(p=>p.cat===category)):[];
  const options=category==='Construcción'?subs:category==='Herramientas'?toolSubs:[];
  q('#subfilters').innerHTML=options.map(c=>{
   const label=c==='Todos'?(category==='Herramientas'?'Todas las herramientas':'Todos los materiales'):c;
-  const count=publicList.filter(p=>p.cat===category&&(c==='Todos'||p.sub===c)).length;
+  const count=departmental.filter(p=>c==='Todos'||p.family===c||p.sub===c).length;
   return `<button type="button" class="subfilter ${c===subcat?'active':''}" aria-pressed="${c===subcat}" data-sub="${esc(c)}"><span>${esc(label)}</span><small>${count} productos</small></button>`;
  }).join('');
 }
@@ -520,7 +561,7 @@ function renderProducts(reuseCards=false){
  if(plomeria)plomeria.render(plActive);
  if(electricidad)electricidad.render(elActive);
  const results=(preview?[preview]:productResults()).filter(p=>!isInactive(p.id)).map(p=>({...p,name:fichaName(p.id,p.name),display:fichaName(p.id,p.display||p.name),price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
- q('#results-info').textContent=(search.trim()||category==='Construcción')&&nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!((search.trim()||category==='Construcción')&&nameMatches>results.length);
+ q('#results-info').textContent=nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria&&!results.length)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad&&!results.length)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!(nameMatches>results.length);
  showCatalogSearchStatus(nameSearchWaiting);
  if(nameSearchWaiting){q('#results-info').textContent='Catálogo actualizándose';q('#no-results').hidden=true;q('#search-more-wrap').hidden=true;}
  if(!results.length&&window.NAVARRO_BUSQUEDA_CLAVES_V3272.cargando(search)){
@@ -1110,7 +1151,7 @@ window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
    const p=dictionary.get(id);if(!p||Math.round(p.price*100)===cents)continue;
    p.price=cents/100;if(raw.has(id))raw.get(id)[2]=p.price;if(featured.has(id))featured.get(id).price=p.price;if(nv23Products.has(id))nv23Products.get(id).price=p.price;changed=true;
   }
-  if(changed){invalidateNameSearch();renderProducts();renderCart();}
+  if(changed){deptEpoch++;invalidateNameSearch();renderProducts();renderCart();}
  }
 });
 window.NAVARRO_FICHAS_CATALOGO_V3095=Object.freeze({
@@ -1125,7 +1166,7 @@ window.NAVARRO_FICHAS_CATALOGO_V3095=Object.freeze({
   renderProducts();renderCart();window.dispatchEvent(new Event('navarro:catalogo-altas-v3083'));return true;
  }
 });
-window.addEventListener('navarro:familias-catalogo',()=>renderProducts());
+for(const evt of ['navarro:familias-catalogo','navarro:catalogo-altas-v3083','navarro:catalogo-disponibilidad','navarro:puente-estado'])window.addEventListener(evt,()=>{deptEpoch++;if(!search.trim()&&['Construcción','Herramientas'].includes(category))renderFilters();renderProducts(true);});
 /* Vista complementaria. No reemplaza los submenús ni la búsqueda general. */
 function mountCompleteFamilies(){
  const tabs=q('#filters');if(!tabs)return;

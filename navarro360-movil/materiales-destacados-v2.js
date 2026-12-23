@@ -139,7 +139,7 @@ function start(){
   const buttons=[...tabs.querySelectorAll('button[data-sub]')];
   if(buttons.length<2)return;
   const order=['Todos',...GROUPS];
-  const arranged=buttons.slice().sort((a,b)=>order.indexOf(a.dataset.sub)-order.indexOf(b.dataset.sub));
+  const arranged=buttons.slice().sort((a,b)=>(order.includes(a.dataset.sub)?order.indexOf(a.dataset.sub):99)-(order.includes(b.dataset.sub)?order.indexOf(b.dataset.sub):99));
   if(buttons.some((b,i)=>b!==arranged[i])){
    const frag=document.createDocumentFragment();arranged.forEach(b=>frag.appendChild(b));
    tabs.appendChild(frag);
@@ -153,6 +153,7 @@ function start(){
   const cards=[...grid.querySelectorAll(':scope > .product[data-card]')];
   const byCode=new Map(cards.map(el=>[el.getAttribute('data-card'),el]));
   for(const p of extras.values()){
+   if(window.NAVARRO_DEPARTAMENTOS_V3288?.belongs(p.id,'Construcción')===false)continue;
    if(group!=='Todos'&&group!==p.group)continue;
    if(!byCode.has(p.id))byCode.set(p.id,extraCard(p,quantities[p.id]));
   }
@@ -169,7 +170,7 @@ function start(){
   if(existing.length!==ordered.length||existing.some((el,i)=>el!==ordered[i])){
    grid.replaceChildren(...ordered);
   }
-  if(info)info.textContent=ordered.length+' materiales disponibles · Catálogo de referencia';
+  if(info&&!window.NAVARRO_DEPARTAMENTOS_V3288)info.textContent=ordered.length+' materiales disponibles · Catálogo de referencia';
   const none=document.getElementById('no-results');
   if(none&&ordered.length)none.hidden=true;
  }

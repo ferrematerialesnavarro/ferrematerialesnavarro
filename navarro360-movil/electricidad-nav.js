@@ -60,7 +60,16 @@ function create({dictionary,panel,onChange,isApproved,isInactive=()=>false}){
  }}
  rows.sort((a,b)=>FAMILIES.findIndex(x=>x[0]===a.family)-FAMILIES.findIndex(x=>x[0]===b.family)||a.record.name.localeCompare(b.record.name,'es',{numeric:true}));
  let state={family:'',type:'',size:'',presentation:''};
- const activeRows=()=>rows.filter(r=>!isInactive(r.id));
+ const activeRows=()=>{
+  const old=rows.filter(r=>!isInactive(r.id));
+  const api=window.NAVARRO_DEPARTAMENTOS_V3288;if(!api)return old;
+  const sample=old.map(r=>({...r,...r.record,id:r.id}));
+  return api.rows('Electricidad',sample).map(p=>{
+   const explicit=classifyElec(p.name)||{};
+   const family=p.family||explicit.family||'Otros eléctricos';
+   return {...explicit,...p,family,type:p.type||explicit.type||'',size:p.size||explicit.size||'',presentation:p.presentation||explicit.presentation||'',record:p};
+  });
+ };
  const count=family=>activeRows().filter(r=>r.family===family).length;
  const unique=(base,key)=>[...new Set(base.map(x=>x[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
  const shortlist=()=>activeRows().filter(p=>(!state.family||p.family===state.family)&&(!state.type||p.type===state.type)&&(!state.size||p.size===state.size)&&(!state.presentation||p.presentation===state.presentation));
@@ -70,7 +79,7 @@ function create({dictionary,panel,onChange,isApproved,isInactive=()=>false}){
   panel.hidden=!active;if(!active)return;
   let html='<div class="el-header"><div><span class="el-eyebrow">NAVARRO 360 · ELECTRICIDAD</span><h3>Encuentra lo necesario para tu instalación</h3><p>Selecciona la familia, el tipo, el calibre o medida y la presentación. Puedes cambiar cualquier filtro sin empezar de nuevo.</p></div><button type="button" class="el-reset" data-el-key="reset" data-el-value="">Restablecer</button></div>';
   html+='<p class="el-safety">Productos de catálogo general. Los de Grupo Truper se consultan por código de barras exacto en el buscador.</p>';
-  const first=FAMILIES.filter(f=>count(f[0])>0).map(([name,symbol])=>choice(name,'family',name,state.family===name,'<span class="el-symbol" aria-hidden="true">'+symbol+'</span><small>'+count(name)+'</small>')).join('');
+  const first=[...FAMILIES,...unique(activeRows(),'family').filter(n=>!FAMILIES.some(f=>f[0]===n)).map(f=>[f,'⚡'])].filter(f=>count(f[0])>0).map(([name,symbol])=>choice(name,'family',name,state.family===name,'<span class="el-symbol" aria-hidden="true">'+symbol+'</span><small>'+count(name)+'</small>')).join('');
   html+=step(1,'Subcatálogo',first);
   if(state.family){
    const familyRows=activeRows().filter(r=>r.family===state.family);
@@ -107,12 +116,12 @@ function create({dictionary,panel,onChange,isApproved,isInactive=()=>false}){
  });
  function products(){
   if(!state.family)return [];
-  return shortlist().slice(0,140).map(r=>({
+  return shortlist().map(r=>({
    ...r.record,
    display:r.record.name,
    cat:'Electricidad',
    sub:[r.family,r.type,r.size,r.presentation].filter(Boolean).join(' · '),
-   img:(window.NAVARRO_FOTOS_PAGINA&&window.NAVARRO_FOTOS_PAGINA[r.id])||''
+   img:r.record.img||(window.NAVARRO_FOTOS_PAGINA&&window.NAVARRO_FOTOS_PAGINA[r.id])||''
   }));
  }
  function title(){return state.family?'Electricidad · '+state.family:'Electricidad · Selecciona un subcatálogo';}

@@ -96,15 +96,24 @@ function init(){
  const style=document.createElement('style');
  style.textContent='.navarro-fijaciones-panel[hidden]{display:none!important}.navarro-fijaciones-panel{padding:14px 12px;margin:12px 0 15px;background:white;border:1px solid #d9e1eb;border-radius:17px;color:#172c49}.nav-fix-title{font-size:19px;font-weight:850;margin:1px 0 5px;color:#102b52}.nav-fix-caption{font-size:12px;line-height:1.5;color:#5a6b7c;margin:0 0 13px}.nav-fix-step{border-top:1px solid #e5ebf2;padding:12px 0 6px}.nav-fix-label{display:block;font-size:12px;font-weight:850;color:#263d58;margin-bottom:9px}.nav-fix-chips{display:flex;gap:7px;flex-wrap:wrap}.nav-fix-chip{font-size:12px;font-weight:750;padding:9px 10px;border-radius:10px;border:1px solid #cfdbe8;background:#f9fbfe;color:#213b58;min-height:41px;cursor:pointer}.nav-fix-chip[aria-pressed=true]{background:#0c2e55;border-color:#0c2e55;color:white}.nav-fix-note{font-size:11px;color:#65758a;margin:12px 0 0;line-height:1.45}.nav-fix-more{display:block;width:100%;border:0;background:#0c2e55;border-radius:12px;color:white;font-weight:800;font-size:13px;min-height:44px;margin:12px 0 16px}.nav-fix-visual{font-size:35px;display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:#f1f4f8}.nav-fix-top{display:flex;justify-content:space-between;gap:8px;align-items:center;margin:8px 0 5px;font-size:11px;color:#53647b}.nav-fix-tab{border-color:#d0b47f!important}.nav-fix-tab.active{background:linear-gradient(135deg,#ffe191,#d9a243)!important;color:#071a31!important}.nav-fix-empty{padding:24px;text-align:center;background:#fff;border-radius:11px;color:#576980;font-size:13px}';
  document.head.appendChild(style);
+ const activeRows=()=>{
+  const api=window.NAVARRO_DEPARTAMENTOS_V3288;if(!api)return rows;
+  const known=new Map(rows.map(r=>[r.id,r]));
+  return api.rows('Fijaciones',rows).map(p=>{
+   const old=known.get(p.id);
+   return old?{...p,...old,name:p.name,price:p.price,photo:p.photo}:{...p,type:classify(p.name)?.type||'',size:classify(p.name)?.size||'',pres:classify(p.name)?.pres||'No indicada'};
+  });
+ };
+ const scope=()=>window.NAVARRO_DEPARTAMENTOS_V3288?.revision?.()||0;
  let selected={family:'',type:'',size:'',pres:''},limit=48,sort='relevantes',scheduled=false;
  const cmp=(a,b)=>a.price-b.price||a.name.localeCompare(b.name,'es',{numeric:true});
- const filtered=()=>rows.filter(r=>(!selected.family||r.family===selected.family)&&(!selected.type||r.type===selected.type)&&(!selected.size||r.size===selected.size)&&(!selected.pres||r.pres===selected.pres));
+ const filtered=()=>activeRows().filter(r=>(!selected.family||r.family===selected.family)&&(!selected.type||r.type===selected.type)&&(!selected.size||r.size===selected.size)&&(!selected.pres||r.pres===selected.pres));
  function getList(){
   let v=filtered().slice();
   if(sort==='baratos')return v.sort(cmp);
   if(sort==='nombre')return v.sort((a,b)=>a.name.localeCompare(b.name,'es',{numeric:true}));
   const rank=new Map(FAMILIAS.map((r,i)=>[r[0],i]));
-  const buckets=FAMILIAS.map(([f])=>v.filter(r=>r.family===f).sort(cmp));
+  const buckets=unique(v,'family').map(f=>v.filter(r=>r.family===f).sort(cmp));
   const mixed=[];let has=true;
   while(has){has=false;for(const b of buckets){if(b.length){mixed.push(b.shift());has=true}}}
   return mixed;
@@ -115,10 +124,10 @@ function init(){
   return '<div class="nav-fix-step"><span class="nav-fix-label">'+esc(label)+'</span><div class="nav-fix-chips">'+chip(key,'',allLabel,!selected[key])+values.map(v=>chip(key,v,v,selected[key]===v)).join('')+'</div></div>';
  }
  function presentation(){
-  const subset=rows.filter(r=>!selected.family||r.family===selected.family);
+  const subset=activeRows().filter(r=>!selected.family||r.family===selected.family);
   let html='<h3 class="nav-fix-title">🔩 Tornillería y fijaciones</h3><p class="nav-fix-caption">Busca por tipo, medida y presentación. Usa el carrito normal para agregar artículos. Precios de referencia del catálogo, sujetos a confirmación.</p>';
   if(!verified)return html+'<p class="nav-fix-note">No se pudo verificar la lista preferente. Por seguridad no se muestran artículos protegidos.</p>';
-  html+=rowStep('1 · Familia','family',FAMILIAS.map(x=>x[0]).filter(f=>rows.some(r=>r.family===f)),'Todas las familias');
+  html+=rowStep('1 · Familia','family',unique(activeRows(),'family'),'Todas las familias');
   if(selected.family){
    html+=rowStep('2 · Tipo de fijación','type',unique(subset,'type'),'Todos los tipos');
    const typed=subset.filter(r=>!selected.type||r.type===selected.type);
@@ -134,14 +143,14 @@ function init(){
  function cart(){try{const o=JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}');return o&&typeof o==='object'&&!Array.isArray(o)?o:{}}catch{return {}}}
  function renderCards(){
   const all=getList(),page=all.slice(0,limit),cartNow=cart(),atlas=window.NAVARRO_ATLAS;
-  const key=[selected.family,selected.type,selected.size,selected.pres,limit,sort].join('|');
+  const key=[selected.family,selected.type,selected.size,selected.pres,limit,sort,scope()].join('|');
   section.innerHTML=presentation();
   let html=page.map(p=>{
    const qty=Math.max(0,Math.min(9999,Math.trunc(Number(cartNow[p.id])||0)));
-   const file=window.NAVARRO_FOTOS_PAGINA?.[p.id]||atlas?.byCode?.[p.id]||'';
+   const file=p.img||window.NAVARRO_FOTOS_PAGINA?.[p.id]||atlas?.byCode?.[p.id]||'';
    const index=atlas?.files?.[file],hasImage=Number.isInteger(index);
    const posX=hasImage?(index%atlas.columns)*atlas.size:0,posY=hasImage?Math.floor(index/atlas.columns)*atlas.size:0;
-   const picture=hasImage?'<span class="product-sprite" role="img" aria-label="Fotografía de catálogo" style="background-position:-'+posX+'px -'+posY+'px;background-size:'+(atlas.columns*atlas.size)+'px '+(atlas.rows*atlas.size)+'px"></span>':'<span class="nav-fix-visual" aria-label="Sin fotografía exacta">🔩</span>';
+   const picture=p.photo?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':hasImage?'<span class="product-sprite" role="img" aria-label="Fotografía de catálogo" style="background-position:-'+posX+'px -'+posY+'px;background-size:'+(atlas.columns*atlas.size)+'px '+(atlas.rows*atlas.size)+'px"></span>':'<span class="nav-fix-visual" aria-label="Sin fotografía exacta">🔩</span>';
    const q=qty?'<div class="card-qty"><button type="button" data-dec="'+esc(p.id)+'" aria-label="Quitar una unidad">−</button><strong aria-live="polite">'+qty+'</strong><button type="button" data-inc="'+esc(p.id)+'" aria-label="Agregar una unidad">+</button></div>':'<span class="card-prompt">+ Toca para agregar</span>';
    return '<article class="product tap-product '+(qty?'in-cart':'')+'" data-card="'+esc(p.id)+'" data-fix-render="'+esc(key)+'" tabindex="0" aria-label="'+esc(p.name)+'; '+money(p.price)+'. Tocar para agregar"><div class="product-visual">'+picture+'<span class="product-cat">'+esc(p.size)+'</span></div><div class="product-info"><h3>'+esc(p.name)+'</h3><small class="product-code">Código '+esc(p.id)+' · '+esc(p.pres)+'</small><div class="product-bottom"><div><div class="price">'+money(p.price)+'</div><div class="price-note">Precio de copia · confirmar</div></div>'+q+'</div></div></article>';
   }).join('');
@@ -153,7 +162,7 @@ function init(){
   }
   title.textContent='Tornillería y fijaciones';
   const info=document.getElementById('results-info');
-  if(info)info.textContent='Mostrando '+page.length+' de '+all.length+' productos preferentes · catálogo de referencia';
+  if(info)info.textContent='Mostrando '+page.length+' de '+all.length+' productos de Fijaciones';
   const empty=document.getElementById('no-results');if(empty)empty.hidden=true;
  }
  function active(){
@@ -174,7 +183,7 @@ function init(){
  }
  function refresh(){
   ensureTab();const enabled=active();section.hidden=!enabled;if(!enabled)return;
-  const key=[selected.family,selected.type,selected.size,selected.pres,limit,sort].join('|');
+  const key=[selected.family,selected.type,selected.size,selected.pres,limit,sort,scope()].join('|');
   const first=products.firstElementChild;
   if(!first||first.getAttribute('data-fix-render')!==key)renderCards();
  }
@@ -195,7 +204,7 @@ function init(){
  new MutationObserver(schedule).observe(products,{childList:true,subtree:false});
  for(const id of ['search','search-mobile'])document.getElementById(id)?.addEventListener('input',schedule);
  refresh();
- window.NAVARRO_FIJACIONES_ESTADO=Object.freeze({version:1,source:window.NAVARRO_DB.length,approvedCatalogReady:verified,curatedCodes:CURADOS.size,integrated:rows.length,byFamily:FAMILIAS.map(x=>({name:x[0],total:rows.filter(r=>r.family===x[0]).length})),nativeCartUnchanged:true});
+ window.NAVARRO_FIJACIONES_ESTADO=Object.freeze({version:1,source:window.NAVARRO_DB.length,approvedCatalogReady:verified,curatedCodes:CURADOS.size,integrated:activeRows().length,byFamily:FAMILIAS.map(x=>({name:x[0],total:activeRows().filter(r=>r.family===x[0]).length})),nativeCartUnchanged:true});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

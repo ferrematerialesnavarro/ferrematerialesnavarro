@@ -28,7 +28,17 @@ function init(){
   if(!r||!/^\d{5,}$/.test(id)||!NAME_RULES[gi].test(normalize(r[1]))||!Number.isFinite(Number(r[2]))||Number(r[2])<=0)return null;
   return {id,name:String(r[1]),price:Number(r[2]),group:name,icon};
  }).filter(Boolean)}));
- const total=data.reduce((n,g)=>n+g.rows.length,0);
+ const paintData=()=>{
+  const api=window.NAVARRO_DEPARTAMENTOS_V3288;if(!api)return data;
+  const old=new Map(data.flatMap(g=>g.rows.map(p=>[p.id,p])));
+  const groups=new Map();
+  for(const p of api.rows('Pintura',[...old.values()])){
+   const prev=old.get(p.id),name=prev?.group||p.family,icon=prev?.icon||'🎨';
+   if(!groups.has(name))groups.set(name,{name,icon,rows:[]});
+   groups.get(name).rows.push({...p,group:name,icon});
+  }
+  return [...groups.values()];
+ };
  const panel=document.createElement('section');
  panel.id='navarro-pinturas-panel';panel.className='navarro-pinturas-panel';panel.hidden=true;
  panel.setAttribute('aria-label','Subcategorías de pinturas y accesorios');products.parentNode.insertBefore(panel,products);
@@ -37,6 +47,7 @@ function init(){
  document.head.appendChild(style);
  let selected='',page=1,scheduled=false;
  const shortlist=()=>{
+  const data=paintData();
   if(selected)return data.find(g=>g.name===selected)?.rows.slice().sort((a,b)=>a.price-b.price||a.name.localeCompare(b.name,'es'))||[];
   const buckets=data.map(g=>g.rows.slice().sort((a,b)=>a.price-b.price||a.name.localeCompare(b.name,'es')));
   const all=[];let change=true;while(change){change=false;for(const bucket of buckets){if(bucket.length){all.push(bucket.shift());change=true}}}
@@ -44,15 +55,16 @@ function init(){
  };
  function cart(){try{const x=JSON.parse(localStorage.getItem('navarro_cart_v1')||'{}');return x&&typeof x==='object'&&!Array.isArray(x)?x:{}}catch{return {}}}
  function render(){
+  const data=paintData(),total=data.reduce((n,g)=>n+g.rows.length,0);
   const all=shortlist(),shown=all.slice(0,page*48),quantities=cart(),atlas=window.NAVARRO_ATLAS;
-  const sig=selected+'|'+page;
+  const sig=selected+'|'+page+'|'+(window.NAVARRO_DEPARTAMENTOS_V3288?.revision?.()||0);
   const choice=(name,icon,n,active)=>'<button type="button" class="navarro-pinturas-chip" data-paint-group="'+esc(name)+'" aria-pressed="'+String(active)+'">'+icon+' '+esc(name)+' · '+n+'</button>';
   panel.innerHTML='<h3 class="navarro-pinturas-title">🎨 Pinturas y accesorios</h3><p class="navarro-pinturas-note">Productos del catálogo general, organizados por tipo. Precios de referencia de la copia, sujetos a confirmación. Toca una tarjeta para agregar al carrito.</p><div class="navarro-pinturas-options" role="group" aria-label="Seleccionar subcategoría">'+choice('Todas','⭐',total,!selected)+data.filter(g=>g.rows.length).map(g=>choice(g.name,g.icon,g.rows.length,g.name===selected)).join('')+'</div><div class="navarro-pinturas-foot"><span>'+all.length+' artículos en '+(selected||'12 subcategorías')+'</span><span>Mostrando '+shown.length+'</span></div>';
   const html=shown.map(p=>{
    const quantity=Math.max(0,Math.min(9999,Math.trunc(Number(quantities[p.id])||0)));
-   const photo=window.NAVARRO_FOTOS_PAGINA?.[p.id]||atlas?.byCode?.[p.id]||'';
+   const photo=p.img||window.NAVARRO_FOTOS_PAGINA?.[p.id]||atlas?.byCode?.[p.id]||'';
    const ix=atlas?.files?.[photo],hasSprite=Number.isInteger(ix);
-   const pic=hasSprite?'<span class="product-sprite" role="img" aria-label="Imagen del catálogo" style="background-position:-'+((ix%atlas.columns)*atlas.size)+'px -'+(Math.floor(ix/atlas.columns)*atlas.size)+'px;background-size:'+(atlas.columns*atlas.size)+'px '+(atlas.rows*atlas.size)+'px"></span>':'<span class="product-symbol" aria-hidden="true">'+p.icon+'</span>';
+   const pic=p.photo?'<img loading="lazy" alt="" src="'+esc(p.photo)+'">':hasSprite?'<span class="product-sprite" role="img" aria-label="Imagen del catálogo" style="background-position:-'+((ix%atlas.columns)*atlas.size)+'px -'+(Math.floor(ix/atlas.columns)*atlas.size)+'px;background-size:'+(atlas.columns*atlas.size)+'px '+(atlas.rows*atlas.size)+'px"></span>':'<span class="product-symbol" aria-hidden="true">'+p.icon+'</span>';
    const qty=quantity?'<div class="card-qty"><button type="button" data-dec="'+esc(p.id)+'" aria-label="Quitar una unidad">−</button><strong aria-live="polite">'+quantity+'</strong><button type="button" data-inc="'+esc(p.id)+'" aria-label="Agregar una unidad">+</button></div>':'<span class="card-prompt">+ Toca para agregar</span>';
    return '<article class="product tap-product '+(quantity?'in-cart':'')+'" data-card="'+esc(p.id)+'" data-navarro-pintura="'+esc(sig)+'" tabindex="0" aria-label="'+esc(p.name)+'; '+esc(fmt(p.price))+'. Tocar para agregar"><div class="product-visual">'+pic+'<span class="product-cat">'+esc(p.group)+'</span></div><div class="product-info"><h3>'+esc(p.name)+'</h3><span class="product-code">Código '+esc(p.id)+'</span><div class="product-bottom"><div><div class="price">'+esc(fmt(p.price))+'</div><div class="price-note">Precio de copia · confirmar</div></div>'+qty+'</div></div></article>';
   }).join('');
@@ -72,7 +84,7 @@ function init(){
  }
  function sync(){
   panel.hidden=!active();if(panel.hidden)return;
-  const sig=selected+'|'+page;
+  const sig=selected+'|'+page+'|'+(window.NAVARRO_DEPARTAMENTOS_V3288?.revision?.()||0);
   if(products.firstElementChild?.getAttribute('data-navarro-pintura')!==sig)render();
  }
  function schedule(){if(scheduled)return;scheduled=true;Promise.resolve().then(()=>{scheduled=false;sync()})}
@@ -83,7 +95,7 @@ function init(){
  filters.addEventListener('click',schedule);
  for(const id of ['search','search-mobile','clear-search'])document.getElementById(id)?.addEventListener('input',schedule);
  sync();
- window.NAVARRO_PINTURAS_ESTADO=Object.freeze({version:1,confirmed:total,subcategories:data.map(g=>({name:g.name,count:g.rows.length})),protectedSearchUnchanged:true});
+ window.NAVARRO_PINTURAS_ESTADO=Object.freeze({version:1,confirmed:data.reduce((n,g)=>n+g.rows.length,0),subcategories:data.map(g=>({name:g.name,count:g.rows.length})),protectedSearchUnchanged:true});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
