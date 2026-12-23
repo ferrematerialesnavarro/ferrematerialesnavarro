@@ -309,8 +309,142 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
     value+=Math.max(0,18-Math.max(0,row.tk.length-q.tk.length));
     return value;
   }
+  // Semantic pair ordering only for measured screws/self-tappers. Never infer a missing size.
+  const nvFastPrefix=/^(?:(?:BOLSA|CAJA|BLISTER|PAQUETE|JUEGO)\s+(?:CON\s+|DE\s+)?\d+\s+)?(TORNILLOS?|PIJAS?|RONDANAS?|ARANDELAS?|TUERCAS?)\b/;
+  const nvFastFamilies=['TORNILLO','PIJA','RONDANA','TUERCA'];
+  const nvFastBrand=/\b(?:TRUPER|PRETUL|FOSET|HERMEX|VOLTECK|FIERO|KLINTEK|ULTRACRAFT|EXPERT)\b/;
+  const nvFastIgnored=/(?:^|\s)(?:MODELO|SERIE|CLAVE|CODIGO|FOLIO)\s*$/;
+  const nvFastUnits=/(?:\s*(MM|CM|MILIMETROS?|CENTIMETROS?|PULGADAS?|PULGS?\.?|INCH|IN\b|[´'′]+|["″”]))?(?![\d/.+-]|[A-WYZ])/;
+  const nvFastNumber=/(?:M\s*\d+(?:[.,]\d+)?|\d+(?:\s*(?:\+|Y|-)\s*|\s+)\d+\s*[/⁄–-]\s*\d+|\d+\s*[/⁄–-]\s*\d+|\d+(?:[.,]\d+)?)/;
+  const nvFastDimension=new RegExp('^('+nvFastNumber.source+')'+nvFastUnits.source,'i');
+  function fastDimension(s){
+    const hit=s.match(nvFastDimension);
+    if(!hit)return null;
+    let n=hit[1].trim().replace(/[,]/g,'.');
+    let unit=hit[2]||'';
+    if(/^M/i.test(n)){unit='MM';n=n.replace(/^M\s*/i,'');}
+    let value=Number(n),fraction=false;
+    const mixed=n.match(/^(\d+)(?:\s*(?:Y|\+|-)\s*|\s+)(\d+)\s*[/⁄–-]\s*(\d+)$/);
+    const frac=n.match(/^(\d+)\s*[/⁄–-]\s*(\d+)$/);
+    if(mixed||frac){
+      const [w,x,y]=mixed?mixed.slice(1).map(Number):[0,...frac.slice(1).map(Number)];
+      if(!y||!x||x>=y)return null;
+      value=w+x/y;fraction=true;
+    }
+    if(!Number.isFinite(value)||value<=0)return null;
+    const units=/^(?:MM|MILIMETROS?)$/.test(unit)?'mm':/^(?:CM|CENTIMETROS?)$/.test(unit)?'cm':unit?'in':'';
+    return {used:hit[0].length,value,units,fraction};
+  }
+  function fastText(raw){
+    const separated=String(raw??'').replace(/(?<=\d)[X×✕](?=\s*(?:M?\d|[¼½¾⅛⅜⅝⅞]|MEDIA\b))/gi,' X ');
+    const safeWords=separated
+      .replace(/(\bX\s+)MEDIA(?=\b\s*(?:EL |POR |$))/gi,(_,head)=>head+'1/2')
+      .replace(/\b(\d+)\s+(?:Y\s+)?(UN[OA]?|TRES|[13])\s+CUARTOS?\b/gi,(_,whole,num)=>whole+'+'+(nvNumber(num)||1)+'/4')
+      .replace(/\b(CUATRO|CINCO|SEIS|SIETE|OCHO|NUEVE|DIEZ|DOCE|CATORCE|DIECISEIS)\s*(?=X(?:\s|\d|$))/gi,(_,word)=>nvNumber(word)+' ');
+    return nvPlain(navarroFractionSyntax(safeWords,true)).replace(/(\d)(?=(?:TPI|UNC|UNF)\b)/g,'$1 ').replace(/\s+/g,' ').replace(/[×✕]/g,'X').trim();
+  }
+  function fastType(s,query){
+    const exact=s.match(nvFastPrefix);
+    if(exact)return {family:exact[1].replace(/S$/,'').replace(/^ARANDELA$/,'RONDANA'),rest:s.slice(exact[0].length),fix:''};
+    if(!query)return null;
+    const m=s.match(/^([A-Z]{4,9})\b/);if(!m)return null;
+    const word=m[1],c=nvFastFamilies.filter(x=>navarroOneEdit(word,x));
+    return c.length===1?{family:c[0],rest:s.slice(word.length),fix:word+' → '+c[0]}:null;
+  }
+  const fastMeasureKey=(d,implicit='',diameter=false)=>{
+    const unit=d.units||implicit;
+    if(diameter&&!unit&&!d.fraction&&Number.isInteger(d.value))return 'cal:'+d.value;
+    return 'mm:'+Math.round(d.value*(unit==='mm'?1:unit==='cm'?10:25.4)*10000);
+  };
+  function fastDims(raw,query){
+    const txt=fastText(raw), type=fastType(txt,query);
+    if(!type)return null;
+    const {family,rest,fix}=type;
+    const first=/(?:^|[\s(])(?:#\s*)?(?=[M\d])/gi;let m;
+    while((m=first.exec(rest))){
+      if(first.lastIndex===m.index)first.lastIndex++;
+      const idx=m.index+m[0].length, pre=rest.slice(0,idx);
+      if(nvFastIgnored.test(pre.trim()))continue;
+      const left=fastDimension(rest.slice(idx));
+      if(!left)continue;
+      const end=idx+left.used, after=rest.slice(end);
+      const cross=after.match(/^\s*(?:X)(?=\s*(?:$|[#M\d]|[A-Z]{2,}\b))\s*/i);
+      if(cross){
+        const rightText=after.slice(cross[0].length);
+        const right=fastDimension(rightText);
+        if(!right&&!query)continue;
+        if(!right&&/^(?:[#\d]|M\s*\d)/.test(rightText))return {family,invalid:true};
+        const suffix=right?rightText.slice(right.used):rightText;
+        // A coefficient/pitch or third dimension is not a compatible two-dimensional fastener.
+        if(right&&/^\s*(?:X\s*[#M\d]|[/–-]\s*\d)/.test(suffix))return {family,invalid:true};
+        // For nuts the second dimension can be thread pitch (not a length).
+        const thread=family==='TUERCA'&&/\b(?:TPI|UNC|UNF|HILOS? POR PULGADA)\b/.test(suffix);
+        if(right&&thread&&(right.units||right.fraction||!Number.isInteger(right.value)))return {family,invalid:true};
+        const long=right?(thread?'tpi:'+right.value:fastMeasureKey(right,left.units==='mm'?'mm':'')):null;
+        return {family,fix,text:txt,diam:fastMeasureKey(left,'',true),long,secondRaw:right?.value,
+          comparableRight:!!right&&!right.units&&!thread&&!right.fraction,attrs:pre+' '+suffix.replace(/\b(?:TPI|HILOS? POR PULGADA)\b/g,' ')};
+      }
+      // A bare fraction after «tornillo» fixes diameter. Bare length searches for pijas remain legacy.
+      if(query&&after.trim()===''&&left.fraction&&family==='TORNILLO'&&!fastAttributes(pre).length)
+        return {family,fix,text:txt,diam:fastMeasureKey(left,'',true),long:null,attrs:pre};
+    }
+    return null;
+  }
+  const fastStop=new Set(['EL','LA','LAS','LOS','DE','DEL','PARA','POR','A','CON','CALIBRE','NUMERO','NO','APROX','X']);
+  function fastAttributes(raw){
+    return nvPlain(raw).replace(/\bTABLA\s*RRO?CA\b/g,'TABLAROCA')
+      .replace(/\b(GALVANIZAD|ZINCAD|CROMAD|DORAD|NEG[R]|OXIDAD|PLATEAD|INOXIDABLE)(?:A|O)S?\b/g,'$1')
+      .replace(/\b(?:POR|EL)\s+(?:UN\s+)?CIENTOS?\b/g,' CIENTO ')
+      .replace(/\b(?:POR|LA)\s+PIEZAS?\b/g,' PIEZA ')
+      .match(/[A-Z\d]+/g)?.filter(w=>!fastStop.has(w)).map(root)||[];
+  }
+  const fastCatalog=new Map();
+  for(const r of rows){
+    const parsed=fastDims(r.name,false);
+    if(parsed?.long)fastCatalog.set(r.id,{parsed,attrs:new Set(fastAttributes(r.name)),generic:r.generic});
+  }
+  function searchFasteners(raw,dictionary,imgFor){
+    const q=fastDims(raw,true);
+    if(!q)return null; // Same legacy ranking for all other products and unmeasured text.
+    if(q.invalid)return [];
+    let wanted=[...new Set(fastAttributes(q.attrs))];
+    const pool=[];
+    for(const [id,p] of dictionary){
+      if(!p?.name||!/^\d{5,30}$/.test(id))continue;
+      const prior=indexedNames.get(id);
+      let hit=prior===p.name?fastCatalog.get(id):null;
+      if(!hit&&prior!==p.name){
+        const parsed=fastDims(p.name,false);
+        if(parsed?.long)hit={parsed,attrs:new Set(fastAttributes(p.name)),generic:!!(verified&&approved.isApproved(id,p.name))};
+      }
+      if(!hit||hit.parsed.family!==q.family||hit.parsed.diam!==q.diam)continue;
+      if(q.long&&hit.parsed.long!==q.long&&!(q.family==='TUERCA'&&q.comparableRight&&hit.parsed.long==='tpi:'+q.secondRaw))continue;
+      const isFull=hit.parsed.text===q.text;
+      // No widened matching for protected catalog items; exact full names still work.
+      if(!hit.generic&&!isFull&&!(prior===undefined&&!window.NAVARRO_FAMILIAS_ALTA_V1?.get?.(id,p.name)?.exactOnly&&!nvFastBrand.test(nvPlain(p.name))))continue;
+      pool.push({id,p,hit,isFull});
+    }
+    let matches=pool.filter(r=>wanted.every(w=>r.hit.attrs.has(w)));
+    if(!matches.length&&wanted.length){
+      const paths=[];
+      for(const [i,w] of wanted.entries()){
+        if(w.length<5||!/^([A-Z]+)$/.test(w)||nvFastBrand.test(w)||pool.some(r=>r.hit.attrs.has(w)))continue;
+        const context=pool.filter(r=>wanted.every((x,j)=>i===j||r.hit.attrs.has(x)));
+        const candidates=new Set(context.flatMap(r=>[...r.hit.attrs]).filter(x=>x.length>=5&&!nvFastBrand.test(x)&&navarroOneEdit(x,w)));
+        if(candidates.size===1)paths.push({i,w,other:[...candidates][0]});
+      }
+      if(paths.length===1){const x=paths[0];wanted[x.i]=x.other;matches=pool.filter(r=>wanted.every(w=>r.hit.attrs.has(w)));lastCorrection=x.w+' → '+x.other;}
+    }
+    if(q.fix)lastCorrection=[q.fix,lastCorrection].filter(Boolean).join(' · ');
+    matches.sort((a,b)=>Number(a.hit.parsed.long.startsWith('tpi:'))-Number(b.hit.parsed.long.startsWith('tpi:'))||
+      Number(a.hit.parsed.long.split(':')[1])-Number(b.hit.parsed.long.split(':')[1])||
+      Number(b.isFull)-Number(a.isFull)||Number(b.hit.generic)-Number(a.hit.generic)||
+      nameOrder.compare(a.p.name,b.p.name)||a.id.localeCompare(b.id));
+    return matches.map(r=>({...r.p,display:navarroMeasureName(r.p.name),cat:'Catálogo general',sub:'',img:imgFor(r.id)}));
+  }
   function searchByName(raw,dictionary,imgFor) {
     lastCorrection='';lastAlternatives=[];lastPartial=false;
+    const screwMatches=searchFasteners(raw,dictionary,imgFor);if(screwMatches!==null)return screwMatches;
     const normalized=normalize(raw);
     if(normalized.length<2 || /^\d+$/.test(normalized))return [];
     // Alias de consulta precisos: no alterar el nombre ni el precio de la ficha.
@@ -397,7 +531,7 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3251-fracciones-con-guion',
+    version:'3289-medidas-fijaciones',
     partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),
