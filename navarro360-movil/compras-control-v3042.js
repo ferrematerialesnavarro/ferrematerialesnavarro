@@ -97,11 +97,12 @@ function identidadCostoFicha(){
   return {box:local,key:'navarro-altas-v3082:'+local+':'+d.deviceId};
  }catch{return null}
 }
+const validPrecision=(p,cents)=>Number.isSafeInteger(p)&&p>=0&&p<=9999999900&&Number.isSafeInteger(cents)&&Math.round(p/100)===cents;
 function costoFicha(code){
  const identity=identidadCostoFicha();
  if(!identity||!c.validCode(code))throw Error('Caja vinculada requerida.');
- const value=privateRead(identity.box).products[code]?.cost;
- return {cents:c.validCents(value)?value:null,key:identity.key};
+ const product=privateRead(identity.box).products[code],value=product?.cost,precise=product?.costPrecision;
+ return {cents:c.validCents(value)||validPrecision(precise,value)?value:null,...(validPrecision(precise,value)?{costPrecision:precise}:{}),key:identity.key};
 }
 function guardarCostoFicha(code,cents,expected){
  const identity=identidadCostoFicha();
@@ -110,7 +111,7 @@ function guardarCostoFicha(code,cents,expected){
  if(!c.validCode(code)||String(window.NAVARRO_PRECIOS_CATALOGO?.get?.(code)?.id||'')!==code)throw Error('No se encontró este producto en el catálogo de la caja.');
  if(costoFicha(code).cents!==expected.cents)throw Error('El costo cambió. Cierra y abre la ficha para revisar el valor actual.');
  const d=privateRead(identity.box);
- d.products[code]={...d.products[code],cost:cents};
+ d.products[code]={...d.products[code],cost:cents};delete d.products[code].costPrecision;
  if(identidadCostoFicha()?.key!==identity.key)throw Error('La caja cambió.');
  const raw=JSON.stringify(d),key=prefix+identity.box;
  localStorage.setItem(key,raw);
@@ -119,21 +120,23 @@ function guardarCostoFicha(code,cents,expected){
  return true;
 }
 function proveedoresAlta(){const i=altaIdentity();if(!i)return [];try{return privateRead(i.box).suppliers.map(s=>({id:s.id,name:s.name}))}catch{return []}}
-function altaPrivada(code,cost,supplier,newName,expectedKey=null,retry=false){
+function altaPrivada(code,cost,supplier,newName,expectedKey=null,retry=false,costPrecision=null){
  const identity=altaIdentity();if(!identity||expectedKey!==null&&identity.key!==expectedKey)throw Error('Caja sin autorización para guardar el costo.');
  const b=identity.box,product=window.NAVARRO_PRECIOS_CATALOGO?.get?.(code);
  if(!c.validCode(code)||!product||String(product.id)!==code)throw Error('Producto todavía no disponible o código diferente.');
- if(cost!==null&&!c.validCents(cost))throw Error('Costo inválido.');
+ if(cost!==null&&!(costPrecision!==null?validPrecision(costPrecision,cost):c.validCents(cost)))throw Error('Costo inválido.');
  const d=privateRead(b),old=d.products[code]||{};let id=String(supplier||'');
  const name=String(newName||'').trim();
  if(name){if(name.length<2||name.length>100)throw Error('Proveedor inválido.');const found=d.suppliers.find(s=>c.norm(s.name)===c.norm(name));if(found)id=found.id;else{id=crypto.randomUUID();d.suppliers.push({id,name,phone:''})}}
  if(id&&!d.suppliers.some(s=>s.id===id))throw Error('Proveedor no disponible.');
- if(retry&&((cost!==null&&c.validCents(old.cost)&&old.cost!==cost)||(id&&old.supplier&&old.supplier!==id)))throw Error('El costo o proveedor ya cambió; revisa la ficha en Compras.');
+ if(retry&&((cost!==null&&(c.validCents(old.cost)||validPrecision(old.costPrecision,old.cost))&&(old.cost!==cost||costPrecision!==null&&(old.costPrecision??old.cost*100)!==costPrecision))||(id&&old.supplier&&old.supplier!==id)))throw Error('El costo o proveedor ya cambió; revisa la ficha en Compras.');
  d.products[code]={...old,cost:cost??old.cost??null,supplier:id||old.supplier||''};
+ if(cost!==null){if(costPrecision!==null)d.products[code].costPrecision=costPrecision;else delete d.products[code].costPrecision;}
  if(altaIdentity()?.key!==identity.key)throw Error('La caja cambió.');
  const raw=JSON.stringify(d);localStorage.setItem(prefix+b,raw);
  if(localStorage.getItem(prefix+b)!==raw)throw Error('No se confirmó el guardado del costo.');
  window.dispatchEvent(new Event('navarro:costo-ficha-cambio'));
+ if(costPrecision!==null&&window.NAVARRO_COSTO_PRECISO_V3285?.alta?.(code,cost,costPrecision)!==true)throw Error('Costo conservado aquí; falta programar su sincronización.');
  return true;
 }
 window.NAVARRO_COMPRAS_V3042=Object.freeze({render:()=>{},altaPrivada,proveedoresAlta,costoFicha,guardarCostoFicha,cajaCosto:()=>identidadCostoFicha()?.box||null});

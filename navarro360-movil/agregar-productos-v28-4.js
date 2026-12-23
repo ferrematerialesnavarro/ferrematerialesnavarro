@@ -850,7 +850,7 @@
    if(!RE_CODE.test(value))return 'Introduce un código de 5 a 30 dígitos.';
    if(window.NAVARRO_ALTAS_V3082.equivalentCodes(value).some(x=>window.NAVARRO_ALTAS_CONSULTA_V3082?.get?.(x)||window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains?.(x)))return 'Ese código ya existe. Consulta el producto o introduce otro código.';
   }else if(step==='name'&&(value.length<3||value.length>110))return 'Escribe el nombre completo del producto (3 a 110 caracteres).';
-  else if(step==='cost'&&value&&(!field.validity.valid||Number(value)<=0))return 'Introduce un precio de compra válido o pulsa Omitir.';
+  else if(step==='cost'&&value&&(!field.validity.valid||Number(value)<0))return 'Introduce un precio de compra válido, hasta cuatro decimales, o pulsa Omitir.';
   else if(step==='price'&&(!value||!field.validity.valid||Number(value)<=0))return 'Introduce un precio de venta válido mayor a cero.';
   else if(step==='stock'&&(!value||!field.validity.valid||Number(value)<0))return 'Introduce la existencia disponible, incluso si es 0.';
   return '';
