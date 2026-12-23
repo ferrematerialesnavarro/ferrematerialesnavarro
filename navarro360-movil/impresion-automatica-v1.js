@@ -1020,6 +1020,7 @@ async function cashReturn(rows,ui={}){
   if(ack.id!==request.operation.id||ack.caja!==ctx.box||ack.refundCents!==request.confirmation.refundCents||!/^\d{4,12}$/.test(ack.folio||''))throw Error('Revisa el acuse antes de otra devolución.');
   if(ack.folioPending)throw Error('Conserva el folio '+ack.folio+'. El dinero ya se registró; recupera el mismo folio sin volver a devolver efectivo.');
   persistReturn('navarro-comprobante-v3157:'+ack.id,ack);
+  window.dispatchEvent(new Event('navarro:comprobante-devolucion'));
   if(request.printReview===true){
    if(!await confirmCash({type:'receipt',folio:ack.folio,totalCents:ack.refundCents}))return null;
   }else{
@@ -1292,7 +1293,38 @@ async function imprimirLocal(id){
 }
 // Reimpresión explícita desde historial. Siempre crea un ID nuevo para que
 // Windows pueda aceptar otra copia; nunca toca el carrito ni el pago actuales.
+function cajaComprobantes(){
+ try{return folioContext()?.box||'';}catch{return '';}
+}
+async function reimprimirDevolucion(id,entry){
+ let ctx;
+ try{ctx=folioContext();}catch{return {ok:false,error:'Reconoce la caja original antes de reimprimir.'};}
+ if(!ctx||!entry?.job?.folio||!navigator.locks?.request)return {ok:false,error:'Vincula la caja original y usa una versión reciente de Safari o Chrome.'};
+ const key='navarro-reimpresion-v3282:'+ctx.box+':'+id;
+ busy=true;
+ try{
+  return await navigator.locks.request(key,{ifAvailable:true},async lock=>{
+   if(!lock)return {ok:false,error:'Ya hay una copia pendiente en otra pestaña.'};
+   const current=folioContext();
+   if(!current||current.deviceId!==ctx.deviceId||current.box!==ctx.box||current.token!==ctx.token||!window.NAVARRO_HISTORIAL?.getReturn?.(id,ctx.box))throw Error();
+   let copyId=localStorage.getItem(key);
+   if(copyId===null){copyId=crypto.randomUUID();localStorage.setItem(key,copyId);}
+   if(localStorage.getItem(key)!==copyId||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(copyId))throw Error();
+   const ack=await returnPost(ctx,{id,copyId},true);
+   if(ack.id!==id||ack.copyId!==copyId||ack.folio!==entry.job.folio||ack.queued!==true||ack.recorded!==false)throw Error();
+   localStorage.removeItem(key);
+   return {ok:true,queued:true,duplicate:ack.duplicate===true};
+  });
+ }catch{return {ok:false,error:'No se confirmó la copia. Revisa el papel; al reintentar se recuperará la misma solicitud.'};}
+ finally{busy=false;}
+}
 async function reimprimir(id){
+ if(pair){
+  if((busy||offSync)&&localStorage.getItem('navarro-comprobante-v3157:'+String(id))!==null)return {ok:false,error:'Ya existe un trabajo en curso. Espera antes de reimprimir.'};
+  const returned=window.NAVARRO_HISTORIAL?.getReturn?.(id,cajaComprobantes());
+  if(returned)return reimprimirDevolucion(id,returned);
+  if(localStorage.getItem('navarro-comprobante-v3157:'+String(id))!==null)return {ok:false,error:'Comprueba la caja original y el comprobante de la devolución.'};
+ }
  if(localStorage.getItem(OFF_PREFIX+String(id))!==null){if(puedeImprimirLocal(id))return imprimirLocal(id);return {ok:false,error:'La venta sigue pendiente de sincronización. Espera su folio oficial antes de imprimir.'};}
  if(!pair)return {ok:false,error:'Esta app no tiene impresora vinculada.'};
  if(busy)return {ok:false,error:'Ya existe un trabajo en curso; evita imprimir dos veces.'};
@@ -1379,7 +1411,7 @@ async function imprimirPresupuesto(d){
   try{const r=await folioRequest(ctx,{action:'complete',job:reserva.jobId});if(r.confirmed&&r.job===reserva.jobId)localStorage.removeItem(ack)}catch{}
  }
 
-window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3149,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
+window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3286,cajaComprobantes,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
 function init(){
  receivePair();
  const button=$('nv-print-ticket-button');

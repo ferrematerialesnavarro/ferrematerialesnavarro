@@ -81,8 +81,58 @@ function markReprint(id){
  item.lastCopyAt=new Date().toISOString();
  const ok=persist(all);if(ok)render();return ok;
 }
+const RETURNS='navarro-comprobante-v3157:';
+const uuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const cents=x=>Number.isSafeInteger(x)&&x>=0&&x<=100000000;
+function returnEntry(id,box){
+ if(!box||!uuid.test(id))return null;
+ try{
+  const a=JSON.parse(localStorage.getItem(RETURNS+id)||'null');
+  if(a?.ok!==true||a.id!==id||a.folioPending||typeof a.folio!=='string'||!/^\d{4,12}$/.test(a.folio)||!Number(a.folio))return null;
+  const r=a.record||a,mode=r.mode;
+  if(r.id!==id||r.caja!==box||!['cash','cart'].includes(mode)||!Number.isFinite(Date.parse(r.at))||!Array.isArray(r.rows)||r.rows.length<1||r.rows.length>100)return null;
+  const returned=r.rows.map(x=>({id:x.code,name:clean(x.name,200),qty:x.qtyMilli/1000,unit:x.unitCents,total:x.amountCents,special:false}));
+  if(returned.some(x=>typeof x.id!=='string'||!/^\d{5,30}$/.test(x.id)||!Number.isFinite(x.qty)||x.qty<=0||x.qty>9999||!cents(x.unit)||!x.unit||!cents(x.total)||!x.total))return null;
+  const refund=r.refundCents,applied=r.appliedCents,returnedTotal=returned.reduce((sum,x)=>sum+x.total,0);
+  if(!cents(refund)||!cents(applied)||!cents(returnedTotal)||returnedTotal!==r.totalCents||returnedTotal!==refund+applied)return null;
+  let job,paymentMethod,total;
+  if(mode==='cash'){
+   if(a.record||!refund||applied!==0) return null;
+   job=validJob({jobId:id,folio:a.folio,at:r.at,rows:returned,subtotal:refund,flete:0,state:'pagado'});paymentMethod='cash';total=refund;
+  }else{
+   const sale=a.sale,ticket=a.ticket;
+   if(sale?.id!==id||sale.caja!==box||sale.folio!==a.folio||sale.estado!=='pagado'||sale.metodo!==ticket?.method||!['cash','card','transfer'].includes(ticket?.method)||
+     !cents(ticket?.netCents)||ticket?.grossCents!==sale.subtotal+sale.flete||ticket?.appliedCents!==applied||ticket?.refundCents!==refund||ticket.grossCents-applied!==ticket.netCents) return null;
+   job=validJob({...sale,jobId:id,state:'pagado'});paymentMethod=ticket.method;total=ticket.netCents;
+  }
+  if(!job)return null;
+  return {job,receivedAt:r.at,paymentMethod,returnMode:mode,returned,total,applied,refund,source:'comprobante_devolucion'};
+ }catch{return null}
+}
+function returnBox(){
+ return linked()?window.NAVARRO_PRINT_SILENCIOSA?.cajaComprobantes?.()||'':'';
+}
+function getReturn(id,box=returnBox()){
+ if(box!==returnBox())return null;
+ return returnEntry(id,box);
+}
+function displayEntries(){
+ const box=returnBox(),ordinary=load().filter(x=>localStorage.getItem(RETURNS+x.job.jobId)===null);
+ if(!box)return ordinary;
+ const returned=[];
+ for(let i=0;i<localStorage.length;i++){
+  const key=localStorage.key(i);
+  if(key?.startsWith(RETURNS)){
+   const e=returnEntry(key.slice(RETURNS.length),box);
+   if(e)returned.push(e);
+  }
+ }
+ const ids=new Set(returned.map(x=>x.job.jobId));
+ return [...returned,...ordinary.filter(x=>!ids.has(x.job.jobId))].sort((a,b)=>Date.parse(b.receivedAt||b.job.at)-Date.parse(a.receivedAt||a.job.at)).slice(0,MAX);
+}
+function entryTotal(e){return e.returnMode?e.total:e.job.subtotal+e.job.flete;}
 function refreshCount(){
- const el=$('nv-history-open');if(el)el.textContent='🧾 Tickets recientes ('+load().length+')';
+ const el=$('nv-history-open');if(el)el.textContent='🧾 Tickets recientes ('+displayEntries().length+')';
 }
 let overlay,items,status,queryField,dateField,methodField;
 const norm=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
@@ -93,8 +143,8 @@ function matchesTicket(entry,query,date,method){
  if(method&&normalizeMethod(j.state,entry.paymentMethod)!==method)return false;
  if(!q)return true;
  const amount=q.replace(/^\$/,'').replace(/,/g,'');
- return [j.folio,j.jobId,j.client,j.phone,...j.rows.flatMap(r=>[r.name,r.id])].some(v=>norm(v).includes(q))||
-  (/^\d+(?:\.\d{1,2})?$/.test(amount)&&Math.round(Number(amount)*100)===j.subtotal+j.flete);
+ return [j.folio,j.jobId,j.client,j.phone,...j.rows.flatMap(r=>[r.name,r.id]),...(entry.returned||[]).flatMap(r=>[r.name,r.id])].some(v=>norm(v).includes(q))||
+  (/^\d+(?:\.\d{1,2})?$/.test(amount)&&Math.round(Number(amount)*100)===entryTotal(entry));
 }
 function repeatPlan(job,get,canFractional){
  if(!job||!['pagado','cobrar'].includes(job.state))throw Error('Solo se pueden repetir ventas finalizadas.');
@@ -160,10 +210,11 @@ function makeRow(entry){
  const left=document.createElement('strong');
  const d=new Date(entry.receivedAt||job.at);
  left.textContent=(job.folio?'Folio '+job.folio+' · ':'Ref. '+job.jobId+' · ')+(isNaN(d.getTime())?'Ticket':d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}));
- const right=document.createElement('strong');right.textContent=money(job.subtotal+job.flete);
+ const right=document.createElement('strong');right.textContent=money(entryTotal(entry));
  heading.append(left,right);wrap.appendChild(heading);
  const text=document.createElement('p');
  const details=[job.rows.length+' artículos',window.NAVARRO_PRINT_SILENCIOSA?.ventaLocalPendiente?.(job.jobId)?'Pendiente de sincronizar':job.folio?'Folio registrado':'Referencia local'];
+ if(entry.returnMode)details.splice(0,details.length,entry.returnMode==='cash'?'Devolución en efectivo':'Venta con devolución',entry.returnMode==='cash'?'Devuelto '+money(entry.refund):'Cobrado '+money(entry.total));
  if(job.client)details.push(job.client);
  details.push(methodLabel(normalizeMethod(job.state,entry.paymentMethod)));
  if(entry.copies)details.push(entry.copies+' reimpresión(es)');
@@ -187,25 +238,31 @@ function makeRow(entry){
   finally{copy.disabled=blocked();copy.textContent=label()}
  });
  actions.appendChild(copy);
+ if(!entry.returnMode){
  const share=document.createElement('button');share.type='button';share.textContent='WhatsApp';
  share.addEventListener('click',()=>{try{const api=window.NAVARRO_CAJA_EXPRES_V3?.compartirTicketHistorial;if(typeof api!=='function')throw Error('Recarga NAVARRO 360.');api(job,entry.paymentMethod)}catch(e){setMessage(e.message,true)}});actions.appendChild(share);
+ }
  const detailsButton=document.createElement('button');detailsButton.type='button';detailsButton.textContent='Ver artículos';
  detailsButton.addEventListener('click',()=>{
   let detailsNode=wrap.querySelector('.nv-history-details');
   if(detailsNode){detailsNode.remove();return}
   detailsNode=document.createElement('div');detailsNode.className='nv-history-details';
+  if(entry.returnMode==='cart'){
+   const summary=document.createElement('div');summary.textContent='Aplicado a la compra: '+money(entry.applied)+' · Devuelto en efectivo: '+money(entry.refund);detailsNode.appendChild(summary);
+  }
   for(const r of job.rows){
    const line=document.createElement('div');
    line.textContent=r.name+' · '+r.qty+' pza/u × '+money(r.unit)+' · '+money(r.total);
    detailsNode.appendChild(line);
   }
+  if(entry.returnMode==='cart')for(const r of entry.returned){const line=document.createElement('div');line.textContent='Devuelto: '+r.name+' · '+r.qty+' · '+money(r.total);detailsNode.appendChild(line);}
   if(job.flete){const line=document.createElement('div');line.textContent='Flete adicional · '+money(job.flete);detailsNode.appendChild(line)}
   if(job.phone){const line=document.createElement('div');line.textContent='Teléfono: '+job.phone;detailsNode.appendChild(line)}
   if(job.address){const line=document.createElement('div');line.textContent='Entrega: '+job.address;detailsNode.appendChild(line)}
   wrap.appendChild(detailsNode);
  });
  actions.appendChild(detailsButton);
- if(linked()&&['pagado','cobrar'].includes(job.state)){
+ if(!entry.returnMode&&linked()&&['pagado','cobrar'].includes(job.state)){
   const again=document.createElement('button');again.type='button';again.textContent='Repetir venta';
   again.addEventListener('click',()=>{try{repeatTicket(job)}catch(e){setMessage(e.message,true)}});actions.append(again);
   const returns=document.createElement('button');returns.type='button';returns.textContent='Revisar devolución';returns.addEventListener('click',()=>reviewReturn(wrap,job));actions.append(returns);
@@ -216,7 +273,7 @@ function makeRow(entry){
 function render(){
  if(!items)return;
  items.replaceChildren();
- const all=load();refreshCount();
+ const all=displayEntries();refreshCount();
  if(!all.length){
   const empty=document.createElement('p');empty.textContent='Aún no hay tickets registrados en este dispositivo. Los nuevos aparecerán aquí cuando Windows los acepte.';items.appendChild(empty);return;
  }
@@ -262,7 +319,11 @@ function mount(){
  overlay.addEventListener('click',ev=>{if(ev.target===overlay)close()});
  document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!overlay.hidden)close()});
  refreshCount();
+ const refresh=()=>{if(overlay&&!overlay.hidden)render();else refreshCount();};
+ window.addEventListener('navarro:devolucion-carrito',refresh);
+ window.addEventListener('navarro:comprobante-devolucion',refresh);
+ window.addEventListener('navarro:puente-estado',()=>{if(!linked())close();refresh();});
 }
-window.NAVARRO_HISTORIAL=Object.freeze({version:2,build:3145,record,get,confirmarFolioLocal,markReprint,list:()=>load().map(x=>({jobId:x.job.jobId,folio:x.job.folio||null,at:x.receivedAt,total:x.job.subtotal+x.job.flete,copies:x.copies,method:normalizeMethod(x.job.state,x.paymentMethod)}))});
+window.NAVARRO_HISTORIAL=Object.freeze({version:2,build:3286,record,get,getReturn,confirmarFolioLocal,markReprint,list:()=>displayEntries().map(x=>({jobId:x.job.jobId,folio:x.job.folio||null,at:x.receivedAt,total:entryTotal(x),copies:x.copies,method:normalizeMethod(x.job.state,x.paymentMethod)}))});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
