@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es-MX">
-<head><meta name="navarro-offline-build" content="3301">
+<head><meta name="navarro-offline-build" content="3302">
 <link rel="preload" as="script" href="./catalogo-navarro-v71.js">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071a39"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Materiales de construcción, plomería, electricidad y pintura. Compra por WhatsApp en Ferremateriales Navarro y prepara tu pedido por WhatsApp.">
@@ -328,6 +328,18 @@ html.nv3299-can-disable #products article[data-card]>.nv3299-disable-card{positi
  #filters .filter{gap:5px!important}
 }
 </style>
+<style id="nv3302-voice-style">
+/* El micrófono ocupa únicamente el lugar de la antigua lupa. No cambia el espacio del escáner, foto ni X. */
+.nv3302-voice{display:inline-flex;align-items:center;justify-content:center;flex:none;width:42px;height:42px;border:1px solid #c7dfd1;border-radius:12px;background:#eaf5ed;color:#195c40;padding:0;cursor:pointer;touch-action:manipulation;z-index:11}
+.search-wrap>.nv3302-voice{margin:0 6px 0 9px}
+.mobile-search-wrap>.nv3302-voice{position:absolute;left:16px;top:calc(50% - 3px);transform:translateY(-50%);width:40px;height:40px;margin:0}
+.mobile-search-wrap>#search-mobile{padding-left:51px!important}
+.nv3302-voice[aria-pressed=true]{background:#a11f29;color:white;border-color:#a11f29}
+.nv3302-voice:focus-visible{outline:3px solid #d7ae55;outline-offset:2px}
+.nv3302-voice-status{position:absolute;top:calc(100% + 3px);left:8px;right:8px;z-index:50;background:#194b37;color:white;padding:9px 12px;border-radius:10px;font:650 13px/1.35 system-ui,sans-serif;box-shadow:0 3px 10px #0a27352d;pointer-events:none}
+.nv3302-voice-status[hidden]{display:none!important}
+@media(max-width:360px){.mobile-search-wrap>.nv3302-voice{left:14px;width:38px;height:38px}}
+</style>
 </head>
 <body>
 <div class="preview-banner"><span class="preview-dot"></span> Precios y existencias sujetos a confirmación</div>
@@ -337,7 +349,7 @@ html.nv3299-can-disable #products article[data-card]>.nv3299-disable-card{positi
   <div class="header-actions"><button type="button" id="cart-top" class="cart-head" aria-label="Abrir carrito"><span class="cart-icon" aria-hidden="true"><svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><path d="M4 7h7l5 25h22l5-18H14M19 40h2m13 0h2" stroke="currentColor" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="cart-top-n">0</span></button><button type="button" id="mobile-nav-toggle" class="nav-menu" aria-label="Abrir menú" aria-expanded="false">☰</button></div>
 </header>
 <nav class="mobile-menu-panel" id="mobile-menu-panel" aria-label="Menú para móvil" hidden><a href="#inicio">Inicio</a><a href="#catalogo">Productos y categorías</a><a href="#como-comprar">Cómo comprar</a><a href="https://wa.me/525639129040" target="_blank" rel="noopener">WhatsApp de pedidos</a></nav>
-<div class="mobile-search-wrap"><label for="search-mobile" aria-label="Buscar productos">⌕</label><input type="search" id="search-mobile" placeholder="Nombre, clave o barras" autocomplete="off" aria-label="Buscar por nombre, clave de producto o código de barras"><button type="button" id="clear-search-mobile" aria-label="Borrar búsqueda" title="Limpiar búsqueda" hidden>✕</button></div><section id="nv3275-mobile-results" aria-label="Resultados de búsqueda" hidden></section><nav id="nv3097-bar" aria-label="Atajos rápidos de caja NAVARRO 360" hidden></nav><main>
+<div class="mobile-search-wrap"><button type="button" class="nv3302-voice" id="nv3302-voice-mobile" title="Buscar por voz" aria-label="Buscar por voz" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><span class="nv3302-voice-status" id="nv3302-voice-status-mobile" role="status" aria-live="polite" hidden></span><input type="search" id="search-mobile" placeholder="Nombre, clave o barras" autocomplete="off" aria-label="Buscar por nombre, clave de producto o código de barras"><button type="button" id="clear-search-mobile" aria-label="Borrar búsqueda" title="Limpiar búsqueda" hidden>✕</button></div><section id="nv3275-mobile-results" aria-label="Resultados de búsqueda" hidden></section><nav id="nv3097-bar" aria-label="Atajos rápidos de caja NAVARRO 360" hidden></nav><main>
 <section class="hero" id="inicio" aria-label="La ferretería de tu barrio">
  <div class="hero-content"><p class="eyebrow"><span class="spark"></span> TU FERRETERÍA, A UN MENSAJE</p>
   <h1>Todo para tu <em>obra,</em><br>reparación y hogar.</h1>
@@ -366,7 +378,7 @@ html.nv3299-can-disable #products article[data-card]>.nv3299-disable-card{positi
 
 
  <div class="section-heading"><div><p class="eyebrow dark">EL CATÁLOGO NAVARRO</p><h2>Productos destacados</h2><p>Elige tus materiales, agrégalos al carrito y cotiza por WhatsApp.</p></div><div class="section-pill">Precios de última copia disponible</div><button class="subfilters-toggle" id="subfilters-toggle" type="button" aria-controls="subfilters" aria-expanded="true" hidden>Tipos</button></div>
- <div class="search-wrap"><span class="search-glyph" aria-hidden="true">⌕</span><input id="search" type="search" autocomplete="off" placeholder="Nombre, clave de producto o código de barras" aria-label="Buscar por nombre, clave de producto o código de barras"><button type="button" id="clear-search" aria-label="Borrar búsqueda" title="Limpiar" hidden>✕</button></div>
+ <div class="search-wrap"><button type="button" class="nv3302-voice" id="nv3302-voice-desktop" title="Buscar por voz" aria-label="Buscar por voz" aria-pressed="false"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg></button><span class="nv3302-voice-status" id="nv3302-voice-status-desktop" role="status" aria-live="polite" hidden></span><input id="search" type="search" autocomplete="off" placeholder="Nombre, clave de producto o código de barras" aria-label="Buscar por nombre, clave de producto o código de barras"><button type="button" id="clear-search" aria-label="Borrar búsqueda" title="Limpiar" hidden>✕</button></div>
  <div class="filters" id="filters" role="group" aria-label="Filtrar por categoría"></div>
  <div class="subfilters" id="subfilters" role="group" aria-label="Tipos de materiales de construcción" hidden></div>
  <div id="plumbing-panel" class="plumbing-panel" hidden aria-label="Explorar plomería"></div>
@@ -407,7 +419,7 @@ html.nv3299-can-disable #products article[data-card]>.nv3299-disable-card{positi
 <script defer src="./reportes-diarios-v1.js?v=1-comparativos-caja"></script>
 <script defer src="./respaldo-datos-v1.js?v=3254-respaldo-folios"></script>
 
-<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3301-menus-color',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3288-departamentos"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3287-familias-costo-preciso"></script><script defer src="./agregar-productos-v28-4.js?v=3287-familias-costo-preciso"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3302-busqueda-voz',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3288-departamentos"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3287-familias-costo-preciso"></script><script defer src="./agregar-productos-v28-4.js?v=3287-familias-costo-preciso"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
 <script defer src="./inventario-integral-v29.js?v=3063-auditoria"></script>
 <script defer src="./ventas-espera-v1.js?v=3148-carlos"></script>
 <script defer src="./inventario-fisico-v298.js?v=3153-inventario-continuo"></script>
@@ -478,5 +490,5 @@ function init(){
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
-</script></body>
+</script><script src="./busqueda-voz-v3302.js?v=3302"></script></body>
 </html>
