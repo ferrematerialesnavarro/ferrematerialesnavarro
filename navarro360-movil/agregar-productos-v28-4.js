@@ -11,6 +11,20 @@
  let busy=false,loading=false,photoPending=false;
  let loadPromise=null,lastAttempt=0,lastSuccess=0,failures=0,mutation=0,lastSnapshot='',lastSnapshotKey='',lastForced=0;
  const authorized=()=>!!smart.key();
+ const boxes=['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'];
+ function altaKey(){
+  const p=pair(),d=device(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();
+  if(!p||!d||localStorage.getItem('navarro-v3070-vinculo-pendiente')!==null)return null;
+  const live=i?.reconocido===true&&boxes.includes(i.caja)?i.caja:null;
+  const box=live||window.NAVARRO_COMPRAS_V3042?.cajaCosto?.()||window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.cajaFoto?.();
+  return boxes.includes(box)?'navarro-altas-v3082:'+box+':'+d.deviceId:null;
+ }
+ function bridgeUnavailable(){
+  const t=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
+  return navigator.onLine===false||t?.estado==='sin-respuesta'||!!window.NAVARRO_OFFLINE_SNAPSHOT;
+ }
+ function offlineError(e){return ![400,401,403,404,409,415,422].includes(e?.http);}
+
  function pair(){try{const p=JSON.parse(localStorage.getItem(PAIR_KEY)||'null');return altaPair(p)?p:null;}catch{return null;}}
  function device(){try{const d=JSON.parse(localStorage.getItem(DEVICE_KEY)||'null');return d&&RE_UUID.test(d.deviceId)&&RE_TOKEN.test(d.deviceToken)?d:null;}catch{return null;}}
  async function request(payload){
@@ -77,7 +91,7 @@
  mask.id='nv23-mask';mask.hidden=true;mask.setAttribute('role','dialog');mask.setAttribute('aria-modal','true');mask.setAttribute('aria-labelledby','nv23-title');
  mask.innerHTML=[
   '<div id="nv23-panel"><h2 id="nv23-title">＋ Registro inteligente de productos</h2>',
-  '<p>Solo cuatro cajas registradas. El producto queda disponible al confirmarse en Windows; el catálogo público se verifica por separado.</p>',
+  '<p>Solo cuatro cajas registradas. Si Windows está apagado, puedes guardar aquí las altas; se sincronizarán al recuperar la conexión. La ficha definitiva quedará disponible cuando Windows la confirme.</p>',
   '<form id="nv23-form">',
   '<label class="nv23-wide">Código de barras<input name="code" autocomplete="off" inputmode="numeric" pattern="[0-9]{5,30}" required maxlength="30" placeholder="Escanea o escribe el código"></label>',
   '<label class="nv23-wide">Nombre<input name="name" maxlength="110" minlength="3" required autocapitalize="characters" autocomplete="off" placeholder="ESCRIBE EL NOMBRE Y MEDIDA" style="text-transform:uppercase"></label>',
@@ -119,7 +133,7 @@
  preview.style.cssText='padding:12px;border:1px solid #cfe1d7;border-radius:11px;background:white;color:#1f3d30;text-align:center';
  preview.innerHTML='<div id="nv24-barcode-image"></div><p style="font-size:12px">Código interno de la tienda · EAN-13. Dar de alta en SIFO antes de vender.</p><div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" id="nv24-copy" style="padding:9px;border-radius:9px">Copiar código</button><button type="button" id="nv24-print" style="padding:9px;border-radius:9px">Imprimir etiqueta</button></div>';
  actions.insertAdjacentElement('afterend',preview);
- let generated='',labelSvg='';
+ let generated='',labelSvg='',localGenerated=false;
  function ean13Svg(code){
   if(!/^29\d{11}$/.test(code))throw Error('Código interno inválido');
   const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
@@ -139,26 +153,47 @@
   return '<svg xmlns="http://www.w3.org/2000/svg" width="390" height="160" viewBox="0 0 123 51" role="img" aria-label="Código EAN 13 '+code+'" style="display:block;width:100%;max-width:390px;margin:auto;background:white"><rect width="123" height="51" fill="white"/><g fill="black">'+bars+'</g><text x="61.5" y="46.8" text-anchor="middle" font-family="monospace" font-size="6" font-weight="bold" letter-spacing="1.1">'+code+'</text></svg>';
  }
  const generateButton=actions.querySelector('#nv24-generate');
+ function provisionalCode(){
+  // Placeholder only for a durable local record. Never print or publish this number.
+  for(let tries=0;tries<20;tries++){
+   const bytes=crypto.getRandomValues(new Uint32Array(2)),digits='29'+String(bytes[0]*1000+bytes[1]%1000).slice(-10).padStart(10,'0');
+   let sum=0;for(let j=0;j<12;j++)sum+=Number(digits[j])*(j%2?3:1);
+   const code=digits+String((10-sum%10)%10);
+   if(!window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains(code)&&!queuedEntries().some(x=>x.code===code))return code;
+  }
+  throw Error('No se pudo preparar la referencia local. Escanea o escribe un código existente.');
+ }
+ function selectGenerated(code,temporary){
+  localGenerated=temporary;generated=code;codeField.value=code;
+  labelSvg=temporary?'':ean13Svg(code);
+  preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=temporary;
+  codeField.dispatchEvent(new Event('input',{bubbles:true}));
+  state.textContent=temporary?'Referencia local preparada. Windows asignará el código definitivo al sincronizar. No imprimas todavía.':'✓ Código único reservado para esta caja. Completa el producto y guarda.';
+ }
  generateButton.addEventListener('click',async()=>{
   if(busy||!smart.valid())return;const reservationKey=smart.key();busy=true;form.inert=true;generateButton.disabled=true;save.disabled=true;
   try{
-   state.textContent='Comprobando códigos existentes y reservando uno nuevo en Windows…';
-   const result=await request({action:'reserve'});if(reservationKey!==smart.key())throw Error('La caja cambió; no se asignó el código reservado.');
-   if(!/^29\d{11}$/.test(result.code))throw Error('Windows no devolvió un código válido');
-   labelSvg=ean13Svg(result.code);generated=result.code;
-   codeField.value=generated;preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false;codeField.dispatchEvent(new Event('input',{bubbles:true}));
-   state.textContent='✓ Código único reservado para esta caja. Completa el producto y guarda. No corresponde a un código oficial de fabricante.';
+   if(bridgeUnavailable()){selectGenerated(provisionalCode(),true);return;}
+   state.textContent='Reservando código en Windows…';
+   try{
+    const result=await request({action:'reserve'});if(reservationKey!==smart.key())throw Error('Cambió la caja.');
+    if(!/^29\d{11}$/.test(result.code))throw Error('Windows no devolvió un código válido');
+    selectGenerated(result.code,false);
+   }catch(error){
+    if(reservationKey!==smart.key()||!offlineError(error))throw error;
+    selectGenerated(provisionalCode(),true);
+   }
   }catch(error){state.textContent=error.message||'No fue posible reservar el código';}
   finally{busy=false;form.inert=false;generateButton.disabled=false;smart.refresh();smart.persist();}
  });
- codeField.addEventListener('input',()=>{if(codeField.value!==generated){preview.hidden=true;generated='';labelSvg='';}});
+ codeField.addEventListener('input',()=>{if(codeField.value!==generated){preview.hidden=true;generated='';labelSvg='';localGenerated=false;}});
  preview.querySelector('#nv24-copy').addEventListener('click',async()=>{
-  if(!generated)return;
+  if(!generated||localGenerated)return;
   try{await navigator.clipboard.writeText(generated);state.textContent='✓ Código copiado';}
   catch{codeField.focus();codeField.select();state.textContent='Selecciona el código y utiliza Copiar.';}
  });
  preview.querySelector('#nv24-print').addEventListener('click',()=>{
-  if(!generated||!labelSvg)return;
+  if(!generated||!labelSvg||localGenerated)return;
   const w=window.open('','_blank','width=450,height=370');
   if(!w){state.textContent='Permite las ventanas emergentes para imprimir la etiqueta.';return;}
   w.document.open();
@@ -751,9 +786,9 @@
   if(now-lastAttempt<Math.min(60000,interval*Math.pow(2,failures)))return Promise.resolve(false);
   return load();
  }
- function resetForm(){form.reset();delete form.elements.cat.dataset.categoryManual;delete form.elements.cat.dataset.categoryAuto;photoPending=false;generated='';labelSvg='';preview.hidden=true;}
- const smart=window.NAVARRO_ALTAS_V3082.mount({form,mask,state,save,button,codeField,close,resetForm,busy:()=>busy,key:()=>{const d=device(),i=window.NAVARRO_INVENTARIO_V22?.estado?.();return pair()&&d&&i?.reconocido&&['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(i.caja)?'navarro-altas-v3082:'+i.caja+':'+d.deviceId:null},
-  photo:()=>({data:nv28Data,source:nv28Source,generated}),restorePhoto:x=>{if(x.data)nv28Preview(x.data,x.source);if(x.generated===codeField.value&&/^29\d{11}$/.test(x.generated)){try{generated=x.generated;labelSvg=ean13Svg(generated);preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=false}catch{}}},
+ function resetForm(){form.reset();delete form.elements.cat.dataset.categoryManual;delete form.elements.cat.dataset.categoryAuto;photoPending=false;generated='';labelSvg='';localGenerated=false;preview.hidden=true;}
+ const smart=window.NAVARRO_ALTAS_V3082.mount({form,mask,state,save,button,codeField,close,resetForm,busy:()=>busy,key:altaKey,
+  photo:()=>({data:nv28Data,source:nv28Source,generated,localGenerated}),restorePhoto:x=>{if(x.data)nv28Preview(x.data,x.source);if(x.generated===codeField.value&&/^29\d{11}$/.test(x.generated)){try{generated=x.generated;localGenerated=x.localGenerated===true;labelSvg=localGenerated?'':ean13Svg(generated);preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=localGenerated}catch{}}},
   invalidatePhoto:()=>{++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true;if(nv28Data){nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';nv28Notice('Cambió el nombre: vuelve a elegir la fotografía para verificar que corresponda.')}},
   barcode:ean13Svg});
 
@@ -848,6 +883,7 @@
   const field=inputs[step],value=String(field?.value||'').trim();
   if(step==='code'){
    if(!RE_CODE.test(value))return 'Introduce un código de 5 a 30 dígitos.';
+   if(queuedCode(value))return 'Ese producto ya está guardado en este dispositivo; espera su sincronización.';
    if(window.NAVARRO_ALTAS_V3082.equivalentCodes(value).some(x=>window.NAVARRO_ALTAS_CONSULTA_V3082?.get?.(x)||window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains?.(x)))return 'Ese código ya existe. Consulta el producto o introduce otro código.';
   }else if(step==='name'&&(value.length<3||value.length>110))return 'Escribe el nombre completo del producto (3 a 110 caracteres).';
   else if(step==='cost'&&value&&(!field.validity.valid||Number(value)<0))return 'Introduce un precio de compra válido, hasta cuatro decimales, o pulsa Omitir.';
@@ -869,6 +905,96 @@
   if(!bucket||key!==smart.key())throw Error('La caja cambió. No se envió el alta.');
   localStorage.setItem(bucket,raw);
   if(localStorage.getItem(bucket)!==raw)throw Error('No se pudo conservar el seguimiento. No se envió el alta.');
+ }
+ // Durable queue of complete local altas, scoped to the same verified box/device.
+ const localPrefix=key=>key+':alta-local-v3309:';
+ const localRowKey=(key,x)=>localPrefix(key)+x.id;
+ let queueSync=null,queueNotice='',queueLast=0,queueStatus=null,queuePaintSig='';
+ function queuedEntries(key=smart.key()){
+  if(!key)return [];
+  const out=[],prefix=localPrefix(key);
+  for(let j=0;j<localStorage.length;j++){
+   const k=localStorage.key(j);if(!k?.startsWith(prefix))continue;
+   try{const x=JSON.parse(localStorage.getItem(k));if(RE_UUID.test(x.id)&&x.privateData?.key===key&&RE_CODE.test(x.code)&&x.name&&Number.isFinite(x.price)&&Number.isFinite(x.stock))out.push(x);}catch{}
+  }
+  return out.sort((a,b)=>a.at-b.at);
+ }
+ function writeLocal(x,key){
+  if(key!==smart.key())throw Error('Cambió la caja. No se guardó el alta.');
+  const k=localRowKey(key,x),raw=JSON.stringify(x);
+  localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se pudo conservar el alta local. Conservamos el borrador.');
+ }
+ function queuedCode(code,key=smart.key()){return queuedEntries(key).some(x=>window.NAVARRO_ALTAS_V3082.equivalentCodes(x.code).includes(code)||x.originalCode===code);}
+ function paintQueue(){
+  if(!queueStatus){queueStatus=document.createElement('details');queueStatus.id='nv3309-altas-pendientes';queueStatus.style.cssText='margin:8px;padding:12px;border:1px solid #d3b56d;border-radius:10px;background:#fff8e4;color:#73521d';button.after(queueStatus);}
+  const key=smart.key(),rows=queuedEntries(key);queueStatus.hidden=!key||!rows.length&&!queueNotice;
+  const sig=JSON.stringify([key,queueNotice,rows.map(x=>[x.id,x.code,x.name,x.price,x.stock,x.needsReserve,x.conflict])]);if(sig===queuePaintSig)return;queuePaintSig=sig;
+  const wasOpen=queueStatus.open;queueStatus.replaceChildren();
+  const summary=document.createElement('summary');summary.textContent='Altas guardadas en este dispositivo ('+rows.length+')';queueStatus.append(summary);
+  const note=document.createElement('p');note.textContent=queueNotice||(rows.length?'Se enviarán automáticamente cuando Windows responda. No vuelvas a registrar esos productos.':'Todas las altas locales fueron confirmadas.');queueStatus.append(note);
+  for(const x of rows){const p=document.createElement('p');p.textContent=x.name+' · '+(x.needsReserve?'Código por asignar':x.code)+' · $'+x.price.toFixed(2)+' · Existencia '+x.stock+' · '+(x.conflict?'Revisar: '+x.conflict:'Pendiente de confirmar');queueStatus.append(p);}
+  queueStatus.open=wasOpen;
+ }
+ function queueLocal(x,key,attempted=false){
+  if(queuedCode(x.code,key))throw Error('Este código ya está guardado localmente, pendiente de sincronización.');
+  const record={...x,id:crypto.randomUUID(),originalCode:x.code,needsReserve:!!x.localGenerated,photo:nv28Data||'',attempted,sentAt:attempted?Date.now():0,conflict:''};
+  writeLocal(record,key);++mutation;
+  try{localStorage.removeItem(pendingKey(key,x.code));}catch{}
+  try{localStorage.removeItem(key+':draft');}catch{}
+  queueNotice='✓ '+x.name+' quedó guardado en este dispositivo. Windows lo recibirá al reconectar.';paintQueue();
+  showConfirmation(queueNotice);
+  return record;
+ }
+ function finishLocal(x){
+  const again=smart.localSaved(x,x.privateData);
+  if(again&&mobileAlta()){setAltaStep('code');status('✓ Guardado aquí. Registra el siguiente producto.');}
+  else close(false);
+  paintQueue();
+ }
+ function syncLocal(){
+  if(queueSync||busy||!mask.hidden||document.hidden||navigator.onLine===false||Date.now()-queueLast<(bridgeUnavailable()?15000:5000))return queueSync;
+  const key=smart.key();if(!key||!queuedEntries(key).some(x=>!x.conflict))return;
+  queueLast=Date.now();
+  const task=async()=>{
+   // The server must recognize this actual box before any queued record is sent.
+   for(let x of queuedEntries(key)){
+    if(key!==smart.key()||!mask.hidden||busy)break;
+    if(x.conflict)continue;
+    try{
+     if(x.needsReserve){
+      const auth=await request({action:'list',cursor:null});
+      if(auth.box!==key.split(':')[1])throw Error('Windows no confirmó la caja.');
+      const result=await request({action:'reserve'});
+      if(!/^29\d{11}$/.test(result.code))throw Error('Código definitivo inválido.');
+      x={...x,code:result.code,needsReserve:false,internal:true};writeLocal(x,key);
+     }
+     const found=await recoverPending(x,key);
+     if(found===false){x={...x,conflict:'El código corresponde a otra ficha. No se duplicó.'};writeLocal(x,key);continue;}
+     let result=found;
+     if(!result){
+      if(x.attempted&&Date.now()-x.sentAt<30000)continue;
+      x={...x,attempted:true,sentAt:Date.now()};writeLocal(x,key);
+      result=await request({action:'create',code:x.code,name:x.name,price:x.price,stock:x.stock,cat:x.cat,unit:x.unit,photo:x.photo});
+     }
+     if(key!==smart.key()||!result?.product||String(result.product.code)!==x.code||normalizeName(result.product.name)!==x.name||Math.round(result.product.price*100)!==Math.round(x.price*100))throw Error('Windows no confirmó la ficha exacta.');
+     ++mutation;window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply([result.product]);
+     const available=window.NAVARRO_CATALOGO_V3083?.get?.(x.code);
+     if(!smart.backgroundSaved({...x,published:result.published,displayReady:available?.id===x.code},x.privateData))throw Error('El historial local sigue pendiente.');
+     const k=localRowKey(key,x),current=JSON.parse(localStorage.getItem(k)||'null');
+     if(current?.id===x.id)localStorage.removeItem(k);
+     queueNotice='✓ '+x.name+' sincronizado con Windows.';paintQueue();
+     if(result.published)void window.NAVARRO_PUBLICOS_V25?.recargar();
+    }catch(e){
+     if([400,401,403,404,409,415,422].includes(e?.http)){
+      // If 409 follows uncertain create, verify on the next run instead of assuming failure.
+      if(e.http!==409){try{writeLocal({...x,conflict:e.message},key);}catch{}}
+     }
+     queueNotice='Altas conservadas aquí. '+(e?.message||'Esperando Windows.');paintQueue();break;
+    }
+   }
+  };
+  queueSync=(navigator.locks?.request?navigator.locks.request('navarro-alta-local:'+key,{ifAvailable:true},lock=>lock?task():null):task()).catch(()=>{}).finally(()=>{queueSync=null;paintQueue()});
+  return queueSync;
  }
  function paintedStatus(){
   const code=codeField.value.trim();let pending=false;
@@ -955,8 +1081,13 @@
    }
    show=acceptProduct(result,x,key);
    if(!show.dismiss&&!show.show&&!x.privateData.next)status('✓ Producto confirmado en Windows. No se creó otro.');
-  }catch(e){status((e.message||'No se pudo consultar Windows')+' Conservamos el borrador.');}
-  finally{lockAlta(false);if(!show&&!mask.hidden&&smart.valid())smart.persist();finishConfirmed(show);}
+  }catch(e){
+   if(key===smart.key()&&offlineError(e)){
+    try{queueLocal(x,key,true);show={local:true,x};}
+    catch(err){status(err.message+' Conservamos el borrador.');}
+   }else status((e.message||'No se pudo consultar Windows')+' Conservamos el borrador.');
+  }
+  finally{lockAlta(false);if(!show&&!mask.hidden&&smart.valid())smart.persist();if(show?.local)finishLocal(show.x);else finishConfirmed(show);}
  }
 
  form.noValidate=true;
@@ -968,7 +1099,7 @@
   if(fields.cat.dataset.categoryManual==='1')return;
   const previous=fields.cat.dataset.categoryAuto;
   // A restored draft or duplicate already has its captured category; don't overwrite it.
-  if(fields.cat.value!=='Todos'&&fields.cat.value!==previous)return;
+  if(fields.cat.value&&fields.cat.value!=='Todos'&&fields.cat.value!==previous)return;
   const suggested=window.NAVARRO_ALTAS_V3082.category(name)?.cat;
   fields.cat.value=CATS.includes(suggested)?suggested:'Todos';
   fields.cat.dataset.categoryAuto=fields.cat.value;
@@ -977,10 +1108,10 @@
   if(busy||mask.hidden)return;if(!smart.valid()){status('Caja no reconocida. Conserva el borrador y verifica la conexión.');return}if(generateButton.disabled){status('Espera la confirmación del código interno.');return}
   const step=mask.dataset.altaStep,i=stages.indexOf(step);
   if(i<0)return;
-  if(step==='code'&&readPending(codeField.value.trim()))return verifyOnly();
+  if(step==='code'&&readPending(codeField.value.trim())&&!bridgeUnavailable())return verifyOnly();
   if(skip&&step==='cost')costField.value='';
   if(step==='photo'){
-   if(readPending(codeField.value.trim()))return verifyOnly();
+   if(readPending(codeField.value.trim())&&!bridgeUnavailable())return verifyOnly();
    if(photoPending&&!skip){status('La foto se está preparando. Puedes pulsar Omitir foto y guardar.');return}
    for(const s of stages.slice(0,-1)){
     const error=checkAlta(s);if(error){setAltaStep(s);smart.refresh();status(error);inputs[s]?.focus();return}
@@ -1016,7 +1147,7 @@
  form.addEventListener('submit',e=>{
   if(mask.dataset.altaStep&&mask.dataset.altaStep!=='photo'){e.preventDefault();e.stopImmediatePropagation();runAlta()}
  },true);
- button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();nv28UpdateGoogle();setAltaStep('code');paintedStatus();});
+ button.addEventListener('click',()=>{visible();if(button.hidden)return;resetForm();mask.hidden=false;status('');smart.open();nv28UpdateGoogle();setAltaStep('code');paintedStatus();if(bridgeUnavailable())status('Windows sin conexión. Puedes guardar aquí y continuar con otro producto.');});
  mask.querySelector('#nv23-cancel').addEventListener('click',close);
  mask.addEventListener('click',e=>{if(e.target===mask)close();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!mask.hidden){e.stopPropagation();close();}});
@@ -1024,7 +1155,8 @@
  async function guardarAlta(submitter){
   if(busy||mask.hidden)return;if(photoPending){status('Espera a que termine la fotografía o pulsa Omitir foto y guardar.');return}if(!smart.valid()){status('Caja sin autorización.');return}
   const code=String(form.elements.code.value||'').trim();
-  if(readPending(code))return verifyOnly();
+  const previousPending=readPending(code);if(previousPending&&!bridgeUnavailable())return verifyOnly();
+  if(queuedCode(code)){status('Este código ya está guardado localmente. No lo registres de nuevo.');return;}
   uppercaseName();
   const name=normalizeName(form.elements.name.value);
   form.elements.name.value=name;
@@ -1035,7 +1167,11 @@
   if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.contains(code)){status('Ya existe ese código. Usa Ajustar stock.');return;}
   let privateData;try{privateData=smart.before(name,submitter,message=>{if(!mobileAlta())return confirm(message);if(approval.ask(message,signature()))return true;status(message);confirmAlta.hidden=false;return false})}catch(e){status(e.message);return}if(!privateData){if(!approval.pending())status('Guardado cancelado. El producto todavía no se registró.');return}clearApproval();
   let showAfter=null,uncertain=false;
-  const saveKey=smart.key(),x={code,name,price,stock,cat,unit,privateData,internal:generated===code,at:Date.now()};
+  const saveKey=smart.key(),x={code,name,price,stock,cat,unit,privateData,internal:generated===code,localGenerated:localGenerated&&generated===code,at:previousPending?.at||Date.now()};
+  if(previousPending&&(previousPending.name!==x.name||previousPending.price!==x.price||previousPending.stock!==x.stock||previousPending.cat!==x.cat||previousPending.unit!==x.unit)){status('Hay un envío anterior de este código. Conserva sus datos originales para verificarlo sin duplicar.');return;}
+  if(bridgeUnavailable()||x.localGenerated){
+   try{queueLocal(x,saveKey,!!previousPending);finishLocal(x);}catch(e){status(e.message);}return;
+  }
   try{savePending(x,saveKey);}catch(e){status(e.message);return;}
   lockAlta(true);status('Enviando alta a Windows…');
   const slowNotice=setTimeout(()=>{if(busy&&smart.key()===saveKey)status('Windows aún no confirma. No cierres ni vuelvas a registrar el código.')},3500);
@@ -1044,19 +1180,23 @@
    showAfter=acceptProduct(result,x,saveKey);
    window.dispatchEvent(new CustomEvent('navarro:v29:confirmed',{detail:{type:'Alta aceptada por Windows',code,name,after:price}}));
   }catch(error){
-   if([400,403,404,409,415].includes(error.http)&&saveKey===smart.key()){
+   if([400,401,403,404,409,415,422].includes(error.http)&&saveKey===smart.key()){
     localStorage.removeItem(pendingKey(saveKey,code));status(error.message+' Se conserva el borrador.');
-   }else{uncertain=true;status('No llegó la confirmación de Windows. El borrador sigue aquí. Puedes usar Verificar alta sin duplicar.');}
+   }else{
+    try{queueLocal(x,saveKey,true);uncertain=false;showAfter={local:true,x};}
+    catch(e){uncertain=true;status('No llegó la confirmación. '+e.message+' Conservamos el borrador.');}
+   }
   }finally{
    clearTimeout(slowNotice);lockAlta(false);
    if(!showAfter&&smart.valid()&&!mask.hidden)smart.persist();
-   finishConfirmed(showAfter);
+   if(showAfter?.local)finishLocal(showAfter.x);else finishConfirmed(showAfter);
   }
   if(uncertain&&saveKey===smart.key())void verifyOnly(true);
  }
+ paintQueue();window.addEventListener('online',()=>{queueLast=0;void syncLocal()});window.addEventListener('pageshow',()=>{paintQueue();void syncLocal()});setInterval(()=>{if(!document.hidden){paintQueue();void syncLocal()}},5000);
  visible();window.addEventListener('pageshow',()=>{visible();void refreshIfNeeded()});window.addEventListener('navarro:stock-refresh',()=>{visible();if(!document.hidden)void refreshIfNeeded()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshIfNeeded()});window.addEventListener('online',()=>{lastAttempt=0;failures=0;void refreshIfNeeded()});
- setTimeout(()=>{visible();void refreshIfNeeded()},1500);
+ setTimeout(()=>{visible();paintQueue();void syncLocal();void refreshIfNeeded()},1500);
  setInterval(()=>{if(!document.hidden){visible();void refreshIfNeeded()}},5000);
  window.NAVARRO_ALTAS_SYNC_V3083=Object.freeze({authorized,refreshIfNeeded,estado:()=>({lastSuccess,loading,failures})});
  // V3101: preparar una ficha nueva, nunca editar ni guardar la original.

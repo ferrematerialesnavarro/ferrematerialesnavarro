@@ -107,7 +107,7 @@ function mount(o){
  }
  function open(){active=o.key();clear();if(!valid())return;readSession();family.value='';measures.value='';const d=read(active+':draft',null);
   if(d?.v===1&&d.values){for(const k of fields)if(typeof d.values[k]==='string')f.elements[k].value=d.values[k];cost.value=String(d.cost||'');supplier.value=String(d.supplier||'');newSupplier.value=String(d.newSupplier||'').slice(0,100);queue=Array.isArray(d.queue)?parseVariants(d.queue.join('\n'),f.elements.name.value.trim()):[];
-   const photo=d.photo||{};o.restorePhoto({data:typeof photo.data==='string'&&photo.data.length<=70000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'',source:String(photo.source||'').slice(0,180),generated:photo.generated});o.state.textContent='Borrador recuperado. Windows verificará el código.'}
+   const photo=d.photo||{};o.restorePhoto({data:typeof photo.data==='string'&&photo.data.length<=70000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'',source:String(photo.source||'').slice(0,180),generated:photo.generated,localGenerated:photo.localGenerated===true});o.state.textContent='Borrador recuperado. Windows verificará el código.'}
   showQueue();refresh();paintRecent();if(history.open)renderHistory();
  }
  function go(id){
@@ -168,6 +168,25 @@ function mount(o){
   if(!data.next&&x.displayReady!==false){const shortcut=btn('Ver producto para cobrar',rows,()=>go(x.code));shortcut.style.cssText='display:block;width:100%;background:#205e40;color:white;font-weight:800';rows.prepend(shortcut);}
   return {show:!data.next};
  }
+ // Local completion never pretends that stock or a barcode has been confirmed by Windows.
+ function localSaved(x,data){
+  if(!valid()||active!==data.key)return false;
+  const remaining=queue.slice();o.resetForm();clear();
+  if(data.duplicate){f.elements.name.value=x.name;f.elements.code.value='';f.elements.price.value='';f.elements.stock.value='';f.elements.cat.selectedIndex=-1;f.elements.unit.selectedIndex=-1;queue=remaining;showQueue();queueMicrotask(()=>persist());return true;}
+  if(data.next){f.elements.cat.value=x.cat;f.elements.unit.value=x.unit;supplier.value=data.s;queue=remaining;if(queue.length)f.elements.name.value=queue.shift();showQueue();queueMicrotask(()=>persist());return true;}
+  return false;
+ }
+ function backgroundSaved(x,data){
+  if(o.key()!==data.key)return false;
+  const key=data.key;
+  if(data.c!==null||data.s||data.n){
+   // Durable private data follows the definitive barcode only; never place it in public data.
+   try{if(window.NAVARRO_COMPRAS_V3042?.altaPrivada?.(x.code,data.c,data.s,data.n,key,true,data.precision??null)!==true)throw Error('Costo pendiente');}
+   catch(e){if(!put(key+':private-pending:'+x.code,{code:x.code,c:data.c,precision:data.precision??null,s:data.s,n:data.n,at:new Date().toISOString()}))return false;}
+  }
+  const old=read(key+':history',[]);
+  return put(key+':history',[{code:x.code,name:x.name,price:x.price,stock:x.stock,cat:x.cat,unit:x.unit,published:x.published,internal:x.internal,displayReady:x.displayReady,at:new Date().toISOString()},...(Array.isArray(old)?old:[]).filter(y=>y.code!==x.code)].slice(0,100));
+ }
  f.addEventListener('keydown',e=>{
   if(e.key!=='Enter'||e.isComposing||e.repeat||!valid()||o.busy()||o.mask.hidden||e.altKey||e.metaKey)return;
   const order=['code','name','price','stock','cat','unit'],index=order.findIndex(k=>f.elements[k]===e.target);
@@ -184,7 +203,7 @@ function mount(o){
  window.addEventListener('navarro:stock-refresh',()=>{if(valid()&&!o.mask.hidden&&!o.busy())refresh()});
  window.addEventListener('navarro:catalogo-altas-v3083',()=>{resetChecks();if(valid()&&!o.mask.hidden&&!o.busy()){clearTimeout(timer);timer=setTimeout(refresh,350)}});
  window.addEventListener('navarro:altas-publicas-v3096',()=>{if(history.open&&valid()&&!o.mask.hidden&&!o.busy())renderHistory()});
- return {key:o.key,valid,open,typing:()=>Date.now()<pausedUntil,closed:()=>{active=null;clear()},persist,before,saved,refresh,showSaved:go};
+ return {key:o.key,valid,open,typing:()=>Date.now()<pausedUntil,closed:()=>{active=null;clear()},persist,before,saved,localSaved,backgroundSaved,refresh,showSaved:go};
 }
 window.NAVARRO_ALTAS_V3082=Object.freeze({mount,category,parseVariants,equivalentCodes});
 })();
