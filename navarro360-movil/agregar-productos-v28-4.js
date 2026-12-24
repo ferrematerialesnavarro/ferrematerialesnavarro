@@ -973,7 +973,32 @@
   localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se pudo conservar el alta local. Conservamos el borrador.');
  }
  function queuedCode(code,key=smart.key()){return queuedEntries(key).some(x=>window.NAVARRO_ALTAS_V3082.equivalentCodes(x.code).includes(code)||x.originalCode===code);}
- function paintQueue(){
+ const resolvedPrefix=key=>key+':alta-resuelta-v3311:';
+ function resolvedRows(key=smart.key()){
+  if(!key)return [];
+  const out=[],prefix=resolvedPrefix(key);
+  for(let j=0;j<localStorage.length;j++){const k=localStorage.key(j);if(!k?.startsWith(prefix))continue;
+   try{const x=JSON.parse(localStorage.getItem(k));if(x?.key===key&&RE_UUID.test(x.id)&&RE_CODE.test(x.originalCode)&&RE_CODE.test(x.code)&&x.name&&Number.isFinite(x.price))out.push(x)}catch{}
+  }return out;
+ }
+ function rememberResolved(x,key,result){
+  if(key!==smart.key())throw Error('Cambió la caja. No se confirmó el código.');
+  const raw=JSON.stringify({key,id:x.id,originalCode:x.originalCode||x.code,code:x.code,name:x.name,price:x.price,stock:x.stock,unit:x.unit,cat:x.cat,at:new Date().toISOString()});
+  const bucket=resolvedPrefix(key)+x.id;
+  localStorage.setItem(bucket,raw);if(localStorage.getItem(bucket)!==raw)throw Error('No se conservó la relación del código. Se conserva el alta pendiente.');
+ }
+ function localDependency(code){
+  const id=String(code),row=queuedEntries().find(x=>(x.originalCode||x.code)===id);
+  if(row&&!row.conflict)return {id:row.id,originalCode:id,name:row.name};
+  const old=resolvedRows().find(x=>x.originalCode===id&&x.code!==id);
+  return old?{id:old.id,originalCode:id,name:old.name}:null;
+ }
+ function resolveDependency(dep){
+  if(!dep||!RE_UUID.test(dep.id)||!RE_CODE.test(dep.originalCode))return null;
+  const x=resolvedRows().find(x=>x.id===dep.id&&x.originalCode===dep.originalCode&&x.name===dep.name);
+  return x?.code||null;
+ }
+  function paintQueue(){
   if(!queueStatus){queueStatus=document.createElement('details');queueStatus.id='nv3309-altas-pendientes';queueStatus.style.cssText='margin:8px;padding:12px;border:1px solid #d3b56d;border-radius:10px;background:#fff8e4;color:#73521d';button.after(queueStatus);}
   const key=smart.key(),rows=queuedEntries(key);queueStatus.hidden=!key||!rows.length&&!queueNotice;
   const sig=JSON.stringify([key,queueNotice,rows.map(x=>[x.id,x.code,x.name,x.price,x.stock,x.needsReserve,x.conflict])]);if(sig===queuePaintSig)return;queuePaintSig=sig;
@@ -1025,7 +1050,7 @@
       result=await request({action:'create',code:x.code,name:x.name,price:x.price,stock:x.stock,cat:x.cat,unit:x.unit,photo:x.photo});
      }
      if(key!==smart.key()||!result?.product||String(result.product.code)!==x.code||normalizeName(result.product.name)!==x.name||Math.round(result.product.price*100)!==Math.round(x.price*100))throw Error('Windows no confirmó la ficha exacta.');
-     ++mutation;window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply([result.product]);
+     rememberResolved(x,key,result);++mutation;window.NAVARRO_NUEVOS_PRODUCTOS_V23?.apply([result.product]);
      const available=window.NAVARRO_CATALOGO_V3083?.get?.(x.code);
      if(!smart.backgroundSaved({...x,published:result.published,displayReady:available?.id===x.code},x.privateData))throw Error('El historial local sigue pendiente.');
      const k=localRowKey(key,x),current=JSON.parse(localStorage.getItem(k)||'null');
@@ -1242,7 +1267,9 @@
   if(uncertain&&saveKey===smart.key())void verifyOnly(true);
  }
  window.NAVARRO_ALTAS_LOCALES_V3310=Object.freeze({
-  fichas:()=>queuedEntries().map(x=>({id:x.id,code:x.code,originalCode:x.originalCode,name:x.name,price:x.price,stock:x.stock,cat:x.cat,unit:x.unit,photo:x.photo,needsReserve:!!x.needsReserve,conflict:!!x.conflict}))
+  fichas:()=>queuedEntries().map(x=>({id:x.id,code:x.code,originalCode:x.originalCode||x.code,name:x.name,price:x.price,stock:x.stock,cat:x.cat,unit:x.unit,photo:x.photo,needsReserve:!!x.needsReserve,conflict:!!x.conflict})),
+  resueltas:()=>resolvedRows().map(({key,...x})=>x),
+  dependencia:localDependency,resolver:resolveDependency,sincronizar:syncLocal
  });
  window.addEventListener('storage',e=>{if(e.key?.includes(':alta-local-v3309:'))paintQueue()});
  paintQueue();window.addEventListener('online',()=>{queueLast=0;void syncLocal()});window.addEventListener('pageshow',()=>{paintQueue();void syncLocal()});setInterval(()=>{if(!document.hidden){paintQueue();void syncLocal()}},5000);

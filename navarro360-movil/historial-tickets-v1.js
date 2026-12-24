@@ -70,6 +70,20 @@ function confirmarFolioLocal(job){
  if(old.folio===fixed.folio)return true;
  entry.job=fixed;const ok=persist(all);if(ok)refreshCount();return ok;
 }
+ // Definitive barcode mapping for an already paid offline ticket. Only codes and folio can change.
+ function confirmarFolioLocalRemapeado(original,definitive){
+  const before=validJob(original),after=validJob(definitive);
+  if(!before||!after?.folio||before.folio!==after.folio||before.state!=='pagado'||after.state!=='pagado'||before.rows.length!==after.rows.length)return false;
+  const {rows:br,...b}=before,{rows:ar,...a}=after;if(JSON.stringify(b)!==JSON.stringify(a))return false;
+  for(let i=0;i<br.length;i++){const {id:oid,...r}=br[i],{id:nid,...z}=ar[i];if(JSON.stringify(r)!==JSON.stringify(z))return false;}
+  const all=load(),entry=all.find(x=>x.job.jobId===before.jobId);
+  if(!entry)return record(after,'cash');
+  const old=validJob(entry.job);if(!old||entry.paymentMethod!=='cash'||old.folio&&old.folio!==after.folio)return false;
+  const {folio:of,...oldBody}=old,{folio:bf,...beforeBody}=before,{folio:af,...afterBody}=after;
+  if(JSON.stringify(oldBody)===JSON.stringify(afterBody)&&old.folio===after.folio)return true;
+  if(JSON.stringify(oldBody)!==JSON.stringify(beforeBody))return false;
+  entry.job=after;const ok=persist(all);if(ok)refreshCount();return ok;
+ }
 function get(id){
  const item=load().find(x=>x.job.jobId===id);
  return item?JSON.parse(JSON.stringify(item.job)):null;
@@ -324,6 +338,6 @@ function mount(){
  window.addEventListener('navarro:comprobante-devolucion',refresh);
  window.addEventListener('navarro:puente-estado',()=>{if(!linked())close();refresh();});
 }
-window.NAVARRO_HISTORIAL=Object.freeze({version:2,build:3286,record,get,getReturn,confirmarFolioLocal,markReprint,list:()=>displayEntries().map(x=>({jobId:x.job.jobId,folio:x.job.folio||null,at:x.receivedAt,total:entryTotal(x),copies:x.copies,method:normalizeMethod(x.job.state,x.paymentMethod)}))});
+window.NAVARRO_HISTORIAL=Object.freeze({version:2,build:3286,record,get,getReturn,confirmarFolioLocal,confirmarFolioLocalRemapeado,markReprint,list:()=>displayEntries().map(x=>({jobId:x.job.jobId,folio:x.job.folio||null,at:x.receivedAt,total:entryTotal(x),copies:x.copies,method:normalizeMethod(x.job.state,x.paymentMethod)}))});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
