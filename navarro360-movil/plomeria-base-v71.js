@@ -799,9 +799,8 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
   }
   return 'Otros';
  }
- // Conexiones also offers tubes and fully threaded nipples, without changing their original rows.
- // The previous Tubos and Niples rectos shortcuts still point to the same products.
- const sectionRows=()=>available().filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'||isCuerdaCorrida(r))));
+ // Galvanizado has exactly two sections: all connections including tubes and fully threaded nipples, and other straight nipples by length.
+ const sectionRows=()=>available().filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos'&&!isCuerdaCorrida(r):r[3]!=='Niples rectos'||isCuerdaCorrida(r))));
  const sizedRows=()=>sectionRows().filter(r=>!state.size||r[2]===state.size||(r[2]==='Sin diámetro'&&presentation(r)==='Pegamentos'));
  const familyOf=r=>state.material==='Fontanería'?r[3]:presentation(r);
  const exact=()=>sizedRows().filter(r=>(!state.family||familyOf(r)===state.family)&&(!state.length||r[4]===state.length));
@@ -832,7 +831,7 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
   if(state.material){
    const galvanized=state.material==='Galvanizado';
    if(galvanized){
-    body+=step(2,'Conexiones, tubos o niples',nodes('Tipo',['Conexiones','Tubos','Niples rectos'],state.section,'section'),!!state.section);
+    body+=step(2,'Conexiones o niples rectos',nodes('Tipo',['Conexiones','Niples rectos'],state.section,'section'),!!state.section);
    }
    if(state.material==='Fontanería'){
     const families=unique(available().filter(r=>r[1]==='Fontanería'&&offered(r)).map(r=>r[3])).sort((a,b)=>a.localeCompare(b,'es'));
@@ -865,7 +864,7 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
   else if(btn.hasAttribute('data-pl-nav')){
    const key=btn.getAttribute('data-pl-nav'),v=btn.getAttribute('data-value');
    if(key==='material'){state={material:v,section:'',size:v==='Fontanería'?'General':'',family:'',length:''};}
-   if(key==='section'){state.section=v;state.size='';state.family='';state.length='';}
+   if(key==='section'){if(state.material!=='Galvanizado'||!['Conexiones','Niples rectos'].includes(v))return;state.section=v;state.size='';state.family='';state.length='';}
    if(key==='size'){state.size=v;state.length='';if(state.family&&!sizedRows().some(r=>familyOf(r)===state.family))state.family='';}
    if(key==='family')state.family=v==='Todos'?'':v;
    if(key==='length')state.length=state.length===v?'':v;
@@ -881,7 +880,7 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
   });
  }
  function title(){return state.material?(state.material+(state.section?' · '+state.section:'')+(state.size&&state.material!=='Fontanería'?' · '+state.size:'')):'Plomería · Elige material';}
- function intro(){if(!state.material)return 'Selecciona material para continuar';if(state.material==='Galvanizado'&&!state.section)return 'Selecciona conexiones, tubos o niples';if(state.material==='Fontanería'&&!state.family)return 'Selecciona el tipo de artículo';if(!state.size)return 'Selecciona el diámetro';if(state.section==='Niples rectos'&&!state.length)return 'Selecciona la longitud';return 'Precios del catálogo local · sin sincronización con SIFO';}
+ function intro(){if(!state.material)return 'Selecciona material para continuar';if(state.material==='Galvanizado'&&!state.section)return 'Selecciona conexiones o niples rectos';if(state.material==='Fontanería'&&!state.family)return 'Selecciona el tipo de artículo';if(!state.size)return 'Selecciona el diámetro';if(state.section==='Niples rectos'&&!state.length)return 'Selecciona la longitud';return 'Precios del catálogo local · sin sincronización con SIFO';}
  return {render,products,title,intro};
 }
 window.NAVARRO_CREATE_PLOMERIA=create;
