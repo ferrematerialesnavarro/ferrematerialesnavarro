@@ -399,7 +399,13 @@ function admin(){
  const key=scope(box);if(button&&lastAdminScope!==key){lastAdminScope=key;button.hidden=!linked;const next=effectiveCodes();if(JSON.stringify(next)!==JSON.stringify(api()?.codes?.()||[]))repaintLocal();else updateButton();}
  if(manager&&!linked){manager.authorized=false;clearConfirm(manager);announce(manager,'Esta caja ya no está autorizada para editar.',true);renderManager(manager);}
 }
-window.NAVARRO_INHABILITAR_V1=Object.freeze({can:canDisable,quick:quickDisable,open:id=>showManager(id),gestionar:()=>showManager(),refresh});
+function disabledSyncState(){
+ const box=creds();if(!box)return null;
+ const rows=queued(box),prefix=QUEUE+scope(box)+':';
+ let invalid=0;for(const k of Object.keys(localStorage).filter(k=>k.startsWith(prefix)))if(!rows.some(x=>keyFor(box,x.code)===k))invalid++;
+ return {pendientes:rows.length,revision:rows.filter(x=>x.status!=='queued').length,ilegibles:invalid,sincronizando:!!syncing};
+}
+window.NAVARRO_INHABILITAR_V1=Object.freeze({estadoSincronizacion:disabledSyncState,can:canDisable,quick:quickDisable,open:id=>showManager(id),gestionar:()=>showManager(),refresh});
 const start=()=>{accept(read(storage));admin();void refresh();void syncQueue();};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 window.addEventListener('pageshow',()=>{void refresh();admin();void syncQueue()});

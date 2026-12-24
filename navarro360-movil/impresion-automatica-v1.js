@@ -801,6 +801,30 @@ function offlineItems(){const out=Object.create(null);try{for(const {x} of offli
 function pendingOfflineClose(){return offlineEntries().find(e=>e.x.phase==='closing')?.x||null}
 function requireNoOfflineClose(){if(pendingOfflineClose())throw Error('Hay un cierre de efectivo local pendiente. Utiliza Recuperar cierre sin Internet antes de realizar otra venta.')}
 function offlineStatus(){try{const rows=offlineEntries();return {count:rows.length,total:rows.reduce((n,e)=>n+e.x.job.subtotal+e.x.job.flete,0),closing:rows.some(e=>e.x.phase==='closing'),enviadas:rows.filter(e=>e.x.reportAck).length,ultimoError:offLastError,ultimoAcuse:offLastAck||null}}catch(e){return {count:0,total:0,error:e.message,closing:true}}}
+// V3315: resumen de colas de solo lectura; únicamente esta caja.
+function saleSyncState(){
+ const own=window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.cajaFoto?.();
+ if(!own)return null;
+ const ctx=folioContext();if(!ctx||ctx.box!==own)return null;
+ const ids=new Set(),panel=new Set(),offline=new Set(),close=new Set(),review=new Set();
+ let invalid=0,other=0;
+ for(const key of Object.keys(localStorage).filter(k=>k.startsWith(OFF_PREFIX))){
+  try{const x=offlineRecord(key,JSON.parse(localStorage.getItem(key)));
+   if(x.box!==own||x.deviceId!==ctx.deviceId){other++;continue}
+   ids.add(x.job.jobId);offline.add(x.job.jobId);
+   if(x.phase==='closing')close.add(x.job.jobId);
+  }catch{invalid++}
+ }
+ for(const prefix of [REPORT_PREFIX,REVIEW_PREFIX]){
+  const q=inspectQueue(prefix);invalid+=q.bad.length;
+  for(const {sale} of q.good){
+   if(sale.caja!==own){other++;continue}
+   ids.add(sale.id);(prefix===REPORT_PREFIX?panel:review).add(sale.id)
+  }
+ }
+ try{const x=acceptedPrint();if(x){if(x.meta.caja===own){ids.add(x.job.jobId);close.add(x.job.jobId)}else other++}}catch{invalid++}
+ return {pendientes:ids.size,offline:offline.size,panel:panel.size,revision:review.size,cierres:close.size,ilegibles:invalid,otras:other,sincronizando:!!(offSync||sendingAuto||reviewing)};
+}
 function paintOfflineQueue(){
  const b=$('nv3145-offline-recover'),s=$('nv3145-offline-queue'),f=$('nv-no-print');
  if(!s||!b)return;
@@ -1464,7 +1488,7 @@ async function imprimirPresupuesto(d){
   try{const r=await folioRequest(ctx,{action:'complete',job:reserva.jobId});if(r.confirmed&&r.job===reserva.jobId)localStorage.removeItem(ack)}catch{}
  }
 
-window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3286,cajaComprobantes,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
+window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3286,cajaComprobantes,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,estadoSincronizacion:saleSyncState,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
 function init(){
  receivePair();
  const button=$('nv-print-ticket-button');

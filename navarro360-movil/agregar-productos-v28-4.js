@@ -1267,7 +1267,28 @@
   }
   if(uncertain&&saveKey===smart.key())void verifyOnly(true);
  }
+ function altaSyncState(){
+  const key=smart.key();if(!key)return null;
+  const rows=queuedEntries(key),codes=new Set(rows.map(x=>x.code));
+  const pending=new Set(),privatePending=new Set();
+  const review=new Set(rows.filter(x=>x.conflict).map(x=>x.code));
+  let invalid=0;
+  for(let i=0;i<localStorage.length;i++){
+   const k=localStorage.key(i);if(!k?.startsWith(key+':'))continue;
+   if(k.startsWith(localPrefix(key))){
+    if(!rows.some(x=>localRowKey(key,x)===k))invalid++;
+   }else if(k.startsWith(key+':alta-pendiente-v3207:')){
+    const code=k.slice((key+':alta-pendiente-v3207:').length);
+    try{if(!readPending(code,key))throw Error();codes.add(code);pending.add(code)}catch{invalid++}
+   }else if(k.startsWith(key+':private-pending:')){
+    const code=k.slice((key+':private-pending:').length);
+    try{const x=JSON.parse(localStorage.getItem(k));if(!RE_CODE.test(code)||x?.code!==code)throw Error();privatePending.add(code)}catch{invalid++}
+   }
+  }
+  return {pendientes:codes.size,locales:rows.length,sinAcuse:pending.size,revision:review.size,privados:privatePending.size,ilegibles:invalid,sincronizando:!!queueSync};
+ }
  window.NAVARRO_ALTAS_LOCALES_V3310=Object.freeze({
+  estadoSincronizacion:altaSyncState,
   fichas:()=>queuedEntries().map(x=>({id:x.id,code:x.code,originalCode:x.originalCode||x.code,name:x.name,price:x.price,stock:x.stock,cat:x.cat,unit:x.unit,photo:x.photo,needsReserve:!!x.needsReserve,conflict:!!x.conflict})),
   resueltas:()=>resolvedRows().map(({key,...x})=>x),
   dependencia:localDependency,resolver:resolveDependency,sincronizar:syncLocal

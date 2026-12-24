@@ -494,6 +494,13 @@ window.addEventListener('online',()=>{updateCameraAccess();void refreshShared();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCameraAccess();void loadPending().then(syncCards).catch(()=>{});void refreshShared();schedulePhotoQueue()}});
 setInterval(()=>{if(!document.hidden)updateCameraAccess()},2200);
 setInterval(()=>{if(!document.hidden&&navigator.onLine!==false){void refreshShared();schedulePhotoQueue()}},15000)}
-window.NAVARRO_FOTOS_COMPARTIDAS_V3141=Object.freeze({get:sharedPhoto,recargar:refreshShared,cajaFoto:()=>credentials()?.box||null,estado:()=>({listo:sharedReady,total:shared.size,locales:photos.size,guardadas:ownPhotoRows(credentials()).length,pendientes:ownPhotoRows(credentials()).filter(p=>!p.confirmed).length,respaldosConfirmados:ownPhotoRows(credentials()).filter(p=>p.confirmed).length,localListo:localReady&&pendingReady&&!pendingReadError,error:lastError,ultimaConsulta:lastSuccess,build:3143})});
+function photoSyncState(){
+ const ctx=credentials();if(!ctx)return null;
+ if(!localReady||!pendingReady||pendingReadError)return {listo:false};
+ const own=ownPhotoRows(ctx),owned=new Set(own.map(p=>p.id)),queued=own.filter(p=>!p.confirmed);
+ const legacy=[...photos.keys()].filter(id=>validCode(id)&&!owned.has(id)&&!(sharedReady&&shared.has(id)));
+ return {listo:true,pendientes:queued.length,revision:queued.filter(p=>p.conflict).length,anteriores:legacy.length,anterioresPorVerificar:!sharedReady,confirmados:own.filter(p=>p.confirmed).length,sincronizando:!!(syncing||writing||photoQueueRunning)};
+}
+window.NAVARRO_FOTOS_COMPARTIDAS_V3141=Object.freeze({estadoSincronizacion:photoSyncState,get:sharedPhoto,recargar:refreshShared,cajaFoto:()=>credentials()?.box||null,estado:()=>({listo:sharedReady,total:shared.size,locales:photos.size,guardadas:ownPhotoRows(credentials()).length,pendientes:ownPhotoRows(credentials()).filter(p=>!p.confirmed).length,respaldosConfirmados:ownPhotoRows(credentials()).filter(p=>p.confirmed).length,localListo:localReady&&pendingReady&&!pendingReadError,error:lastError,ultimaConsulta:lastSuccess,build:3143})});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

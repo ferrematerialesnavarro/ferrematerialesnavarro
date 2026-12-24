@@ -687,10 +687,33 @@
   }catch(e){draftSyncError=e.message||'No se pudo sincronizar.'}
   finally{counting=false;draftSyncBusy=false;draftSyncNext=Date.now()+(advanced?1800:12000);schedulePaint();paintDraftNotice();paintQuick();if(advanced){void refreshPublic();scheduleDraftSync(2200)}}
  }
- const draftNotice=document.createElement('section');draftNotice.style.cssText='margin:8px 0;padding:10px;border:1px solid #c8dbcd;border-radius:10px;background:#f4f8f5;color:#20543b;font:13px system-ui';draftNotice.hidden=true;
+ const draftNotice=document.createElement('section');draftNotice.id='nv3315-stock-drafts';draftNotice.style.cssText='margin:8px 0;padding:10px;border:1px solid #c8dbcd;border-radius:10px;background:#f4f8f5;color:#20543b;font:13px system-ui';draftNotice.hidden=true;
  const draftTitle=document.createElement('button');draftTitle.type='button';draftTitle.style.cssText='width:100%;min-height:42px;font-weight:800;color:#205e40;background:white;border:1px solid #b7d9c8;border-radius:8px';draftNotice.append(draftTitle);
  const draftList=document.createElement('div');draftList.hidden=true;draftNotice.append(draftList);(document.getElementById('filters')||document.body.firstElementChild)?.after(draftNotice);
  draftTitle.onclick=()=>{draftList.hidden=!draftList.hidden;paintDraftNotice()};
+ function adjustmentSyncState(){
+  // Read only the linked box/device; no grant renewal or device creation, even during relinking.
+  const own=window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.cajaFoto?.(),p=readCache(PAIR_KEY),d=readCache(DEVICE_KEY);
+  if(!BOXES.includes(own)||!p||typeof p.url!=='string'||!hexRE.test(p.token||'')||!uuidRE.test(d?.deviceId||'')||!hexRE.test(d?.deviceToken||''))return null;
+  const id={box:own,deviceId:d.deviceId,url:p.url};
+  const codes=new Set(),drafts=new Set(),review=new Set(),ack=new Set();
+  let invalid=0;
+  const base=DRAFT_PREFIX+id.deviceId+':'+id.box+':',sent=countPendingPrefix+id.url+':'+id.deviceId+':';
+  for(const key of Object.keys(localStorage)){
+   if(key.startsWith(base)){
+    const code=key.slice(base.length);
+    try{const d=JSON.parse(localStorage.getItem(key));if(!validDraft(d,id,code))throw Error();
+     codes.add(code);drafts.add(code);if(d.autoReview)review.add(code);
+    }catch{invalid++}
+   }else if(key.startsWith(sent)){
+    const code=key.slice(sent.length);
+    try{const d=JSON.parse(localStorage.getItem(key));if(!codeRE.test(code)||!d||!uuidRE.test(d.version||'')||!Number.isFinite(d.qty))throw Error();
+     codes.add(code);ack.add(code);
+    }catch{invalid++}
+   }
+  }
+  return {pendientes:codes.size,borradores:drafts.size,sinAcuse:ack.size,revision:review.size,ilegibles:invalid,sincronizando:!!draftSyncBusy};
+ }
  function paintDraftNotice(){let rows=[];try{rows=stockDrafts()}catch{draftNotice.hidden=false;draftTitle.textContent='Ajustes locales por revisar';return}const review=rows.filter(d=>d.autoReview).length;draftNotice.hidden=!rows.length&&!draftSyncLast;draftTitle.textContent=draftSyncBusy?'Sincronizando ajustes de stock…':rows.length?'Ajustes pendientes: '+rows.length+(review?' · '+review+' por revisar':draftSyncError?' · reintento automático':' · sincronización automática'):'✓ Ajustes sincronizados · '+draftSyncLast;if(draftList.hidden)return;draftList.replaceChildren();for(const d of rows){const b=document.createElement('button');b.type='button';b.style.cssText='display:block;width:100%;min-height:44px;margin:5px 0;text-align:left';b.textContent=d.name+' · '+({set:'Total',add:'Entrada',subtract:'Salida'}[d.mode])+' '+stockFmt(d.qty)+(d.autoReview?' · '+d.autoReview:d.submitted?' · Verificando acuse':' · Pendiente automático');b.onclick=()=>openQuick(d.code,d.name);draftList.append(b)}}
  window.addEventListener('storage',e=>{if(e.key?.startsWith(DRAFT_PREFIX)){schedulePaint();paintDraftNotice()}});
  setInterval(paintDraftNotice,2000);paintDraftNotice();
@@ -701,5 +724,5 @@
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleDraftSync()});scheduleDraftSync();
  paint();automaticStock();
  setInterval(()=>{automaticStock();if(!document.hidden)paint();},15000);
- window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,consultarAjustePendiente:reconcileCount,ajustePendiente:code=>{try{return pendingCount(code)}catch{return null}},resolverAjustePendiente:async code=>{await ensure();verifyCountBox();const review=await reconcileCount(code);if(review&&!review.applied){if(!confirm('Windows muestra '+review.stock+'. ¿Has verificado físicamente el producto y quieres cerrar la revisión del ajuste anterior? Esto no modifica stock.'))return false;clearPendingCount(code)}return true},prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
+ window.NAVARRO_INVENTARIO_V22=Object.freeze({version:22,estadoSincronizacion:adjustmentSyncState,pintar:schedulePaint,referenciaConteo:countReference,prepararConteo:preparePhysical,aplicarConteo:applyPhysical,consultarAjustePendiente:reconcileCount,ajustePendiente:code=>{try{return pendingCount(code)}catch{return null}},resolverAjustePendiente:async code=>{await ensure();verifyCountBox();const review=await reconcileCount(code);if(review&&!review.applied){if(!confirm('Windows muestra '+review.stock+'. ¿Has verificado físicamente el producto y quieres cerrar la revisión del ajuste anterior? Esto no modifica stock.'))return false;clearPendingCount(code)}return true},prepararEntrada:prepareReceipt,aplicarEntrada:applyReceipt,consultarEntrada:inspectReceipt,lectorExistencias:stockReader,recargarTodo:()=>Promise.allSettled([refreshPublic(),...(printer()?[refresh()]:[])]),recargarPublico:refreshPublic,consultaPublica:()=>({at:publicStock?.at??null,error:publicFailed,rows:Array.from(publicStock?.rows||[])}),estado:()=>({impresora:!!printer(),reconocido:verified,caja:box||null,privado:{actualizado:windowsAt??null,error:windowsFailed,consultando:!!loading,vigente:!!printer()&&verified&&windowsUrl===printer()?.url&&!!windowsAt&&!windowsFailed&&Date.now()-Date.parse(windowsAt)<=120000},publico:{actualizado:publicStock?.at??null,error:publicFailed,consultando:!!publicLoading}})});
 })();
