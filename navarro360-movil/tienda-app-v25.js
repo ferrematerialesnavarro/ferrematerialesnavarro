@@ -426,7 +426,8 @@ function productResults(){
     if(models.length)return models.slice(0,nameLimit).map(p=>exactProduct(p.id));
   }
   searchCorrection=snapshot.correction;
-  const combined=snapshot.rows.slice(0,nameLimit).map(p=>{
+  // Complete ordinary searches in one grid; very broad queries stay progressively expandable.
+  const combined=snapshot.rows.slice(0,Math.max(nameLimit,200)).map(p=>{
     const item={...p,img:photoFor(p.id)},manual=nv23Products.get(p.id);
     return manual?{...item,...manual,display:p.name}:item;
   });
@@ -702,7 +703,7 @@ function renderProducts(reuseCards=false){
  const stock=window.NAVARRO_EXISTENCIAS?.[p.id]?.[0];
  const stockLabel=Number.isFinite(stock)?'Disponible: '+Math.max(0,stock).toLocaleString('es-MX',{maximumFractionDigits:6})+' · 23 nov 2026':'Existencia por confirmar';
  const family=effectiveFamily(p.id,dictionary.get(p.id)?.name||p.name);
- return `<article ${family?`data-nav-departamento="${esc(family.department)}" data-nav-familia="${esc(family.family)}"`:''} class="product tap-product ${n?'in-cart':''}" data-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display||p.name)}; precio base ${money(p.price)}. Tocar para sumar una unidad">${/^\d{5,30}$/.test(p.id)&&!['00000','7777000010'].includes(p.id)?`<button type="button" class="nv3299-disable-card" data-nv3299-disable="${esc(p.id)}" aria-label="Inhabilitar ${esc(p.display||p.name)}" title="Inhabilitar producto">×</button>`:''}<div class="product-visual">${pic}${pencil}<span class="product-cat">${esc((p.sub&&p.cat!=='Por código'?p.sub:null)||family?.family||family?.department||p.cat)}</span></div><div class="product-info"><h3>${esc(p.display||p.name)}</h3><span class="product-code">Código ${esc(fichaBarcode(p.id))}</span>${p.searchRelated?`<small style="display:block;color:#805323;font-weight:750;font-size:12px;line-height:1.3;margin:4px 0">${esc(p.searchRelated)}</small>`:''}${p.searchPartial?.length?`<small style="display:block;color:#805323;font-weight:750;font-size:12px;line-height:1.3;margin:4px 0">Coincidencia parcial · sin ${esc(p.searchPartial.join(", "))}</small>`:""}${p.id==='00000'?'':'<div class="nv-stock-box" data-inventory-code="'+esc(p.id)+'">'+stockLabel+'</div><button type="button" data-inventory-edit="'+esc(p.id)+'" hidden>Ajustar stock</button>'}<div class="product-bottom"><div><div class="price">${p.id==='00000'?'Importe libre':money(p.price)}</div><div class="price-note">${p.id==='00000'?'Base en SIFO: $20.00 · Indica el importe en WhatsApp':'Precio base'+(esImporte(p.id)?' por '+unidadVenta(p.id):'')}</div>${importeFinal(p.id)>0?'<div class="price-note" data-nv3102-importe>Importe del carrito: '+money(importeFinal(p.id))+'</div>':''}</div>${qty}</div>${permiteImporte(p.id)?`<button type="button" class="card-importe-inline" data-importe-edit="${esc(p.id)}" aria-label="Comprar por importe en pesos: ${esc(p.display||p.name)}">Por importe</button>`:''}</div></article>`;
+ return `<article ${family?`data-nav-departamento="${esc(family.department)}" data-nav-familia="${esc(family.family)}"`:''} class="product tap-product ${n?'in-cart':''}" data-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display||p.name)}; precio base ${money(p.price)}. Tocar para sumar una unidad">${/^\d{5,30}$/.test(p.id)&&!['00000','7777000010'].includes(p.id)?`<button type="button" class="nv3299-disable-card" data-nv3299-disable="${esc(p.id)}" aria-label="Inhabilitar ${esc(p.display||p.name)}" title="Inhabilitar producto">×</button>`:''}<div class="product-visual">${pic}${pencil}<span class="product-cat">${esc((p.sub&&p.cat!=='Por código'?p.sub:null)||family?.family||family?.department||p.cat)}</span></div><div class="product-info"><h3>${esc(p.display||p.name)}</h3><span class="product-code">Código ${esc(fichaBarcode(p.id))}</span>${p.searchMeasure?`<small style="display:block;color:#31566d;font-weight:750;font-size:12px;line-height:1.35;margin:4px 0">${esc(p.searchMeasure)}</small>`:''}${p.searchRelated?`<small style="display:block;color:#805323;font-weight:750;font-size:12px;line-height:1.3;margin:4px 0">${esc(p.searchRelated)}</small>`:''}${p.searchPartial?.length?`<small style="display:block;color:#805323;font-weight:750;font-size:12px;line-height:1.3;margin:4px 0">Coincidencia parcial · sin ${esc(p.searchPartial.join(", "))}</small>`:""}${p.id==='00000'?'':'<div class="nv-stock-box" data-inventory-code="'+esc(p.id)+'">'+stockLabel+'</div><button type="button" data-inventory-edit="'+esc(p.id)+'" hidden>Ajustar stock</button>'}<div class="product-bottom"><div><div class="price">${p.id==='00000'?'Importe libre':money(p.price)}</div><div class="price-note">${p.id==='00000'?'Base en SIFO: $20.00 · Indica el importe en WhatsApp':'Precio base'+(esImporte(p.id)?' por '+unidadVenta(p.id):'')}</div>${importeFinal(p.id)>0?'<div class="price-note" data-nv3102-importe>Importe del carrito: '+money(importeFinal(p.id))+'</div>':''}</div>${qty}</div>${permiteImporte(p.id)?`<button type="button" class="card-importe-inline" data-importe-edit="${esc(p.id)}" aria-label="Comprar por importe en pesos: ${esc(p.display||p.name)}">Por importe</button>`:''}</div></article>`;
  }).join('');
  // Same cards need no DOM replacement; keep injected stock/shortcut controls in place.
  if(reuseCards!==true||productMarkup!==lastProductMarkup||(!productHost.firstElementChild&&results.length)){
@@ -1559,7 +1560,17 @@ for(const field of [q('#search'),q('#search-mobile')]){
 }
 q('#clear-search').addEventListener('click',()=>clearSearchField(q('#search')));
 q('#clear-search-mobile')?.addEventListener('click',()=>clearSearchField(q('#search-mobile')));
-q('#search-more').addEventListener('click',()=>{nameLimit+=pageSize();renderProducts()});
+function showMoreProducts(){nameLimit=Math.max(nameLimit,search.trim()?200:0)+pageSize();renderProducts()}
+q('#search-more').addEventListener('click',showMoreProducts);
+if(typeof IntersectionObserver==='function'){
+ const more=q('#search-more-wrap');
+ const observer=new IntersectionObserver(entries=>{
+  if(entries.some(entry=>entry.isIntersecting)&&search.trim()&&!more.hidden&&nameMatches>Math.max(nameLimit,200)){
+   showMoreProducts();
+  }
+ },{rootMargin:'200px'});
+ observer.observe(more);
+}
 q('#products').addEventListener('click',e=>{
  const card=e.target.closest('[data-card]');
  if(!card||!dictionary.has(card.dataset.card))return;

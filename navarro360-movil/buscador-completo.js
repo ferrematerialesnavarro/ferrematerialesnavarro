@@ -395,8 +395,32 @@ function navarroTeeQuery(raw){
     if(diameter&&!unit&&!d.fraction&&Number.isInteger(d.value))return 'cal:'+d.value;
     return 'mm:'+Math.round(d.value*(unit==='mm'?1:unit==='cm'?10:25.4)*10000);
   };
+  // Legacy manufacturer descriptions compact inch fractions (14, 112, 516).
+  // Decode only the two dimensions of identifiable commercial fastener packages.
+  // Never reinterpret a user-entered gauge or a model number.
+  const fastCompact={'12':'1/2','14':'1/4','34':'3/4','18':'1/8','38':'3/8','58':'5/8','78':'7/8','316':'3/16','516':'5/16','716':'7/16','916':'9/16','1116':'11/16','1316':'13/16','1516':'15/16','532':'5/32'};
+  function compactSize(n,mixed){
+    if(fastCompact[n])return fastCompact[n];
+    if(mixed){for(const [digits,frac] of Object.entries(fastCompact).sort((a,b)=>b[0].length-a[0].length)){
+      const whole=n.slice(0,-digits.length);
+      if(n.endsWith(digits)&&/^[1-9]$/.test(whole))return whole+'+'+frac;
+    }}
+    return n;
+  }
+  function fastLegacyPackage(raw){
+    const name=nvPlain(raw);
+    const m=name.match(/^((?:BOLSA|CAJA|BLISTER|PAQUETE)\s+(?:CON\s+|DE\s+)?\d+\s+(TORNILLOS?|PIJAS?|RONDANAS?|ARANDELAS?|TUERCAS?)\s+(?:[A-Z]+\s+)*?)(\d+)\s*X\s*(\d+)(?=\s|[A-Z]|$)(.*)$/);
+    if(!m||/^(?:\s*(?:MM|CM|MILIMETROS?|CENTIMETROS?))\b/.test(m[5]))return raw;
+    const screw=/^TORNILLO/.test(m[2]),pija=/^PIJA/.test(m[2]);
+    // Explicit inch screw family / brand evidence; pija diameter is a gauge.
+    const inchScrew=screw&&/\b(?:FIERO|TIPO MAQUINA|TIPO ESTUFA|TIPO COCHE|ACERO GRADO [258])\b/.test(m[5]);
+    const inchPija=pija&&/\b(?:FIERO|PHILLIPS|KLATH|PUNTA BROCA|TABLAROCA|MULTIUSOS|CABEZA|COMBINADAS)\b/.test(m[1]+' '+m[5]);
+    if(!inchScrew&&!inchPija)return raw;
+    return m[1]+(inchScrew?compactSize(m[3],false):m[3])+' X '+compactSize(m[4],true)+' '+m[5].trim();
+  }
   function fastDims(raw,query){
-    const txt=fastText(raw), type=fastType(txt,query);
+    const decoded=fastLegacyPackage(raw);
+    const txt=fastText(decoded), type=fastType(txt,query);
     if(!type)return null;
     const {family,rest,fix}=type;
     const first=/(?:^|[\s(])(?:#\s*)?(?=[M\d])/gi;let m;
@@ -420,12 +444,12 @@ function navarroTeeQuery(raw){
         const thread=family==='TUERCA'&&/\b(?:TPI|UNC|UNF|HILOS? POR PULGADA)\b/.test(suffix);
         if(right&&thread&&(right.units||right.fraction||!Number.isInteger(right.value)))return {family,invalid:true};
         const long=right?(thread?'tpi:'+right.value:fastMeasureKey(right,left.units==='mm'?'mm':'')):null;
-        return {family,fix,text:txt,diam:fastMeasureKey(left,'',true),long,secondRaw:right?.value,
+        return {family,fix,text:txt,legacyDisplay:decoded!==raw?navarroMeasureName(decoded.replace(/(\d)\+(\d)/g,'$1 Y $2')):'',diam:fastMeasureKey(left,'',true),long,secondRaw:right?.value,
           comparableRight:!!right&&!right.units&&!thread&&!right.fraction,attrs:pre+' '+suffix.replace(/\b(?:TPI|HILOS? POR PULGADA)\b/g,' ')};
       }
       // A bare fraction after «tornillo» fixes diameter. Bare length searches for pijas remain legacy.
       if(query&&after.trim()===''&&left.fraction&&family==='TORNILLO'&&!fastAttributes(pre).length)
-        return {family,fix,text:txt,diam:fastMeasureKey(left,'',true),long:null,attrs:pre};
+        return {family,fix,text:txt,legacyDisplay:decoded!==raw?navarroMeasureName(decoded.replace(/(\d)\+(\d)/g,'$1 Y $2')):'',diam:fastMeasureKey(left,'',true),long:null,attrs:pre};
     }
     return null;
   }
@@ -453,7 +477,7 @@ function navarroTeeQuery(raw){
       let hit=prior===p.name?fastCatalog.get(id):null;
       if(!hit&&prior!==p.name){
         const parsed=fastDims(p.name,false);
-        if(parsed?.long)hit={parsed,attrs:new Set(fastAttributes(p.name)),generic:!!(verified&&approved.isApproved(id,p.name))};
+        if(parsed?.long)hit={parsed,attrs:new Set(fastAttributes(p.name)),generic:!!(verified&&approved.isApproved(id,p.name))|| (prior===undefined&&!window.NAVARRO_FAMILIAS_ALTA_V1?.get?.(id,p.name)?.exactOnly&&!nvFastBrand.test(nvPlain(p.name)))};
       }
       if(!hit)continue;
       const key=hit.parsed.family+'|'+hit.parsed.diam;
@@ -474,7 +498,8 @@ function navarroTeeQuery(raw){
       if(q.long&&hit.parsed.long!==q.long&&!(q.family==='TUERCA'&&q.comparableRight&&hit.parsed.long==='tpi:'+q.secondRaw))continue;
       const isFull=hit.parsed.text===q.text;
       // No widened matching for protected catalog items; exact full names still work.
-      if(!hit.generic&&!isFull&&!(prior===undefined&&!window.NAVARRO_FAMILIAS_ALTA_V1?.get?.(id,p.name)?.exactOnly&&!nvFastBrand.test(nvPlain(p.name))))continue;
+      // The measured query explicitly requests all matching cards, including brands.
+      // A verified family and diameter are mandatory; the parsed length must match when supplied.
       pool.push({id,p,hit,isFull});
     }
     let matches=pool.filter(r=>wanted.every(w=>r.hit.attrs.has(w)));
@@ -493,7 +518,7 @@ function navarroTeeQuery(raw){
       Number(a.hit.parsed.long.split(':')[1])-Number(b.hit.parsed.long.split(':')[1])||
       Number(b.isFull)-Number(a.isFull)||Number(b.hit.generic)-Number(a.hit.generic)||
       nameOrder.compare(a.p.name,b.p.name)||a.id.localeCompare(b.id));
-    return matches.map(r=>({...r.p,display:navarroMeasureName(r.p.name),cat:'Catálogo general',sub:'',img:imgFor(r.id)}));
+    return matches.map(r=>({...r.p,display:navarroMeasureName(r.p.name),cat:'Catálogo general',sub:'',img:imgFor(r.id),...(r.hit.parsed.legacyDisplay?{searchMeasure:r.hit.parsed.legacyDisplay}:{})}));
   }
   function liveRowsFor(dictionary,revision){
     const cacheable=Number.isSafeInteger(revision);
@@ -593,7 +618,7 @@ function navarroTeeQuery(raw){
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3306-tee-tpr',
+    version:'3307-coincidencias-completas',
     partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),
@@ -695,19 +720,19 @@ function suggest(raw){
  if(!consistent.length){const alternatives=snapshot?.alternatives??(buscador.alternatives?.()||[]);if(alternatives.length)return alternatives.map(text=>({type:'word',text,corrected:true}));}
  // Medidas y correcciones siguen el motor principal, sin sugerir otra dimensión.
  if(correction||/\d|[½¼¾]|\b(?:MEDIA|MEDIO|OCTAVO|OCTAVOS|CUARTO|CUARTOS)\b/i.test(raw)){
-   return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
+   return consistent.slice(0,200).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
  }
  const matches=tk.map(expand);if(matches.some(x=>!x.matches.length))return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
  // Los productos sugeridos ya están ordenados por el motor principal.
- const out=consistent.slice(0,5).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)})), last=matches[matches.length-1],lastWord=tk[tk.length-1];
+ const out=consistent.slice(0,48).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)})), last=matches[matches.length-1],lastWord=tk[tk.length-1];
  for(const word of last.completing){
-  if(out.length>=7)break;
+  if(out.length>=50)break;
   if(word===lastWord)continue;
   const phrase=normalized.replace(/[^ ]+$/,word);
   if(phrase!==normalized&&!out.some(x=>x.text===phrase))
    out.push({type:'word',text:phrase,corrected:last.corrected});
  }
- return out.slice(0,7);
+ return out;
 }
 window.NAVARRO_AUTOCOMPLETAR_V61=Object.freeze({suggest,items:rows.length,version:'61'});
 function init(){
