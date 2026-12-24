@@ -852,6 +852,145 @@
  fields.name.addEventListener('input',e=>{if(!e.isComposing)uppercaseName()},true);
  fields.name.addEventListener('compositionend',uppercaseName);
  fields.name.addEventListener('blur',uppercaseName);
+
+ // Consulta de posibles duplicados: solo orienta; jamás cambia un dato, registra
+ // un producto ni sustituye las comprobaciones exactas de código del alta.
+ // Conserva medidas/modelos en la identidad y separa otra medida de una coincidencia.
+ const dupeOldMatches=nameLabel.nextElementSibling;
+ dupeOldMatches.classList.add('nv3316-alta-matches-old');
+ const dupeBox=document.createElement('details');dupeBox.id='nv3316-alta-coincidencias';dupeBox.className='nv23-wide';dupeBox.hidden=true;
+ const dupeTitle=document.createElement('summary'),dupeRows=document.createElement('div'),dupeNote=document.createElement('p');
+ dupeNote.textContent='Comprueba código, marca, medida y unidad. Si es otro artículo, puedes continuar normalmente.';
+ dupeBox.append(dupeTitle,dupeRows,dupeNote);dupeOldMatches.after(dupeBox);
+ const dupeStyle=document.createElement('style');dupeStyle.textContent=[
+ '#nv23-mask .nv3316-alta-matches-old{display:none!important}',
+ '#nv23-mask #nv3316-alta-coincidencias[hidden]{display:none!important}',
+ '#nv23-mask #nv3316-alta-coincidencias{grid-column:1/-1;border:1px solid #e6d19d;background:#fffbef;color:#684b19;border-radius:12px;padding:10px 12px;overflow-wrap:anywhere}',
+ '#nv23-mask[data-alta-step]:not([data-alta-step="code"]) #nv23-form>#nv3316-alta-coincidencias:not([hidden]){display:block!important;grid-column:1/-1}',
+ '#nv3316-alta-coincidencias summary{font:800 14px/1.35 system-ui;cursor:pointer}',
+ '#nv3316-alta-coincidencias .nv3316-match{padding:8px 0;border-top:1px solid #e6d19d;display:grid;gap:3px}',
+ '#nv3316-alta-coincidencias .nv3316-match:first-child{margin-top:6px}',
+ '#nv3316-alta-coincidencias small{font:12px/1.35 system-ui;color:#684b19}',
+ '#nv3316-alta-coincidencias button{border:1px solid #b5cfbd;border-radius:8px;padding:8px;min-height:42px;background:white;color:#205e40;font-weight:700;text-align:left}',
+ '#nv3316-alta-coincidencias p{margin:6px 0 0;font:12px/1.4 system-ui;color:#684b19}'
+ ].join('');document.head.append(dupeStyle);
+ const dupeStop=new Set('de del la el las los en con para por un una a al'.split(' '));
+ // Do not interpret arbitrary model identifiers such as 3401-22 as fractions.
+ const dupeLex=raw=>nv28Lex(String(raw||'').replace(/½/g,' 1/2 ').replace(/¼/g,' 1/4 ').replace(/¾/g,' 3/4 ').normalize('NFKC').replace(/⁄/g,'/')
+  .replace(/(\d)\s*[x×]\s*(?=\d)/gi,'$1 x ')
+  .replace(/\b(\d{1,2})\s*-\s*(2|4|8|16|32|64)\b/g,(m,a,b)=>Number(a)<Number(b)?a+'/'+b:m));
+ function dupeProfile(name){
+  const lex=dupeLex(name).filter(x=>!dupeStop.has(x));
+  const descriptive=lex.filter(x=>/^[a-z]{3,}$/.test(x)&&!nv28BrandNames.has(x));
+  if(!descriptive.length)return null;
+  // Exact identity keeps all non-filler tokens, including model, colour, material,
+  // sizes, electrical ratings, packaging and their order.
+  const exact=lex.join(' ');
+  const modelLike=lex.some(x=>/^(?:modelo|serie|clave|calibre|awg|psi|hp|v|w|amp|a)$/.test(x));
+  const measuring=lex.some(x=>/^(?:pijas?|tornillos?|rondanas?|tuercas?|clavos?|taquetes?|codos?|tubos?|tuberias?|niples?|coples?|tees?|valvulas?|conexiones?|reducciones?|adaptadores?|abrazaderas?|llaves?|mangueras?|brocas?)$/.test(x));
+  const dims=[],base=[];
+  const number=x=>/^\d{1,3}(?:\.\d{1,4}|\/[1-9]\d?)?$/.test(x||'');
+  const fraction=x=>/^\d{1,2}\/[1-9]\d?$/.test(x||'');
+  const value=x=>{const [a,b]=String(x).split('/').map(Number);return b?a/b:a};
+  for(let i=0;i<lex.length;i++){
+   const n=lex[i];let num=number(n)?value(n):0,stop=i;
+   // Mixed inches (1 1/2 or 1 y 1/2) are a single measurement, not a model.
+   if(num&&/^\d+$/.test(n)&&!modelLike&&measuring){
+    if(fraction(lex[i+1])){num+=value(lex[i+1]);stop=i+1;}
+    else if(lex[i+1]==='y'&&fraction(lex[i+2])){num+=value(lex[i+2]);stop=i+2;}
+   }
+   const u=lex[stop+1],explicit=nv28SizeUnit[u]&&u!=='g'?nv28SizeUnit[u]:null;
+   // Implicit simple fractions on fittings/fasteners conventionally denote
+   // inches, but unqualified model numbers are never converted to dimensions.
+   const implicit=!modelLike&&measuring&&fraction(lex[stop])?nv28SizeUnit.pulg:null;
+   const unit=explicit||implicit;
+   if(num>0&&Number.isFinite(num)&&(unit||!modelLike&&measuring&&(lex[i-1]==='x'||u==='x'))){
+    dims.push({unit:unit?unit[0]:'medida',value:unit?num*unit[1]:num});base.push('@'+(unit?unit[0]:'medida'));i=stop+(explicit?1:0);continue;
+   }
+   base.push(n);
+  }
+  return {exact,first:lex[0],descriptive,base:base.join(' '),dims,lex};
+ }
+ // Cache only the first word of the base catalogue. Ranking uses the current
+ // name returned by the existing catalogue getter, not an outdated raw label.
+ let dupeDB=null,dupeDBLen=-1,dupeFirstIndex=new Map(),dupeTimer=0,dupeSignature='';
+ function dupeIndex(){const db=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
+  if(db===dupeDB&&db.length===dupeDBLen)return dupeFirstIndex;
+  dupeDB=db;dupeDBLen=db.length;dupeFirstIndex=new Map();
+  for(const row of db){if(!Array.isArray(row)||!RE_CODE.test(String(row[0])))continue;
+   // Only first token is indexed; avoid normalising the entire 18k catalogue on every keypress.
+   const first=nv28Plain(String(row[1]||'').trim()).match(/^[a-z0-9]+/)?.[0];if(!first)continue;
+   if(!dupeFirstIndex.has(first))dupeFirstIndex.set(first,[]);dupeFirstIndex.get(first).push(String(row[0]));
+  }
+  return dupeFirstIndex;
+ }
+ function dupeNearbyCode(a,b){
+  if(a===b||a.length<8||a.length!==b.length||!RE_CODE.test(a)||!RE_CODE.test(b)||/^(?:29|777700)/.test(a)||/^(?:29|777700)/.test(b))return false;
+  const diff=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])diff.push(i);
+  return diff.length===1||diff.length===2&&diff[1]===diff[0]+1&&a[diff[0]]===b[diff[1]]&&a[diff[1]]===b[diff[0]];
+ }
+ function dupeCandidates(name,code){
+  const profile=dupeProfile(name);if(!profile)return [];
+  const lookup=window.NAVARRO_ALTAS_CONSULTA_V3082,found=new Map();
+  const add=(raw,pending=false)=>{
+   const id=String(raw?.id||raw?.code||'');if(!RE_CODE.test(id)||id==='00000')return;
+   const current=pending?raw:lookup?.get?.(id);if(!current||!current.name)return;
+   const actualId=pending?id:String(current.id||id);if(!RE_CODE.test(actualId)||window.NAVARRO_ALTAS_V3082.equivalentCodes(code).includes(actualId))return;
+   if(found.has(actualId)&&!pending)return;
+   const other=dupeProfile(current.name);if(!other)return;
+   const same=profile.exact===other.exact;
+   // Require strictly identical family labels and comparable size slots.
+   // A different material, colour, manufacturer or model is not a duplicate.
+   const family=!same&&profile.base===other.base&&profile.dims.length>0&&profile.dims.length===other.dims.length&&profile.dims.every((x,i)=>x.unit===other.dims[i].unit);
+   if(!same&&!family)return;
+   const different=family&&profile.dims.some((x,i)=>Math.abs(x.value-other.dims[i].value)>0.000001);
+   const score=same?100:!different?90:30;
+   const nearby=dupeNearbyCode(code,actualId);
+   const reason=same?'Nombre y detalles coincidentes':different?'Otra medida de la misma familia':'Medida equivalente; verifica el artículo';
+   found.set(actualId,{id:actualId,name:String(current.name),unit:String(current.unit||''),reason:reason+(nearby?' · Código parecido':''),pending,score:score+(nearby?8:0)});
+  };
+  // Existing smart lookup includes canonical corrections/new Windows fichas.
+  const queries=new Set([name,profile.exact].map(q=>q.trim().toUpperCase()));
+  for(const q of queries)if(q.length>=3){try{for(const p of lookup?.similar?.(q)||[])add(p)}catch{}}
+  // Base catalogue candidates cover aliases such as 1/4 and 1-4, where the
+  // old substring search misses exact matches, without changing search rules.
+  for(const id of dupeIndex().get(profile.first)||[])add({id});
+  // Public additions and durable local altas have their own sources. Local
+  // queued records never become public or lose their pending identity.
+  try{for(const p of window.NAVARRO_PUBLICOS_V25?.listar?.()||[])add(p)}catch{}
+  try{const history=JSON.parse(localStorage.getItem(smart.key()+':history')||'[]');if(Array.isArray(history))for(const p of history)add(p)}catch{}
+  for(const p of queuedEntries())add({id:p.code,name:p.name,unit:p.unit},true);
+  return [...found.values()].sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'es')||a.id.localeCompare(b.id)).slice(0,4);
+ }
+ function paintDuplicateWarning(force=false){
+  clearTimeout(dupeTimer);
+  if(mask.hidden||!smart.valid()||busy){dupeBox.hidden=true;dupeSignature='';return}
+  const name=fields.name.value.trim(),code=codeField.value.trim();
+  if(name.length<3){dupeBox.hidden=true;dupeRows.replaceChildren();dupeSignature='';return}
+  const key=smart.key()+'\n'+name+'\n'+code;
+  if(!force&&dupeSignature===key)return;
+  dupeSignature=key;dupeRows.replaceChildren();let rows=[];
+  try{rows=dupeCandidates(name,code)}catch{} // Advisory reads are never a prerequisite to save.
+  dupeBox.hidden=!rows.length;if(!rows.length)return;
+  dupeTitle.textContent='⚠ Fichas para revisar ('+rows.length+')';
+  dupeBox.open=!mobileAlta()||mask.dataset.altaStep==='name';
+  for(const row of rows){
+   const line=document.createElement('div');line.className='nv3316-match';const title=document.createElement('strong');title.textContent=row.name;
+   const info=document.createElement('small');info.textContent=row.reason+' · '+row.id+(row.unit?' · '+row.unit:'')+(row.pending?' · Guardado local, pendiente de sincronizar':'');
+   line.append(title,info);
+   if(!row.pending&&typeof window.NAVARRO_MOSTRAR_ALTA_V3096==='function'){
+    const go=document.createElement('button');go.type='button';go.textContent='Consultar ficha';go.addEventListener('click',()=>{if(busy||!smart.valid()||mask.hidden)return;if(!smart.persist()){status('No se pudo conservar el borrador. No se abrió otra ficha.');return}close();window.NAVARRO_MOSTRAR_ALTA_V3096(row.id)});line.append(go);
+   }
+   dupeRows.append(line);
+  }
+ }
+ function scheduleDuplicateWarning(){clearTimeout(dupeTimer);if(mask.hidden||!smart.valid())return;if(dupeSignature&&dupeSignature!==smart.key()+'\n'+fields.name.value.trim()+'\n'+codeField.value.trim()){dupeBox.hidden=true;dupeRows.replaceChildren();dupeSignature='';}dupeTimer=setTimeout(()=>paintDuplicateWarning(),180)}
+ for(const field of [fields.name,codeField])field.addEventListener('input',scheduleDuplicateWarning);
+ fields.name.addEventListener('compositionend',scheduleDuplicateWarning);
+ fields.name.addEventListener('blur',()=>paintDuplicateWarning());
+ form.addEventListener('reset',()=>{clearTimeout(dupeTimer);dupeSignature='';dupeBox.hidden=true;dupeRows.replaceChildren()});
+ for(const event of ['navarro:catalogo-altas-v3083','navarro:altas-publicas-v3096','navarro:altas-locales-v3310'])window.addEventListener(event,()=>{dupeSignature='';scheduleDuplicateWarning()});
+
  const costField=form.querySelector('details input[type="number"]'),costLabel=costField.closest('label'),privateDetails=costField.closest('details');
  const titles={code:'Introducir código',name:'Nombre del producto',cost:'Precio de compra',price:'Precio de venta',stock:'Stock o existencia',photo:'Fotografía del producto'};
  const stages=Object.keys(titles),inputs={code:codeField,name:fields.name,cost:costField,price:fields.price,stock:fields.stock};
@@ -910,7 +1049,7 @@
  '#nv3121-alta-progress i.active{background:#176a45}'
  ].join('');document.head.appendChild(styleStep);
  function setAltaStep(step){
-  if(!mobileAlta()){delete mask.dataset.altaStep;title.textContent='＋ Registro inteligente de productos';return}
+  if(!mobileAlta()){delete mask.dataset.altaStep;title.textContent='＋ Registro inteligente de productos';scheduleDuplicateWarning();return}
   if(!stages.includes(step))step='code';
   if(mask.dataset.altaStep!==step)clearApproval();
   mask.dataset.altaStep=step;
@@ -921,7 +1060,7 @@
   [...progress.querySelectorAll('i')].forEach((bar,j)=>bar.classList.toggle('active',j<=i));
   continueAlta.textContent=step==='photo'?'Guardar producto':'Continuar →';
   duplicateAlta.disabled=step!=='photo';
-  if(step==='name')uppercaseName();
+  if(step==='name'){uppercaseName();dupeBox.open=true;scheduleDuplicateWarning();}else if(step==='code'){dupeBox.hidden=true;dupeSignature='';}else dupeBox.open=false;
   skipAlta.hidden=step!=='cost'&&step!=='photo';
   skipAlta.textContent=step==='photo'?'Omitir foto y guardar':'Omitir';
   backAlta.hidden=i===0;
@@ -1199,6 +1338,7 @@
   const error=checkAlta(step);
   if(error){smart.refresh();status(error);inputs[step]?.focus();return}
   if(step==='name'){
+   paintDuplicateWarning(true);
    assignSuggestedCategory(fields.name.value.trim());
    if(!['pieza','metro','kilo','litro'].includes(fields.unit.value))fields.unit.value='pieza';
   }
