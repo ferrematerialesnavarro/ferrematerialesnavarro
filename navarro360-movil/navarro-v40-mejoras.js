@@ -8,7 +8,7 @@ const validCode=id=>/^\d{5,30}$/.test(id)&&!['00000','7777000010'].includes(id);
 const validRev=r=>typeof r==='string'&&/^[a-f0-9]{64}$/.test(r);
 let loadingShared=null,sharedReady=false,writing=false,lastError='',lastSuccess='',syncing=false,localReady=false;
 let syncButton=null,syncStatus=null;
-function updateStatus(){if(!syncButton)return;const ctx=credentials(),auth=!!ctx,queued=auth?[...pendingPhotos.values()].filter(p=>p.key===qKey(ctx,p.id)):[],pending=[...photos.keys()].filter(id=>validCode(id)&&!shared.has(id)&&!window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id)?.uid);syncButton.hidden=!auth;syncStatus.hidden=!auth&&!window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.();syncButton.disabled=syncing||writing||!localReady;syncButton.textContent='Sincronizar fotos guardadas'+(pending.length?' ('+pending.length+')':'');syncStatus.textContent=queued.length?(queued.length+' foto(s) guardadas en este dispositivo · '+(queued.some(x=>x.conflict)?'Revisa las fichas con cambios de otra caja.':photoQueueNotice||'Pendientes de compartir automáticamente.')):!auth?'Fotos: caja pendiente de reconocimiento. Comprueba el estado de conexión.':syncing?'Compartiendo fotografías…':lastError?'Fotos: '+lastError:!localReady?'Consultando fotos de este equipo…':sharedReady?'Fotos compartidas: '+shared.size+' · '+pending.length+' locales pendientes':'Fotos compartidas: pendiente de comprobar';}
+function updateStatus(){if(!syncButton)return;const ctx=credentials(),auth=!!ctx,owned=ownPhotoRows(ctx),queued=owned.filter(p=>!p.confirmed),pending=[...photos.keys()].filter(id=>validCode(id)&&!shared.has(id)&&!window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id)?.uid);syncButton.hidden=!auth;syncStatus.hidden=!auth&&!window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.();syncButton.disabled=syncing||writing||!localReady||!pendingReady;syncButton.textContent='Sincronizar fotos guardadas'+(pending.length?' ('+pending.length+')':'');syncStatus.textContent=queued.length?(queued.length+' foto(s) guardadas en este dispositivo · '+(queued.some(x=>x.conflict)?'Revisa las fichas con cambios de otra caja.':photoQueueNotice||'Pendientes de compartir automáticamente.')):!auth?'Fotos: caja pendiente de reconocimiento. Comprueba el estado de conexión.':syncing?'Compartiendo fotografías…':lastError?'Fotos: '+lastError:!localReady?'Consultando fotos de este equipo…':sharedReady?'Fotos compartidas: '+shared.size+' · '+pending.length+' locales pendientes':'Fotos compartidas: pendiente de comprobar';}
 const CAM_BOXES=new Set(['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS']);
 function credentials(){
  try{
@@ -36,10 +36,11 @@ try{acceptShared(JSON.parse(localStorage.getItem(CACHE)||'[]'))}catch{}
 const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
 function db(){return new Promise((ok,no)=>{const r=indexedDB.open('navarro360-fotos-personales-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('photos');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function toast(s){const node=document.getElementById('toast');if(node){node.textContent=s;node.classList.add('show');setTimeout(()=>node.classList.remove('show'),3200)}else console.info(s)}
-async function bootPhotos(){try{const d=await db();await new Promise(done=>{const tx=d.transaction('photos');const r=tx.objectStore('photos').openCursor();r.onsuccess=()=>{const c=r.result;if(c){if(c.value instanceof Blob)photos.set(String(c.key),URL.createObjectURL(c.value));c.continue()}};tx.oncomplete=done;tx.onerror=done});d.close();syncCards()}catch(e){console.warn('NAVARRO 360: fotos locales no disponibles',e);lastError='No se pudieron leer las fotos locales.'}finally{localReady=true;updateStatus()}}
+async function bootPhotos(){try{const d=await db();await new Promise((done,fail)=>{const tx=d.transaction('photos');const r=tx.objectStore('photos').openCursor();r.onsuccess=()=>{const c=r.result;if(c){if(c.value instanceof Blob&&!photos.has(String(c.key)))photos.set(String(c.key),URL.createObjectURL(c.value));c.continue()}};tx.oncomplete=done;tx.onerror=()=>fail(tx.error);tx.onabort=()=>fail(tx.error||Error('Lectura cancelada'))});d.close();localReady=true;syncCards()}catch(e){console.warn('NAVARRO 360: fotos locales no disponibles',e);lastError='No se pudieron leer las fotos locales.'}finally{updateStatus();refreshPhotoMissing(true)}}
 
-const pendingPhotos=new Map(),pendingPreview=new Map();
+const pendingPhotos=new Map(),confirmedPhotos=new Map(),pendingPreview=new Map();
 let photoQueueRunning=false,photoQueueTimer=0,photoQueueAgain=false,photoQueueNotice='';
+let pendingReady=false,pendingReadError=false,pendingLoad=null,queueRevision=0;
 const qKey=(c,id)=>JSON.stringify([c.box,c.d.deviceId,id]);
 const typed=blob=>blob instanceof Blob&&blob.type==='image/jpeg'&&blob.size>0&&blob.size<=360000;
 function sameBytes(a,b){if(a.byteLength!==b.byteLength)return false;const x=new Uint8Array(a),y=new Uint8Array(b);return x.every((v,i)=>v===y[i]);}
@@ -49,6 +50,10 @@ function queueDb(){return new Promise((resolve,reject)=>{
  req.onupgradeneeded=()=>req.result.createObjectStore('photos',{keyPath:'key'});
  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||Error('No se pudo abrir el respaldo de fotos.'));
 });}
+async function archiveDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open('navarro360-fotos-confirmadas-v3314',1);req.onupgradeneeded=()=>req.result.createObjectStore('photos',{keyPath:'key'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||Error('No se pudo abrir el respaldo confirmado.'))})}
+async function readArchive(){const d=await archiveDb();try{return await new Promise((ok,no)=>{const r=d.transaction('photos').objectStore('photos').getAll();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}finally{d.close()}}
+async function saveArchive(entry){const d=await archiveDb();try{await new Promise((ok,no)=>{const tx=d.transaction('photos','readwrite');tx.objectStore('photos').put(entry);tx.oncomplete=ok;tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error||Error('Respaldo cancelado'))});queueRevision++;confirmedPhotos.set(entry.key,entry)}finally{d.close()}}
+function storedPhoto(c,id){const key=qKey(c,id);return pendingPhotos.get(key)||confirmedPhotos.get(key)}
 async function readQueue(){
  const d=await queueDb();
  try{return await new Promise((ok,no)=>{const rq=d.transaction('photos').objectStore('photos').getAll();rq.onsuccess=()=>ok(rq.result);rq.onerror=()=>no(rq.error);});}
@@ -58,25 +63,34 @@ async function writeQueue(entry,prior=null){
  const d=await queueDb();
  try{return await new Promise((ok,no)=>{
   const tx=d.transaction('photos','readwrite'),table=tx.objectStore('photos');let changed=false;
-  tx.oncomplete=()=>ok(changed);tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error||Error('Respaldo cancelado.'));
+  tx.oncomplete=()=>{if(changed)queueRevision++;ok(changed)};tx.onerror=()=>no(tx.error);tx.onabort=()=>no(tx.error||Error('Respaldo cancelado.'));
   if(!prior){table.put(entry);changed=true;return;}
   const rq=table.get(prior.key);rq.onsuccess=()=>{if(rq.result?.requestId!==prior.requestId)return;if(entry)table.put(entry);else table.delete(prior.key);changed=true;};
  });}finally{d.close();}
 }
 function previewPending(c,id){
  if(!c)return '';
- const key=qKey(c,id),entry=pendingPhotos.get(key),old=pendingPreview.get(key);
+ const key=qKey(c,id),entry=storedPhoto(c,id),old=pendingPreview.get(key);
  if(!entry||!typed(entry.blob))return '';
  if(old?.blob===entry.blob||old?.requestId===entry.requestId)return old?.url||'';
  if(old)URL.revokeObjectURL(old.url);
  const url=URL.createObjectURL(entry.blob);pendingPreview.set(key,{requestId:entry.requestId,blob:entry.blob,url});return url;
 }
 async function loadPending(){
- const rows=await readQueue();
- pendingPhotos.clear();
- for(const r of rows){if(r&&typeof r.key==='string'&&validCode(r.id)&&typed(r.blob))pendingPhotos.set(r.key,r);}
- for(const [key,p] of pendingPreview){if(pendingPhotos.get(key)?.requestId!==p.requestId){URL.revokeObjectURL(p.url);pendingPreview.delete(key);}}
+ if(pendingLoad)return pendingLoad;
+ pendingLoad=(async()=>{try{
+  let rows,archive,revision;do{revision=queueRevision;[rows,archive]=await Promise.all([readQueue(),readArchive()])}while(revision!==queueRevision);
+  const next=new Map();for(const row of rows){if(row&&typeof row.key==='string'&&validCode(row.id)&&typed(row.blob))next.set(row.key,row)}
+  // Replace only after a complete, consistent read. Never remove a saved photo because a read failed.
+  pendingPhotos.clear();for(const [k,v] of next)pendingPhotos.set(k,v);confirmedPhotos.clear();for(const v of archive){if(v&&typeof v.key==='string'&&validCode(v.id)&&typed(v.blob)&&v.confirmed===true)confirmedPhotos.set(v.key,v)}
+  for(const [key,preview] of pendingPreview){if((pendingPhotos.get(key)||confirmedPhotos.get(key))?.requestId!==preview.requestId){URL.revokeObjectURL(preview.url);pendingPreview.delete(key)}}
+  pendingReady=true;pendingReadError=false;
+ }catch(e){pendingReadError=true;throw e}finally{refreshPhotoMissing(true);updateStatus()}})().finally(()=>{pendingLoad=null});
+ return pendingLoad;
 }
+function allPhotoRows(){return [...new Map([...confirmedPhotos,...pendingPhotos]).values()]}
+function ownPhotoRows(c){return c?allPhotoRows().filter(p=>p.key===qKey(c,p.id)):[]}
+function otherLocalPhotoCount(c){return c?allPhotoRows().filter(p=>p.key!==qKey(c,p.id)).length:0}
 async function backUpPending(s,blob,active){
  const c=credentials();if(!c||!active()||!typed(blob))throw Error('No se pudo preparar una foto válida para esta caja.');
  const official=!!s.official;
@@ -105,7 +119,7 @@ async function sendPendingPhotos(){
  try{
   await loadPending();
   for(const entry of [...pendingPhotos.values()]){
-   if(entry.key!==qKey(c,entry.id)||entry.conflict)continue;
+   if(entry.key!==qKey(c,entry.id)||entry.conflict||entry.confirmed)continue;
    if(!owner()||document.hidden||navigator.onLine===false)break;
    const active=()=>owner()&&pendingPhotos.get(entry.key)?.requestId===entry.requestId;
    if(!active())continue;
@@ -121,6 +135,9 @@ async function sendPendingPhotos(){
      const result=await save(entry.id,entry.blob,entry.version,active);
      if(!result.published)publishPending++;
     }else await sendPhoto(entry.id,entry.blob,false,{base:entry.rev,active});
+    // Keep actual image after acknowledgment, along with its original identity; confirmed backups never replay.
+    const confirmed={...entry,confirmed:true,confirmedAt:new Date().toISOString(),confirmedRev:shared.get(entry.id)||null};
+    await saveArchive(confirmed);
     if(await writeQueue(null,entry))done++;
     await loadPending();
    }catch(err){
@@ -346,7 +363,7 @@ function bindNativeChooser(chooser){
   void savePhotoChoice(s,()=>compress(file));
  });
 }
-function syncCards(){const host=document.getElementById('products');if(!host)return;const ctx=credentials(),authorized=!!ctx;lastCameraAccess=authorized;for(const card of host.querySelectorAll('article[data-card]')){const id=card.getAttribute('data-card'),visual=card.querySelector('.product-visual');if(!validCode(id)||!visual)continue;const official=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id);const isNew=!!official?.uid;const local=photos.get(id);const remote=isNew?'':sharedPhoto(id);const staged=previewPending(ctx,id);const saved=staged||(isNew?null:(remote||local));if(staged)card.dataset.nvPhotoPending='true';else delete card.dataset.nvPhotoPending;const sprite=visual.querySelector('.product-sprite');let img=visual.querySelector('.nav-v40-photo');if(saved){if(!img){img=document.createElement('img');img.className='nav-v40-photo';img.alt='Fotografía del producto';visual.prepend(img)}if(img.src!==saved)img.src=saved}else if(img)img.remove();let btn=visual.querySelector('.nav-v40-camera');let share=card.querySelector('[data-nv3141-share]');if(authorized&&!staged&&local&&(!remote||isNew)){if(!share){share=document.createElement('button');share.type='button';share.dataset.nv3141Share=id;share.textContent=isNew?'Recuperar foto guardada':'Compartir foto guardada';share.style.cssText='border:1px solid #b6d2bd;background:#eff8f1;color:#176a45;border-radius:8px;padding:7px;font:700 12px system-ui;margin:4px';(card.querySelector('.product-info')||card).append(share)}}else if(share)share.remove();if(!authorized){if(btn)btn.remove();continue}if(!btn){btn=document.createElement('button');btn.type='button';btn.className='nav-v40-camera';visual.append(btn)}if(btn.textContent!=='📷')btn.textContent='📷';btn.title=staged?(pendingPhotos.get(qKey(ctx,id))?.conflict?'Foto guardada aquí: otra caja modificó la ficha':'Foto pendiente de sincronizar'):(saved||isNew?'Cambiar fotografía oficial':'Tomar o elegir fotografía compartida');btn.setAttribute('aria-label',btn.title);btn.dataset.id=id;btn.dataset.mode=isNew?'official':'add'}
+function syncCards(){const host=document.getElementById('products');if(!host)return;const ctx=credentials(),authorized=!!ctx;lastCameraAccess=authorized;for(const card of host.querySelectorAll('article[data-card]')){const id=card.getAttribute('data-card'),visual=card.querySelector('.product-visual');if(!validCode(id)||!visual)continue;const official=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id);const isNew=!!official?.uid;const local=photos.get(id);const remote=isNew?'':sharedPhoto(id);const entry=ctx&&storedPhoto(ctx,id),backup=previewPending(ctx,id),staged=entry&&!entry.confirmed?backup:'',confirmed=entry?.confirmed&&(!sharedReady||(!isNew&&entry.confirmedRev===shared.get(id))||(isNew&&!official?.photo))?backup:'';const saved=staged||confirmed||(isNew?null:((sharedReady?remote:local)||local||remote));if(staged)card.dataset.nvPhotoPending='true';else delete card.dataset.nvPhotoPending;const sprite=visual.querySelector('.product-sprite');let img=visual.querySelector('.nav-v40-photo');if(saved){if(!img){img=document.createElement('img');img.className='nav-v40-photo';img.alt='Fotografía del producto';visual.prepend(img)}if(img.src!==saved)img.src=saved}else if(img)img.remove();let btn=visual.querySelector('.nav-v40-camera');let share=card.querySelector('[data-nv3141-share]');if(authorized&&!staged&&local&&(!remote||isNew)){if(!share){share=document.createElement('button');share.type='button';share.dataset.nv3141Share=id;share.textContent=isNew?'Recuperar foto guardada':'Compartir foto guardada';share.style.cssText='border:1px solid #b6d2bd;background:#eff8f1;color:#176a45;border-radius:8px;padding:7px;font:700 12px system-ui;margin:4px';(card.querySelector('.product-info')||card).append(share)}}else if(share)share.remove();if(!authorized){if(btn)btn.remove();continue}if(!btn){btn=document.createElement('button');btn.type='button';btn.className='nav-v40-camera';visual.append(btn)}if(btn.textContent!=='📷')btn.textContent='📷';btn.title=staged?(pendingPhotos.get(qKey(ctx,id))?.conflict?'Foto guardada aquí: otra caja modificó la ficha':'Foto pendiente de sincronizar'):(saved||isNew?'Cambiar fotografía oficial':'Tomar o elegir fotografía compartida');btn.setAttribute('aria-label',btn.title);btn.dataset.id=id;btn.dataset.mode=isNew?'official':'add'}
 updateStatus();refreshPhotoMissing()}
 function updateCameraAccess(){if(lastCameraAccess!==!!credentials())syncCards();else updateStatus();refreshPhotoMissing()}
 document.addEventListener('click',e=>{const share=e.target.closest('[data-nv3141-share]');if(share){e.preventDefault();e.stopImmediatePropagation();if(!credentials()||writing||share.disabled)return;share.disabled=true;void(async()=>{try{const id=share.dataset.nv3141Share,blob=await readLocal(id);if(!(blob instanceof Blob))throw Error('No se encontró la fotografía local.');if(window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id)?.uid){if(!window.NAVARRO_EDITOR_V25?.recuperarFoto?.(id,blob))throw Error('No se pudo abrir el editor de fotos.');return}await sendPhoto(id,blob,true);toast('✓ Fotografía compartida para todas las cajas.')}catch(e){alert(e.message)}finally{share.disabled=false}})();return}const b=e.target.closest('.nav-v40-camera');if(b){e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();if(!openCardPhoto(b)&&credentials())toast('No se pudo abrir la foto de esta ficha.');return}},true);
@@ -371,12 +388,12 @@ const missingPhotoKnownNow=new Set();
 const pendingNormalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
 function photoAlreadyAssigned(id,ctx){
  const official=window.NAVARRO_NUEVOS_PRODUCTOS_V23?.get?.(id);
- return !!(shared.has(id)||photos.has(id)||(ctx&&pendingPhotos.has(qKey(ctx,id)))||
+ return !!(shared.has(id)||photos.has(id)||(ctx&&storedPhoto(ctx,id))||
   official?.photo||window.NAVARRO_ATLAS?.byCode?.[id]||window.NAVARRO_FOTOS_PAGINA?.[id]||
   window.NAVARRO_FOTOS_PLOMERIA_V47?.[id]||window.NAVARRO_FOTOS_TRUPER_V48?.[id]);
 }
 function availableMissingPhoto(id,ctx){
- if(!ctx||!validCode(id)||photoAlreadyAssigned(id,ctx)||window.NAVARRO_CATALOGO_ACTIVO_V1?.inactive?.(id))return false;
+ if(!localReady||!pendingReady||pendingReadError||!ctx||!validCode(id)||photoAlreadyAssigned(id,ctx)||window.NAVARRO_CATALOGO_ACTIVO_V1?.inactive?.(id))return false;
  const p=window.NAVARRO_COTIZAR_DATOS_V3101?.get?.(id);
  if(p&&String(p.id)===id&&(p.photo||p.img))missingPhotoKnownNow.add(id);
  return !!p&&String(p.id)===id&&!p.photo&&!p.img;
@@ -387,6 +404,7 @@ function missingRowsNow(ctx){
  return missingPhotoSeed.flatMap(([id,name])=>{
   if(missingPhotoKnownNow.has(id)||photoAlreadyAssigned(id,ctx)||window.NAVARRO_CATALOGO_ACTIVO_V1?.inactive?.(id))return [];
   const current=c.get(id);if(!current||String(current.id)!==id)return [];
+  const data=window.NAVARRO_COTIZAR_DATOS_V3101?.get?.(id);if(current.photo||current.img||data?.photo||data?.img)return [];
   return [[id,current.name||name]];
  });
 }
@@ -397,18 +415,22 @@ function refreshPhotoMissing(force=false){
  missingPhotoButton.hidden=!ctx;
  if(!ctx){closeMissingPhotos();return}
  if(!missingPhotoPanel||missingPhotoPanel.hidden)return;
+ if(!localReady||!pendingReady||pendingReadError){missingPhotoRows=[];missingPhotoState='';renderMissingPhotos();return}
  const next=missingRowsNow(ctx);
- const signature=next.map(x=>x[0]+':'+x[1]).join('|');
+ const signature=[...ownPhotoRows(ctx).map(x=>x.id+':'+(x.confirmed?'✓':'…')),sharedReady,photos.size,otherLocalPhotoCount(ctx),...next.map(x=>x[0]+':'+x[1])].join('|');
  if(!force&&signature===missingPhotoState)return;
  missingPhotoState=signature;missingPhotoRows=next;
  renderMissingPhotos();
 }
 function renderMissingPhotos(){
  if(!missingPhotoPanel||missingPhotoPanel.hidden||!credentials())return;
+ const ctx=credentials(),own=ownPhotoRows(ctx),saved=new Set([...photos.keys(),...own.map(x=>x.id)]),info=missingPhotoPanel.querySelector('[data-pending-info]');
+ const available=localReady&&pendingReady&&!pendingReadError;
+ info.textContent=available?('Fotos guardadas aquí: '+saved.size+' · '+own.filter(x=>!x.confirmed).length+' pendientes de sincronizar · '+own.filter(x=>x.confirmed).length+' respaldos confirmados. '+(sharedReady?'Servidor confirmado.':'Windows no confirmado: lista provisional. No repitas fotos ya guardadas.')+(otherLocalPhotoCount(ctx)?' Hay '+otherLocalPhotoCount(ctx)+' respaldos de otra vinculación; se conservan.':'')):'Comprobando respaldo del dispositivo. '+(pendingReadError?'No se pudo leer; reintenta sin borrar datos.':'Espera antes de volver a tomar fotos.');
  const q=pendingNormalize(missingPhotoPanel.querySelector('[data-pending-search]').value).trim();
  const group=missingPhotoPanel.querySelector('[data-pending-family]').value;
  const rows=missingPhotoRows.filter(([id,name])=> (!group||pendingNormalize(name).split(' ')[0]===group)&&(!q||pendingNormalize(name+' '+id).includes(q)));
- missingPhotoPanel.querySelector('[data-pending-count]').textContent=missingPhotoRows.length+' por revisar · '+rows.length+' en esta selección';
+ missingPhotoPanel.querySelector('[data-pending-count]').textContent=available?missingPhotoRows.length+' por revisar · '+rows.length+' en esta selección':'Verificando fotos guardadas…';
  const root=missingPhotoPanel.querySelector('[data-pending-items]'),frag=document.createDocumentFragment();
  for(const [id,name] of rows.slice(0,missingPhotoLimit)){
   const row=document.createElement('article');row.className='nav-missing-photo-row';
@@ -418,7 +440,7 @@ function renderMissingPhotos(){
   row.append(info,b);frag.append(row);
  }
  root.replaceChildren(frag);
- const none=missingPhotoPanel.querySelector('[data-pending-empty]');none.hidden=!!rows.length;none.textContent='No hay fichas pendientes en esta selección.';
+ const none=missingPhotoPanel.querySelector('[data-pending-empty]');none.hidden=!available||!!rows.length;none.textContent='No hay fichas pendientes en esta selección.';
  missingPhotoPanel.querySelector('[data-pending-more]').hidden=rows.length<=missingPhotoLimit;
 }
 function initPhotoMissing(){
@@ -441,18 +463,19 @@ function initPhotoMissing(){
 `;document.head.append(css);
  const launch=document.createElement('button');launch.id='nav-missing-photo-launch';launch.type='button';launch.hidden=true;launch.textContent='📷 Fotos pendientes';syncButton.after(launch);missingPhotoButton=launch;
  const panel=document.createElement('div');panel.id='nav-missing-photo-panel';panel.hidden=true;
- panel.innerHTML='<section role="dialog" aria-labelledby="nav-missing-photo-title"><div class="nav-missing-photo-head"><div class="nav-missing-photo-title"><h2 id="nav-missing-photo-title">Fotos pendientes</h2><button type="button" data-pending-close>Cerrar</button></div><p>Elige una ficha y usa la misma cámara, galería o buscador de fotos. Las fichas con una imagen guardada salen de la lista.</p><input type="search" data-pending-search placeholder="Nombre o código" aria-label="Buscar en fotos pendientes"><select data-pending-family aria-label="Familia"><option value="">Todas las familias</option></select><p data-pending-count role="status"></p></div><div data-pending-items></div><p data-pending-empty hidden></p><button type="button" data-pending-more hidden>Ver más</button><p><small>Una foto guardada sin conexión permanece pendiente de sincronizar desde el sistema de fotos habitual.</small></p></section>';
+ panel.innerHTML='<section role="dialog" aria-labelledby="nav-missing-photo-title"><div class="nav-missing-photo-head"><div class="nav-missing-photo-title"><h2 id="nav-missing-photo-title">Fotos pendientes</h2><button type="button" data-pending-close>Cerrar</button></div><p>Elige una ficha y usa la misma cámara, galería o buscador de fotos. Las fichas con una imagen guardada salen de la lista.</p><input type="search" data-pending-search placeholder="Nombre o código" aria-label="Buscar en fotos pendientes"><select data-pending-family aria-label="Familia"><option value="">Todas las familias</option></select><p data-pending-info role="status"></p><button type="button" data-pending-recheck>Comprobar fotos guardadas</button><p data-pending-count role="status"></p></div><div data-pending-items></div><p data-pending-empty hidden></p><button type="button" data-pending-more hidden>Ver más</button><p><small>Una foto guardada sin conexión permanece pendiente de sincronizar desde el sistema de fotos habitual.</small></p></section>';
  document.body.append(panel);missingPhotoPanel=panel;
  const group=panel.querySelector('[data-pending-family]'),names=[...new Set(missingPhotoSeed.map(x=>pendingNormalize(x[1]).split(' ')[0]))].sort((a,b)=>a.localeCompare(b,'es-MX'));
  for(const name of names){const o=document.createElement('option');o.value=name;o.textContent=name;group.append(o)}
  launch.addEventListener('click',()=>{
   if(!credentials())return;
-  missingPhotoLimit=60;missingPhotoPanel.hidden=false;refreshPhotoMissing(true);
+  missingPhotoLimit=60;missingPhotoPanel.hidden=false;refreshPhotoMissing(true);void loadPending().then(()=>syncCards()).catch(()=>{});
  });
  panel.querySelector('[data-pending-search]').addEventListener('input',()=>{missingPhotoLimit=60;renderMissingPhotos()});
  group.addEventListener('change',()=>{missingPhotoLimit=60;renderMissingPhotos()});
  panel.addEventListener('click',e=>{
   if(e.target===panel||e.target.closest('[data-pending-close]')){closeMissingPhotos();return}
+  if(e.target.closest('[data-pending-recheck]')){void Promise.allSettled([bootPhotos(),loadPending(),refreshShared()]).then(()=>refreshPhotoMissing(true));return}
   if(e.target.closest('[data-pending-more]')){missingPhotoLimit+=60;renderMissingPhotos();return}
   const b=e.target.closest('.nav-missing-photo-add');if(!b)return;
   const c=credentials(),id=b.dataset.id;
@@ -467,10 +490,10 @@ function initPhotoMissing(){
 
 function init(){const style=document.createElement('style');style.textContent='.nav-v40-camera{position:absolute;right:7px;top:7px;z-index:9;border:1px solid #cbd8e8;background:white;border-radius:9px;width:38px;height:38px;font-size:20px;cursor:pointer}.nav-v40-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:5;pointer-events:none}.product-visual:has(.nav-v40-photo) .product-cat{z-index:6;position:relative}.product-visual{position:relative}';document.head.append(style);syncButton=document.createElement('button');syncButton.type='button';syncButton.hidden=true;syncButton.style.cssText='margin:8px 4px;padding:10px;border:1px solid #b6d2bd;background:#eff8f1;color:#176a45;border-radius:9px;font:700 13px system-ui';syncStatus=document.createElement('p');syncStatus.hidden=true;syncStatus.style.cssText='margin:4px;font:12px system-ui;color:#526857';const anchor=document.getElementById('nv3106-diagnostico')||document.getElementById('filters');if(anchor)anchor.after(syncButton,syncStatus);else document.body.append(syncButton,syncStatus);syncButton.onclick=()=>void syncLocalPhotos();initPhotoMissing();const cards=document.getElementById('products');if(cards)new MutationObserver(()=>{syncCards()}).observe(cards,{childList:true});syncCards();bootPhotos();void loadPending().then(()=>{syncCards();schedulePhotoQueue()}).catch(()=>{});void refreshShared();window.addEventListener('navarro:catalogo-altas-v3083',syncCards);window.addEventListener('navarro:stock-refresh',syncCards);
 window.addEventListener('navarro:puente-estado',updateCameraAccess);window.addEventListener('storage',updateCameraAccess);
-window.addEventListener('online',()=>{updateCameraAccess();void refreshShared();schedulePhotoQueue()});window.addEventListener('pageshow',()=>{updateCameraAccess();void refreshShared();schedulePhotoQueue()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCameraAccess();void refreshShared();schedulePhotoQueue()}});
+window.addEventListener('online',()=>{updateCameraAccess();void refreshShared();schedulePhotoQueue()});window.addEventListener('pageshow',()=>{updateCameraAccess();void loadPending().then(syncCards).catch(()=>{});void refreshShared();schedulePhotoQueue()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCameraAccess();void loadPending().then(syncCards).catch(()=>{});void refreshShared();schedulePhotoQueue()}});
 setInterval(()=>{if(!document.hidden)updateCameraAccess()},2200);
 setInterval(()=>{if(!document.hidden&&navigator.onLine!==false){void refreshShared();schedulePhotoQueue()}},15000)}
-window.NAVARRO_FOTOS_COMPARTIDAS_V3141=Object.freeze({get:sharedPhoto,recargar:refreshShared,cajaFoto:()=>credentials()?.box||null,estado:()=>({listo:sharedReady,total:shared.size,locales:photos.size,error:lastError,ultimaConsulta:lastSuccess,build:3143})});
+window.NAVARRO_FOTOS_COMPARTIDAS_V3141=Object.freeze({get:sharedPhoto,recargar:refreshShared,cajaFoto:()=>credentials()?.box||null,estado:()=>({listo:sharedReady,total:shared.size,locales:photos.size,guardadas:ownPhotoRows(credentials()).length,pendientes:ownPhotoRows(credentials()).filter(p=>!p.confirmed).length,respaldosConfirmados:ownPhotoRows(credentials()).filter(p=>p.confirmed).length,localListo:localReady&&pendingReady&&!pendingReadError,error:lastError,ultimaConsulta:lastSuccess,build:3143})});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
