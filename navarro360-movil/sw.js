@@ -5,7 +5,7 @@ self.addEventListener('sync',event=>{
  if(event.tag!==self.NAVARRO_PEDIDOS_COLA.syncTag)return;
  event.waitUntil(self.NAVARRO_PEDIDOS_COLA.flush(true).then(({pending})=>{if(pending)throw Error('Quedan pedidos por registrar.');}));
 });
-const BUILD=3302;
+const BUILD=3303;
 const PREFIX='navarro360-fullstore-',VERSION=PREFIX+'v'+BUILD+'-offline-folios',EXTRAS=VERSION+'-extras';
 const BASE=new URL('./',self.location.href),INDEX=new URL('index.html',BASE).href,OFFLINE=new URL('offline.html',BASE).href;
 const PUBLIC=new URL('altas-publicas-v25/catalogo.json',BASE).href;
