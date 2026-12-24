@@ -18,6 +18,9 @@ function parse(link){
 function pending(){
  for(const k of Object.keys(localStorage)){
   if(k===PENDING)continue;
+  // A change of box/device strands the scoped, durable offline journals.
+  if(/^navarro-altas-v3082:[^:]+:[^:]+:(?:alta-local-v3309:|alta-pendiente-v3207:|private-pending:|draft$)/.test(k)||
+     /^(?:navarro-v3154-stock-borrador:|navarro-inhabilitar-pendiente-v3298:|navarro-v3152-conteo-pendiente:|navarro-fotos-pendientes:)/.test(k))return true;
   if(/^(?:navarro-v3145-venta-offline:|navarro-report-pending:|navarro-revision-pendiente:|navarro-v303-folio-ack:|navarro-recuperador-v3044-pendiente:|navarro-decision-precios-v3039:)/.test(k)||k==='navarro-v3066-impresion-aceptada'||k==='navarro-pedido-invitado-pendiente'||k==='navarro_cart_v1'&&Object.keys(read(k)||{}).length)return true;
   if(/^navarro-v303-(?:folio|borrador)-pendiente:/.test(k)){const p=read(k);if(p?.job&&!p.done&&!p.saved)return true;}
  }
@@ -93,7 +96,7 @@ function launch(link,skipSafariGuide=false){
   try{
    let old=read(PENDING);
    if(old&&(old.box!==name||old.url!==invite.url||old.code!==invite.code))throw Error('Hay una vinculación iniciada. Continúa con el mismo nombre y enlace.');
-   if(!old&&pending())throw Error('Hay una venta, folio o reporte pendiente en este dispositivo. Cierra esa operación antes de vincularlo. No se borró nada.');
+   if(!old&&pending())throw Error('Hay datos pendientes de sincronizar en este dispositivo (venta, alta o ajuste). Conserva la caja original hasta sincronizarlos. No se borró nada.');
    let d=old?.device||read(DEVICE);
    if(!uuid(d?.deviceId)||!token(d?.deviceToken))d=newDevice();
    old={box:name,url:invite.url,code:invite.code,device:d};put(PENDING,old);

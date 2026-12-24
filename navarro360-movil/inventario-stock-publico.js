@@ -203,13 +203,16 @@
    if(editable){el.dataset.nv3136Editable='1';el.setAttribute('role','button');el.tabIndex=0;el.title='Toca para ajustar existencia';el.setAttribute('aria-label','Ajustar existencia del producto '+el.dataset.inventoryCode)}
    else if(el.dataset.nv3136Editable){delete el.dataset.nv3136Editable;el.removeAttribute('role');el.removeAttribute('tabindex');el.removeAttribute('title');el.removeAttribute('aria-label')}
    const p=read(el.dataset.inventoryCode);
-   const value=p.stock===null?'Por confirmar':p.stock.toLocaleString('es-MX',{maximumFractionDigits:6});
+   const localQty=Number(pending[el.dataset.inventoryCode]||0),transport=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
+   const estimated=p.stock!==null&&localQty>0&&(navigator.onLine===false||transport?.estado==='sin-respuesta'||!transport?.confirmado);
+   // Display only: the private reference used by the CAS stock adjustment remains unchanged.
+   const shown=estimated?Math.max(0,Math.round((p.stock-localQty)*1000)/1000):p.stock;
+   const value=shown===null?'Por confirmar':shown.toLocaleString('es-MX',{maximumFractionDigits:6});
    const date=p.stock===null?'':p.at&&Number.isFinite(Date.parse(p.at))?new Date(p.at).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City'}):STOCK_DATE;
    let draft=null;try{draft=eligible?getDraft(el.dataset.inventoryCode):null}catch{}
-   const label=draft?'Existencia registrada · ajuste local pendiente':p.stock===null?'Existencia':Number(pending[el.dataset.inventoryCode]||0)>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
+   const label=draft?(estimated?'Disponible estimado · ajuste local pendiente':'Existencia registrada · ajuste local pendiente'):p.stock===null?'Existencia':estimated?'Disponible estimado en esta caja':localQty>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
    const state=draft||p.stock===null||!p.confirmed||p.negative||Number(pending[el.dataset.inventoryCode]||0)>0?'verify':p.stock===0?'empty':'available';
-   const localQty=Number(pending[el.dataset.inventoryCode]||0);
-   const detail=date+(draft?' · '+({set:'Total físico',add:'Entrada',subtract:'Salida'}[draft.mode])+' '+stockFmt(draft.qty)+' guardado en este teléfono'+(draftPreview(draft)!==null?' · estimado: '+stockFmt(draftPreview(draft)):''):'')+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows':'');
+   const detail=date+(draft?' · '+({set:'Total físico',add:'Entrada',subtract:'Salida'}[draft.mode])+' '+stockFmt(draft.qty)+' guardado en este teléfono'+(draftPreview(draft)!==null?' · estimado: '+stockFmt(draftPreview(draft)):''):'')+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows'+(estimated?' · base registrada: '+stockFmt(p.stock):''):'');
    const signature=JSON.stringify([label,value,detail,state]);
    if(el.dataset.nvStockSignature===signature&&el.querySelector('.nv-stock-quantity'))return;
    const heading=document.createElement('span');heading.className='nv-stock-heading';heading.textContent=label+':';
@@ -376,9 +379,12 @@
  // V3136: ajuste de existencias con tres operaciones, sobre el protocolo versionado V22.
  const DRAFT_PREFIX='navarro-v3154-stock-borrador:';
  function draftIdentity(){
-  const p=printer(),d=readCache(DEVICE_KEY),v=readCache('navarro-ventas-equipo'),done=readCache('navarro-v3070-caja-confirmada');
+  const p=printer(),d=readCache(DEVICE_KEY),v=readCache('navarro-ventas-equipo'),done=readCache('navarro-v3070-caja-confirmada'),grant=readCache('navarro-v3145-caja-verificada');
   if(!p||!uuidRE.test(d?.deviceId||'')||!hexRE.test(d?.deviceToken||'')||!BOXES.includes(v?.caja)||v.url!==p.url||!hexRE.test(v.token||'')||localStorage.getItem('navarro360_codigo_caja_v1')!==v.caja)return null;
-  if(!(verified&&box===v.caja&&verifiedUrl===p.url)&&!(done?.box===v.caja&&done.deviceId===d.deviceId&&done.url===p.url))return null;
+  if(localStorage.getItem('navarro-v3070-vinculo-pendiente')!==null)return null;
+  const now=Date.now(),recentGrant=grant?.box===v.caja&&grant.deviceId===d.deviceId&&Number.isFinite(grant.at)&&grant.at<=now&&now-grant.at<=48*3600000;
+  // Reuse only the same already verified device; do not authorize any remote write.
+  if(!(verified&&box===v.caja&&verifiedUrl===p.url)&&!(done?.box===v.caja&&done.deviceId===d.deviceId&&done.url===p.url)&&!recentGrant)return null;
   return {box:v.caja,deviceId:d.deviceId,url:p.url};
  }
  function draftKey(code,id=draftIdentity()){return id?DRAFT_PREFIX+id.deviceId+':'+id.box+':'+code:null}
@@ -648,7 +654,8 @@
  }
  function scheduleDraftSync(delay=700){clearTimeout(draftSyncTimer);draftSyncTimer=setTimeout(()=>void syncDrafts(),delay)}
  async function syncDrafts(){
-  if(draftSyncBusy||quickBusy||counting||document.hidden||Date.now()<draftSyncNext||!navigator.locks?.request)return;
+  if(draftSyncBusy||quickBusy||counting||document.hidden||!navigator.locks?.request)return;
+  if(Date.now()<draftSyncNext){scheduleDraftSync(Math.max(100,draftSyncNext-Date.now()));return;}
   const id=draftIdentity(),transport=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
   if(!id||!transport?.confirmado||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.())return;
   let rows;try{rows=stockDrafts().filter(d=>!d.autoReview&&(!quick||quick.code!==d.code||!quick.mode&&!quick.querying))}catch(e){draftSyncError=e.message;paintDraftNotice();return}
@@ -689,7 +696,7 @@
  setInterval(paintDraftNotice,2000);paintDraftNotice();
  setInterval(()=>void syncDrafts(),12000);
  window.addEventListener('navarro:puente-estado',()=>{if(window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.()?.confirmado&&!draftSyncBusy)scheduleDraftSync()});
- window.addEventListener('navarro:ventas-locales-cambio',()=>scheduleDraftSync());
+ window.addEventListener('navarro:ventas-locales-cambio',()=>{if(!draftSyncBusy)draftSyncNext=0;scheduleDraftSync()});
  window.addEventListener('online',()=>scheduleDraftSync());window.addEventListener('pageshow',()=>scheduleDraftSync());
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleDraftSync()});scheduleDraftSync();
  paint();automaticStock();

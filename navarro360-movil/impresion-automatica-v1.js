@@ -832,6 +832,7 @@ async function recoverOfflineClose(x,manual=false){
 async function saveOfflineCash(){
  if(!offlineMode())throw Error('La conexión está disponible; utiliza el cierre normal.');
  const ctx=offlineIdentity();
+ if(!grantValid(ctx,read(OFF_GRANT))&&bridgeConnected())await prepareOfflineGrant();
  if(!grantValid(ctx,read(OFF_GRANT)))throw Error('Esta caja no tiene autorización local reciente. Conecta Internet y espera Caja preparada para desconexión.');
  if(!navigator.locks?.request)throw Error('Actualiza el navegador para guardar ventas locales de forma segura.');
  return navigator.locks.request('navarro-offline-cierre:'+ctx.box,async()=>{
@@ -1116,9 +1117,12 @@ async function finishWithoutPrint(){
  busy=true;
  try{
   if(pendingReturn()){await finishReturn(false);return;}
-  if(localCartPending()){await saveOfflineCash();return;}
+  // If the device already knows the bridge is unavailable, never make the
+  // cashier wait for another WAN + LAN timeout. A cached page may still close
+  // CASH locally after reconnection; server validation happens in the queue.
+  if(offlineMode()){await saveOfflineCash();if(bridgeConnected())scheduleOfflineSync(900);return;}
   await preflight();
-  if(offlineMode()){if(bridgeConnected()&&!localBridge()&&window.NAVARRO_OFFLINE_SNAPSHOT)throw Error('Internet recuperado. Recarga NAVARRO para actualizar el catálogo; el carrito se conserva.');await saveOfflineCash();return;}
+  if(offlineMode()){await saveOfflineCash();if(bridgeConnected())scheduleOfflineSync(900);return;}
   requireNoOfflineClose();requireOnlineSale();
   const previous=acceptedPrint();
   if(previous){
