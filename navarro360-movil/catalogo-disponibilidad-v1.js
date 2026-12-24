@@ -22,8 +22,8 @@ const uuidOK=s=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-
 const scope=box=>box&&uuidOK(box.deviceId)?box.box+':'+box.deviceId:'';
 const keyFor=(box,code)=>QUEUE+scope(box)+':'+code;
 function localAllowed(box=creds()){try{return !!scope(box)&&scope(box)!==deniedScope&&!localStorage.getItem(DENIAL+scope(box));}catch{return false;}}
-function deny(box){deniedScope=scope(box);try{localStorage.setItem(DENIAL+deniedScope,'1')}catch{}}
-function grant(box){deniedScope='';try{localStorage.removeItem(DENIAL+scope(box))}catch{}}
+function deny(box){deniedScope=scope(box);try{localStorage.setItem(DENIAL+deniedScope,'1')}catch{} updateCardAccess();}
+function grant(box){deniedScope='';try{localStorage.removeItem(DENIAL+scope(box))}catch{} updateCardAccess();}
 function validEntry(x,box,code){
  return !!x&&x.scope===scope(box)&&x.code===code&&codeOK(code)&&uuidOK(x.id)&&
   Number.isSafeInteger(x.baseRevision)&&x.baseRevision>=-1&&
@@ -358,14 +358,48 @@ function showManager(target=null){
  renderManager(m);
  if(target){input.value=target;renderManager(m);void prepare(m,target,false);}void authorize(m);
 }
+let quickDialog=null;
+function updateCardAccess(){document.documentElement.classList.toggle('nv3299-can-disable',localAllowed());}
+function canDisable(id){return localAllowed()&&activeCode(id)&&!api()?.inactive(id);}
+function quickDisable(id){
+ if(quickDialog||manager||busy||!canDisable(id))return false;
+ const box=creds(),p=api()?.known(id),baseline=rev;if(!p||!box)return false;
+ const dialog=get('dialog');dialog.id='nv3299-confirm';dialog.setAttribute('aria-labelledby','nv3299-question');
+ const title=get('h2','¿Seguro que lo quieres inhabilitar?');title.id='nv3299-question';
+ const name=get('p',p.name);name.className='nv3299-name';
+ const detail=get('p','Código '+id+' · Se ocultará del catálogo en este dispositivo y se sincronizará al recuperar la conexión.');
+ const error=get('p');error.setAttribute('role','alert');error.hidden=true;
+ const controls=get('div');controls.className='nv3299-actions';
+ const finish=()=>{if(quickDialog!==dialog)return;quickDialog=null;if(typeof dialog.close==='function'&&dialog.open)dialog.close();dialog.remove();};
+ const cancel=statusButton('Cancelar',finish);
+ const yes=statusButton('Sí, inhabilitar',()=>{
+  if(quickDialog!==dialog||yes.disabled)return;
+  if(!same(box,creds())||!canDisable(id)){error.textContent='Cambió la autorización o el producto. Cierra y comprueba su estado.';error.hidden=false;return;}
+  yes.disabled=true;cancel.disabled=true;
+  try{
+   queueDisable(box,id,baseline);
+   finish();
+   const prior=document.querySelector('#nv3299-notice');if(prior)prior.remove();
+   const msg=get('div','✓ Producto inhabilitado. Se sincronizará automáticamente.');msg.id='nv3299-notice';msg.setAttribute('role','status');document.body.append(msg);setTimeout(()=>msg.remove(),3000);
+   void syncQueue();
+  }catch(e){error.hidden=false;error.textContent=e.message||'No se pudo guardar el cambio.';yes.disabled=false;cancel.disabled=false;}
+ });
+ yes.className='nv3299-yes';controls.append(cancel,yes);dialog.append(title,name,detail,error,controls);
+ quickDialog=dialog;dialog.addEventListener('cancel',e=>{e.preventDefault();finish()});
+ dialog.addEventListener('close',()=>{if(quickDialog===dialog)quickDialog=null;dialog.remove()},{once:true});
+ document.body.append(dialog);
+ if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');
+ try{cancel.focus({preventScroll:true})}catch{}
+ return true;
+}
 let lastAdminScope=null;
 function admin(){
- const box=creds(),anchor=document.querySelector('#catalogo .search-wrap'),linked=!!box;
+ const box=creds(),anchor=document.querySelector('#catalogo .search-wrap'),linked=!!box;updateCardAccess();
  if(!button&&anchor){button=statusButton('Productos inhabilitados',()=>showManager());button.id='nv3297-manage';anchor.after(button);}
  const key=scope(box);if(button&&lastAdminScope!==key){lastAdminScope=key;button.hidden=!linked;const next=effectiveCodes();if(JSON.stringify(next)!==JSON.stringify(api()?.codes?.()||[]))repaintLocal();else updateButton();}
  if(manager&&!linked){manager.authorized=false;clearConfirm(manager);announce(manager,'Esta caja ya no está autorizada para editar.',true);renderManager(manager);}
 }
-window.NAVARRO_INHABILITAR_V1=Object.freeze({can:id=>!!creds()&&activeCode(id)&&!api()?.inactive(id),open:id=>showManager(id),gestionar:()=>showManager(),refresh});
+window.NAVARRO_INHABILITAR_V1=Object.freeze({can:canDisable,quick:quickDisable,open:id=>showManager(id),gestionar:()=>showManager(),refresh});
 const start=()=>{accept(read(storage));admin();void refresh();void syncQueue();};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 window.addEventListener('pageshow',()=>{void refresh();admin();void syncQueue()});
