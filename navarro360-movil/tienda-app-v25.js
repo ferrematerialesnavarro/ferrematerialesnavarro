@@ -656,7 +656,24 @@ function showCatalogSearchStatus(show){
  }
  catalogSearchNotice.hidden=!show;
 }
-function renderProducts(reuseCards=false){
+ // Local pending altas are private preview cards, not server catalog objects.
+ // A provisional code must never enter a cart, price table or stock ledger.
+ function localAltaRows(value,all=false){
+  const rows=window.NAVARRO_ALTAS_LOCALES_V3310?.fichas?.()||[];
+  const entered=String(value||'').trim();
+  if(!entered&&!all)return [];
+  const q=norm(shownName(entered)).split(' ').filter(t=>t&&!['DE','DEL','LA','EL','LOS','LAS'].includes(t));
+  const isCode=/^\d{5,30}$/.test(entered);
+  const unique=new Set();
+  return rows.filter(r=>{
+   if(!r||!/^\d{5,30}$/.test(r.code)||unique.has(r.id)||dictionary.has(r.code)||!Number.isFinite(r.price)||!Number.isFinite(r.stock))return false;
+   const n=norm(shownName(r.name));
+   const matched=!entered||isCode?(!entered||[r.code,r.originalCode].includes(entered)):q.length>0&&q.every(t=>n.includes(t));
+   if(!matched)return false;unique.add(r.id);return true;
+  }).map(r=>({...r,localPending:true,display:shownName(r.name)}));
+ }
+ window.addEventListener('navarro:altas-locales-v3310',()=>renderProducts(true));
+ function renderProducts(reuseCards=false){
  cancelNumericPreview();
  nameSearchWaiting=false;
  const scanned=scanPreview();
@@ -666,13 +683,17 @@ function renderProducts(reuseCards=false){
  const elActive=category==='Electricidad'&&!search.trim()&&!preview;
  if(plomeria)plomeria.render(plActive);
  if(electricidad)electricidad.render(elActive);
- const results=(preview?[preview]:productResults()).filter(p=>!isInactive(p.id)).map(p=>({...p,name:fichaName(p.id,p.name),display:fichaName(p.id,p.display||p.name),price:dictionary.get(p.id)?.price??p.price}));q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
+ const confirmed=(preview?[preview]:productResults()).filter(p=>!isInactive(p.id)).map(p=>({...p,name:fichaName(p.id,p.name),display:fichaName(p.id,p.display||p.name),price:dictionary.get(p.id)?.price??p.price}));
+ const pending=preview?[]:localAltaRows(search,category==='Todos'&&!search.trim());
+ const results=[...pending,...confirmed];nameMatches+=pending.length;
+ q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
  q('#results-info').textContent=nameMatches>results.length?('Mostrando '+results.length+' de '+nameMatches+' productos · Refina la búsqueda o muestra más'):results.length+' producto'+(results.length===1?'':'s')+' · Consulta el catálogo';q('#no-results').hidden=results.length>0||plActive||elActive; if(plActive&&plomeria&&!results.length)q('#results-info').textContent=plomeria.intro();if(elActive&&electricidad&&!results.length)q('#results-info').textContent=electricidad.intro();q('#search-more-wrap').hidden=!(nameMatches>results.length);
  showCatalogSearchStatus(nameSearchWaiting);
- if(nameSearchWaiting){q('#results-info').textContent='Catálogo actualizándose';q('#no-results').hidden=true;q('#search-more-wrap').hidden=true;}
+ if(nameSearchWaiting&&!pending.length){q('#results-info').textContent='Catálogo actualizándose';q('#no-results').hidden=true;q('#search-more-wrap').hidden=true;}
  if(!results.length&&window.NAVARRO_BUSQUEDA_CLAVES_V3272.cargando(search)){
   q('#results-info').textContent='Buscando clave del producto…';q('#no-results').hidden=true;
  }
+ if(pending.length)q('#results-info').textContent+=' · '+pending.length+' alta(s) local(es) pendiente(s)';
  if(searchCorrection&&results.length)q('#results-info').textContent+=' · Posible corrección: '+searchCorrection;
  if(results.some(p=>p.searchPartial?.length))q('#results-info').textContent+=' · Coincidencias parciales: revisa las palabras no encontradas en cada ficha.';
  q('#catalogo').classList.toggle('nv3092-ficha-escaneada',!!preview);
@@ -687,6 +708,11 @@ function renderProducts(reuseCards=false){
  const productHost=q('#products');
  productHost.dataset.nv3094Exact=preview?.id||'';
  const productMarkup=results.map(p=>{
+ if(p.localPending){
+  const photo=typeof p.photo==='string'&&p.photo.length<=70000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p.photo)?p.photo:'';
+  const visual=photo?`<img src="${photo}" alt="${esc(p.display)}" loading="lazy" style="width:100%;height:100%;object-fit:contain;border-radius:12px">`:'<span class="product-symbol" aria-hidden="true">📦</span>';
+  return `<article class="product nv3310-alta-local" data-local-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display)}; alta pendiente de sincronización" style="border:2px solid #d3b56d;cursor:default"><div class="product-visual">${visual}</div><div class="product-info"><h3>${esc(p.display)}</h3><span class="product-code">${p.needsReserve?'Código definitivo por asignar':'Código '+esc(p.code)}</span><p style="color:#805323;font-weight:800">⏳ ${p.conflict?'Alta requiere revisión':'Guardado en este celular · pendiente de sincronización'}</p><div class="nv-stock-box">Existencia capturada: ${esc(formatearCantidad(p.stock))}</div><div class="product-bottom"><div><div class="price">${money(p.price)}</div><div class="price-note">Precio de venta registrado</div></div></div><small style="display:block;color:#805323">Disponible para cobrar cuando Windows confirme la ficha.</small></div></article>`;
+ }
  const n=cart[p.id]||0;
  const photoName=p.img||window.NAVARRO_ATLAS?.byCode?.[p.id]||'';
  const atlas=window.NAVARRO_ATLAS;
@@ -1534,6 +1560,15 @@ q('#nv3092-dismiss')?.addEventListener('click',()=>{
  renderProducts();focusProductSearch(q('#search'));
 });
 // Consultar una ficha confirmada sin registrarla como venta ni simular una lectura USB.
+window.NAVARRO_MOSTRAR_ALTA_LOCAL_V3310=(code,name)=>{
+ const row=(window.NAVARRO_ALTAS_LOCALES_V3310?.fichas?.()||[]).find(x=>x.code===code||x.originalCode===code);
+ if(!row)return false;
+ scanCardCode=selectedCardCode='';syncSearchField(row.needsReserve?row.name:row.code);
+ const card=q('#products article[data-local-card="'+row.id+'"]');
+ if(!card)return false;
+ if(mobileResultsMedia.matches)revealMobileAfterSearch();else card.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+ return true;
+};
 window.NAVARRO_MOSTRAR_ALTA_V3096=code=>{
  const id=canonicalCode(code);if(!dictionary.has(id)||id==='00000')return false;
  if(q('#drawer')?.classList.contains('open')&&!cartDocked)closeCart();

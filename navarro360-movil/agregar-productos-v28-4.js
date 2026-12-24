@@ -108,9 +108,11 @@
    '<button type="button" id="nv28-search">🔎 Buscar foto del producto</button>',
    '<button type="button" id="nv28-camera-button">📷 Tomar foto</button>',
    '<button type="button" id="nv28-gallery-button">🖼️ Elegir de galería</button>',
+   '<button type="button" id="nv3310-paste-photo" style="flex:1 1 100%;background:#e4f3e8;color:#14543a">📋 Pegar imagen copiada</button>',
   '</div>',
   '<input type="file" id="nv28-camera" accept="image/*" capture="environment" hidden aria-label="Tomar foto con la cámara">',
   '<input type="file" id="nv28-gallery" name="image" accept="image/*" hidden aria-label="Elegir foto de la galería">',
+  '<div id="nv3310-paste-box" hidden><div id="nv3310-paste-field" role="textbox" aria-label="Pegar la imagen copiada" contenteditable="true" inputmode="none" spellcheck="false" style="border:2px dashed #9ac8b0;border-radius:10px;min-height:58px;background:white;padding:12px;color:#176a45;font-weight:750">Mantén presionado aquí y toca Pegar</div></div>',
   '<p id="nv28-photo-message" class="nv28-note" role="status" aria-live="polite">Foto opcional. Busca recomendaciones cuando las necesites.</p>',
   '<div id="nv28-results" class="nv28-grid" hidden></div>',
   '<div id="nv28-selected" hidden><img alt="Vista previa de la foto seleccionada"><div><strong>Foto seleccionada</strong><p id="nv28-selected-source"></p><button type="button" id="nv28-clear" style="padding:7px;border:1px solid #adc7ba;border-radius:8px;background:white;color:#234">Cambiar foto</button></div></div>',
@@ -213,6 +215,12 @@
  const nv28Info=mask.querySelector('#nv28-photo-message');
  const nv28Selected=mask.querySelector('#nv28-selected');
  let nv28Data='',nv28Source='',nv28SearchKey='',nv28Searching=false,nv28Seq=0;
+ const pasteButton=mask.querySelector('#nv3310-paste-photo'),pasteBox=mask.querySelector('#nv3310-paste-box'),pasteField=mask.querySelector('#nv3310-paste-field');
+ let pasteEpoch=0,pasteReading=false;
+ const pasteHint='Mantén presionado aquí y toca Pegar';
+ const rasterPhoto=type=>/^image\/(?:png|jpe?g|webp|avif|gif|bmp|heic|heif|tiff)$/i.test(type||'');
+ function resetPaste(){++pasteEpoch;pasteReading=false;pasteButton.disabled=false;pasteBox.hidden=true;pasteField.textContent=pasteHint;}
+
 
  const nv28BrandNames=new Set(('cemex truper pretul foset hermex volteck fiero polimex calidra bajaj urrea dica surtek foy coflex igoto perdura fermany rotoplas makita bosch dewalt stanley philips dexter kley moen helvex rugo evans iusa argos kobrex tecnolite comex berel sika estwing milwaukee makita akron gesa catusa tuboplus durman genebre fleximatic resistol wd40').split(' '));
  const nv28Stop=new Set('a al articulo con de del el en foto fotografia imagen la las los marca modelo mod para pieza piezas por producto un una y'.split(' '));
@@ -378,29 +386,69 @@
   else{img.removeAttribute('src');mask.querySelector('#nv28-selected-source').textContent='';}
  }
  function nv28Reset(){
-  ++nv28Seq;photoPending=false;nv28Preview('','');nv28Results.replaceChildren();nv28Results.hidden=true;nv28LocalGrid.replaceChildren();nv28Local.hidden=true;
+  resetPaste();++nv28Seq;photoPending=false;nv28Preview('','');nv28Results.replaceChildren();nv28Results.hidden=true;nv28LocalGrid.replaceChildren();nv28Local.hidden=true;
   nv28SearchKey='';nv28Searching=false;nv28Search.disabled=false;nv28Gallery.value='';nv28Camera.value='';
   nv28ModelField.value='';nv28BrandField.value='';nv28IdentityKey=nv28Key();nv28UpdateGoogle();
   nv28Notice('Foto opcional. Busca recomendaciones cuando las necesites.');
  }
 
  function nv28ChooseFile(input,source){
-  const file=input.files?.[0];if(!file)return;
+  const file=input.files?.[0];if(!file)return;resetPaste();return nv28PrepareBlob(file,source);
+ }
+ function nv28PrepareBlob(file,source){
   nv28Results.hidden=true;nv28Local.hidden=true;
   nv28Notice('Preparando fotografía...');
   const seq=++nv28Seq;photoPending=true;nv28Searching=false;
-  compress(file).then(photo=>{
+  return compress(file).then(photo=>{
    if(!photo||seq!==nv28Seq||mask.hidden)return;
    nv28Preview(photo,source);
    nv28Notice('✓ Fotografía lista. Se guardará junto con el producto.');
   }).catch(e=>{if(seq===nv28Seq)nv28Notice('No se pudo preparar la foto: '+e.message)}).finally(()=>{if(seq===nv28Seq){photoPending=false;smart.persist()}});
  }
+ // Read only on a user click. A native paste target covers iOS/Safari clipboard permissions.
+ function pasteAllowed(){return !mask.hidden&&!busy&&!photoPending&&smart.valid()&&(!mask.dataset.altaStep||mask.dataset.altaStep==='photo');}
+ function pasteSnapshot(){return [smart.key(),nv28Key(),nv28Seq,pasteEpoch].join('|');}
+ function fallbackPaste(message){if(!pasteAllowed())return;pasteBox.hidden=false;pasteField.textContent=pasteHint;pasteField.focus();try{pasteField.scrollIntoView({block:'nearest'})}catch{}nv28Notice(message);}
+ async function acceptPaste(file,snapshot=pasteSnapshot()){
+  if(!pasteAllowed()||snapshot!==pasteSnapshot())return;
+  if(!rasterPhoto(file?.type)||!file.size){fallbackPaste('Copia la imagen, no el enlace, y vuelve a pegar.');return;}
+  if(file.size>8*1024*1024){fallbackPaste('La imagen supera 8 MB. Copia una imagen de menor tamaño o usa Galería.');return;}
+  resetPaste();await nv28PrepareBlob(file,'Imagen copiada · verifica que corresponda al producto');
+ }
+ function pastedDataImage(raw){
+  // Only local clipboard bytes; never import a remote URL or insert pasted HTML.
+  if(typeof raw!=='string'||raw.length>12*1024*1024)return null;
+  const m=raw.match(/data:(image\/(?:png|jpeg|webp|avif|gif|bmp));base64,([A-Za-z0-9+/=]+)/i);
+  if(!m||m[2].length>11200000)return null;
+  try{const value=atob(m[2]);if(value.length>8*1024*1024)return null;return new Blob([Uint8Array.from(value,c=>c.charCodeAt(0))],{type:m[1]});}catch{return null;}
+ }
+ pasteButton.addEventListener('click',async()=>{
+  if(!pasteAllowed()||pasteReading)return;
+  const epoch=++pasteEpoch,snapshot=pasteSnapshot();pasteReading=true;pasteButton.disabled=true;
+  try{
+   if(!navigator.clipboard?.read)throw Error('Usa pegado nativo');
+   const items=await navigator.clipboard.read();
+   if(snapshot!==pasteSnapshot()||!pasteAllowed())return;
+   for(const item of items){const type=item.types.find(rasterPhoto);if(!type)continue;const blob=await item.getType(type);await acceptPaste(blob,snapshot);return;}
+   fallbackPaste('No se encontró una imagen copiada. En Google elige Copiar imagen, no Copiar enlace.');
+  }catch{if(snapshot===pasteSnapshot())fallbackPaste('Mantén presionado el recuadro y toca Pegar. Permite pegar si el iPhone lo solicita.');}
+  finally{if(epoch===pasteEpoch){pasteReading=false;pasteButton.disabled=false;}}
+ });
+ pasteField.addEventListener('paste',e=>{
+  e.preventDefault();e.stopPropagation();if(!pasteAllowed())return;
+  const data=e.clipboardData;
+  const blob=[...data?.items||[]].find(i=>i.kind==='file'&&rasterPhoto(i.type))?.getAsFile()||[...data?.files||[]].find(i=>rasterPhoto(i.type))||pastedDataImage(data?.getData('text/html'))||pastedDataImage(data?.getData('text/plain'));
+  pasteField.textContent=pasteHint;
+  if(blob)void acceptPaste(blob);else fallbackPaste('No es una imagen. Mantén presionada la foto en Google y elige Copiar imagen.');
+ });
+ // Do not let accidental typing or pasted markup become part of the form.
+ pasteField.addEventListener('input',()=>{pasteField.textContent=pasteHint;});
  mask.querySelector('#nv28-camera-button').addEventListener('click',()=>nv28Camera.click());
  mask.querySelector('#nv28-gallery-button').addEventListener('click',()=>nv28Gallery.click());
  nv28Camera.addEventListener('change',()=>nv28ChooseFile(nv28Camera,'Tomada con la cámara'));
  nv28Gallery.addEventListener('change',()=>nv28ChooseFile(nv28Gallery,'Seleccionada de la galería'));
  mask.querySelector('#nv28-clear').addEventListener('click',()=>{
-  ++nv28Seq;photoPending=false;nv28Searching=false;nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';smart.persist();
+  resetPaste();++nv28Seq;photoPending=false;nv28Searching=false;nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';smart.persist();
   nv28Notice('Foto descartada; puedes elegir otra o continuar sin foto.');
  });
  async function nv28FromWeb(url){
@@ -525,7 +573,7 @@
  nv28NameLink.style.cssText=nv28ExternalLink.style.cssText+';display:block;margin-top:8px';
  nv28ExternalLink.insertAdjacentElement('afterend',nv28NameLink);
  const nv28GoogleNote=document.createElement('p');nv28GoogleNote.className='nv28-note';
- nv28GoogleNote.textContent='Si encuentras la foto exacta y tienes permiso para usarla, descárgala y elige Galería.';
+ nv28GoogleNote.textContent='Si tienes permiso para usar la foto exacta, mantén presionada la imagen en Google, elige Copiar imagen y vuelve aquí a Pegar imagen copiada.';
  nv28NameLink.insertAdjacentElement('afterend',nv28GoogleNote);
  function nv28UpdateGoogle(){
   const p=nv28Current();
@@ -789,7 +837,7 @@
  function resetForm(){form.reset();delete form.elements.cat.dataset.categoryManual;delete form.elements.cat.dataset.categoryAuto;photoPending=false;generated='';labelSvg='';localGenerated=false;preview.hidden=true;}
  const smart=window.NAVARRO_ALTAS_V3082.mount({form,mask,state,save,button,codeField,close,resetForm,busy:()=>busy,key:altaKey,
   photo:()=>({data:nv28Data,source:nv28Source,generated,localGenerated}),restorePhoto:x=>{if(x.data)nv28Preview(x.data,x.source);if(x.generated===codeField.value&&/^29\d{11}$/.test(x.generated)){try{generated=x.generated;localGenerated=x.localGenerated===true;labelSvg=localGenerated?'':ean13Svg(generated);preview.querySelector('#nv24-barcode-image').innerHTML=labelSvg;preview.hidden=localGenerated}catch{}}},
-  invalidatePhoto:()=>{++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true;if(nv28Data){nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';nv28Notice('Cambió el nombre: vuelve a elegir la fotografía para verificar que corresponda.')}},
+  invalidatePhoto:()=>{resetPaste();++nv28Seq;photoPending=false;nv28Searching=false;nv28SearchKey='';nv28Results.hidden=true;nv28Local.hidden=true;if(nv28Data){nv28Preview('','');nv28Gallery.value='';nv28Camera.value='';nv28Notice('Cambió el nombre: vuelve a elegir la fotografía para verificar que corresponda.')}},
   barcode:ean13Svg});
 
 
@@ -933,7 +981,7 @@
   const summary=document.createElement('summary');summary.textContent='Altas guardadas en este dispositivo ('+rows.length+')';queueStatus.append(summary);
   const note=document.createElement('p');note.textContent=queueNotice||(rows.length?'Se enviarán automáticamente cuando Windows responda. No vuelvas a registrar esos productos.':'Todas las altas locales fueron confirmadas.');queueStatus.append(note);
   for(const x of rows){const p=document.createElement('p');p.textContent=x.name+' · '+(x.needsReserve?'Código por asignar':x.code)+' · $'+x.price.toFixed(2)+' · Existencia '+x.stock+' · '+(x.conflict?'Revisar: '+x.conflict:'Pendiente de confirmar');queueStatus.append(p);}
-  queueStatus.open=wasOpen;
+  queueStatus.open=wasOpen;window.dispatchEvent(new Event('navarro:altas-locales-v3310'));
  }
  function queueLocal(x,key,attempted=false){
   if(queuedCode(x.code,key))throw Error('Este código ya está guardado localmente, pendiente de sincronización.');
@@ -948,7 +996,7 @@
  function finishLocal(x){
   const again=smart.localSaved(x,x.privateData);
   if(again&&mobileAlta()){setAltaStep('code');status('✓ Guardado aquí. Registra el siguiente producto.');}
-  else close(false);
+  else{close(false);window.NAVARRO_MOSTRAR_ALTA_LOCAL_V3310?.(x.code,x.name);}
   paintQueue();
  }
  function syncLocal(){
@@ -1193,6 +1241,10 @@
   }
   if(uncertain&&saveKey===smart.key())void verifyOnly(true);
  }
+ window.NAVARRO_ALTAS_LOCALES_V3310=Object.freeze({
+  fichas:()=>queuedEntries().map(x=>({id:x.id,code:x.code,originalCode:x.originalCode,name:x.name,price:x.price,stock:x.stock,cat:x.cat,unit:x.unit,photo:x.photo,needsReserve:!!x.needsReserve,conflict:!!x.conflict}))
+ });
+ window.addEventListener('storage',e=>{if(e.key?.includes(':alta-local-v3309:'))paintQueue()});
  paintQueue();window.addEventListener('online',()=>{queueLast=0;void syncLocal()});window.addEventListener('pageshow',()=>{paintQueue();void syncLocal()});setInterval(()=>{if(!document.hidden){paintQueue();void syncLocal()}},5000);
  visible();window.addEventListener('pageshow',()=>{visible();void refreshIfNeeded()});window.addEventListener('navarro:stock-refresh',()=>{visible();if(!document.hidden)void refreshIfNeeded()});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshIfNeeded()});window.addEventListener('online',()=>{lastAttempt=0;failures=0;void refreshIfNeeded()});
