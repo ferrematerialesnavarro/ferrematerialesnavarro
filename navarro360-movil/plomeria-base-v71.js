@@ -771,12 +771,52 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
   }
   rev=now;cached=[...ROWS,...supplemental];return cached;
  }
- const exact=()=>available().filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos'))&&(!state.size||r[2]===state.size)&&(!state.family||r[3]===state.family)&&(!state.length||r[4]===state.length));
+ // Fixed presentation slots. Original material, diameter, section and length rules remain unchanged.
+ const fixedPresentations=['Todos','Tubos','Codos','Coples','Macho','Hembra','Tee','Tapones','Uniones','Válvulas','Reducciones','Cruces'];
+ const extraPresentations=['Niples','Yees','Pegamentos','Otros'];
+ function presentation(r){
+  const raw=String(r[3]||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+  if(/^TUBOS?$/.test(raw))return 'Tubos';
+  if(/^CODO/.test(raw))return 'Codos'; // Includes 45°, 90°, nipple and corner elbows.
+  if(/^COPLES?$/.test(raw))return 'Coples';
+  if(/^TE[ES]*$/.test(raw))return 'Tee';
+  if(/^TAPON/.test(raw))return 'Tapones'; // Tapones macho/hembra are still tapones.
+  if(/^UNION|^TUERCAS? UNION/.test(raw))return 'Uniones';
+  if(/^VALVULA/.test(raw))return 'Válvulas';
+  if(/^REDUCCION/.test(raw))return 'Reducciones';
+  if(/^CRUC/.test(raw))return 'Cruces';
+  if(/^NIPLE/.test(raw))return 'Niples';
+  if(/^YEE/.test(raw))return 'Yees';
+  if(/^PEGAMENTO|^SOLDADURA/.test(raw))return 'Pegamentos';
+  if(/^CONECTOR|^ADAPTADOR/.test(raw)){
+   const name=String(dictionary.get(String(r[0]))?.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+   const male=/\bMACHOS?\b|\bROSCA (?:EXTERIOR|EXTERNA)\b/.test(name);
+   const female=/\bHEMBRAS?\b|\bROSCA (?:INTERIOR|INTERNA)\b/.test(name);
+   if(male&&!female)return 'Macho';
+   if(female&&!male)return 'Hembra';
+  }
+  return 'Otros';
+ }
+ const sectionRows=()=>available().filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos')));
+ const sizedRows=()=>sectionRows().filter(r=>!state.size||r[2]===state.size);
+ const familyOf=r=>state.material==='Fontanería'?r[3]:presentation(r);
+ const exact=()=>sizedRows().filter(r=>(!state.family||familyOf(r)===state.family)&&(!state.length||r[4]===state.length));
+ function fixedNodes(eligible,sameSize){
+  const present=new Set(sameSize.map(presentation));
+  const inMaterial=new Set(eligible.map(presentation));
+  const options=[...fixedPresentations,...extraPresentations.filter(x=>inMaterial.has(x))];
+  return '<div class="pl-nav-buttons pl-fixed-presentations">'+options.map(o=>{
+   const enabled=o==='Todos'||present.has(o),selected=(state.family||'Todos')===o;
+   return `<button type="button" class="pl-nav-button ${selected?'is-selected':''}" data-pl-nav="family" data-value="${textSafe(o)}" aria-pressed="${selected?'true':'false'}"${enabled?'':' disabled aria-disabled="true" title="Sin productos en esta medida"'}><span>${textSafe(o)}</span></button>`;
+  }).join('')+'</div>';
+ }
  const nodes=(name,opts,active,attr)=>`<div class="pl-nav-buttons ${name==='Material'?'pl-nav-materials':''}">${opts.map(o=>`<button type="button" class="pl-nav-button ${active===o?'is-selected':''}" data-pl-nav="${attr}" data-value="${textSafe(o)}" aria-pressed="${active===o?'true':'false'}">${name==='Material'?`<span class="pl-icon">${SYMBOLS[o]||'🚰'}</span>`:''}<span>${textSafe(o)}</span>${name==='Material'?`<small>${count(ROWS.filter(r=>r[1]===o))} productos</small>`:''}</button>`).join('')}</div>`;
  function render(active){
   if(!panel)return;
   panel.hidden=!active;
   if(!active)return;
+  // Keep a selected presentation only while it is available at the selected diameter.
+  if(state.material!=='Fontanería'&&state.size&&state.family&&!sizedRows().some(r=>familyOf(r)===state.family))state.family='';
   // NAVARRO360_PLOMERIA_MENUS_SIEMPRE_VISIBLES_V1
   // Menús acumulados: las opciones anteriores permanecen visibles para poder cambiarlas.
   const steps=['Plomería',state.material,state.section,state.material==='Fontanería'?'':state.size,state.family,state.length].filter(Boolean);
@@ -795,7 +835,7 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
     body+=step(2,'Tipo de artículo',nodes('Producto',families,state.family,'family'),!!state.family);
     if(state.family)body+=`<div class="pl-persist-summary" role="status"><strong>${count(exact())} productos</strong> · ${textSafe(state.family)}</div>`;
    }else if(!galvanized||state.section){
-    const eligible=available().filter(r=>offered(r)&&r[1]===state.material&&(!galvanized||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos')));
+    const eligible=sectionRows();
     const sizes=orderedSizes(eligible.map(r=>r[2]));
     body+=step(galvanized?3:2,'Medida',nodes('Medida',sizes,state.size,'size'),!!state.size);
     if(state.size){
@@ -805,8 +845,7 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
       const lengths=unique(sameSize.map(r=>r[4]).filter(Boolean)).sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
       body+=step(4,'Presentación · longitud del niple',nodes('Longitud',lengths,state.length,'length'),!!state.length);
      }else{
-      const families=unique(sameSize.map(r=>r[3])).sort((a,b)=>a.localeCompare(b,'es'));
-      body+=step(galvanized?4:3,'Presentación / tipo de producto',nodes('Producto',['Todos',...families],state.family||'Todos','family'),!!state.family);
+      body+=step(galvanized?4:3,'Presentación / tipo de producto',fixedNodes(eligible,sameSize),true);
      }
      const matched=exact();
      body+=`<div class="pl-persist-summary" role="status"><strong>${count(matched)} productos</strong> en esta selección <span>· Puedes cambiar cualquier opción arriba</span></div>`;
@@ -816,14 +855,14 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
   panel.innerHTML=body;
  }
  panel?.addEventListener('click',ev=>{
-  const btn=ev.target.closest('button'); if(!btn)return;
+  const btn=ev.target.closest('button'); if(!btn||btn.disabled)return;
   if(btn.hasAttribute('data-pl-reset')){state={material:'',section:'',size:'',family:'',length:''};}
   else if(btn.hasAttribute('data-pl-back')){state.size='';state.family='';state.length='';}
   else if(btn.hasAttribute('data-pl-nav')){
    const key=btn.getAttribute('data-pl-nav'),v=btn.getAttribute('data-value');
    if(key==='material'){state={material:v,section:'',size:v==='Fontanería'?'General':'',family:'',length:''};}
    if(key==='section'){state.section=v;state.size='';state.family='';state.length='';}
-   if(key==='size'){state.size=v;state.family='';state.length='';}
+   if(key==='size'){state.size=v;state.length='';if(state.family&&!sizedRows().some(r=>familyOf(r)===state.family))state.family='';}
    if(key==='family')state.family=v==='Todos'?'':v;
    if(key==='length')state.length=state.length===v?'':v;
   }else return;
