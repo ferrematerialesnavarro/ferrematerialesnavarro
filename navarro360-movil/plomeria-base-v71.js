@@ -773,7 +773,8 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
  }
  // Fixed presentation slots. Original material, diameter, section and length rules remain unchanged.
  const fixedPresentations=['Todos','Tubos','Codos','Coples','Macho','Hembra','Tee','Tapones','Uniones','Válvulas','Reducciones','Cruces'];
- const extraPresentations=['Niples','Yees','Pegamentos','Otros'];
+ const extraPresentations=['Niples','Cuerda corrida','Yees','Pegamentos','Otros'];
+ const isCuerdaCorrida=r=>r[1]==='Galvanizado'&&r[3]==='Niples rectos'&&/^(?:ROSCA|CUERDA) CORRIDA$/i.test(String(r[4]||'').trim());
  function presentation(r){
   const raw=String(r[3]||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
   if(/^TUBOS?$/.test(raw))return 'Tubos';
@@ -785,9 +786,10 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
   if(/^VALVULA/.test(raw))return 'Válvulas';
   if(/^REDUCCION/.test(raw))return 'Reducciones';
   if(/^CRUC/.test(raw))return 'Cruces';
+  if(isCuerdaCorrida(r))return 'Cuerda corrida';
   if(/^NIPLE/.test(raw))return 'Niples';
   if(/^YEE/.test(raw))return 'Yees';
-  if(/^PEGAMENTO|^SOLDADURA/.test(raw))return 'Pegamentos';
+  if(/^PEGAMENTO|^SOLDADURA/.test(raw)||(r[1]==='CPVC'&&String(r[0])==='7503007746214'))return 'Pegamentos';
   if(/^CONECTOR|^ADAPTADOR/.test(raw)){
    const name=String(dictionary.get(String(r[0]))?.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
    const male=/\bMACHOS?\b|\bROSCA (?:EXTERIOR|EXTERNA)\b/.test(name);
@@ -797,8 +799,10 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
   }
   return 'Otros';
  }
- const sectionRows=()=>available().filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'&&r[3]!=='Tubos')));
- const sizedRows=()=>sectionRows().filter(r=>!state.size||r[2]===state.size);
+ // Conexiones also offers tubes and fully threaded nipples, without changing their original rows.
+ // The previous Tubos and Niples rectos shortcuts still point to the same products.
+ const sectionRows=()=>available().filter(r=>offered(r)&&(!state.material||r[1]===state.material)&&(!state.section||(state.section==='Niples rectos'?r[3]==='Niples rectos':state.section==='Tubos'?r[3]==='Tubos':r[3]!=='Niples rectos'||isCuerdaCorrida(r))));
+ const sizedRows=()=>sectionRows().filter(r=>!state.size||r[2]===state.size||(r[2]==='Sin diámetro'&&presentation(r)==='Pegamentos'));
  const familyOf=r=>state.material==='Fontanería'?r[3]:presentation(r);
  const exact=()=>sizedRows().filter(r=>(!state.family||familyOf(r)===state.family)&&(!state.length||r[4]===state.length));
  function fixedNodes(eligible,sameSize){
@@ -840,7 +844,7 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
     body+=step(galvanized?3:2,'Medida',nodes('Medida',sizes,state.size,'size'),!!state.size);
     if(state.size){
      // Los botones nunca se restringen a la opción ya elegida; se conservan las demás.
-     const sameSize=eligible.filter(r=>r[2]===state.size);
+     const sameSize=sizedRows();
      if(galvanized&&state.section==='Niples rectos'){
       const lengths=unique(sameSize.map(r=>r[4]).filter(Boolean)).sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
       body+=step(4,'Presentación · longitud del niple',nodes('Longitud',lengths,state.length,'length'),!!state.length);
