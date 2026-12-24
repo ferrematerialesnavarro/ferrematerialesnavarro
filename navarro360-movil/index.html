@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es-MX">
-<head><meta name="navarro-offline-build" content="3299">
+<head><meta name="navarro-offline-build" content="3300">
 <link rel="preload" as="script" href="./catalogo-navarro-v71.js">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071a39"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Materiales de construcción, plomería, electricidad y pintura. Compra por WhatsApp en Ferremateriales Navarro y prepara tu pedido por WhatsApp.">
@@ -236,6 +236,82 @@ html.nv3299-can-disable #products article[data-card]>.nv3299-disable-card{positi
 #nv3299-confirm button.nv3299-yes{background:#a12c27;border-color:#a12c27;color:white}
 #nv3299-notice{position:fixed;z-index:10001;left:50%;bottom:calc(100px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:max-content;max-width:90vw;padding:12px 16px;border-radius:12px;background:#205e40;color:white;font:750 15px system-ui;text-align:center;pointer-events:none;box-shadow:0 5px 20px #13283b35}
 </style>
+<style id="nv3300-menu-colores">
+/* NAVARRO V3300 — color por departamento sin cambiar su navegación ni posiciones. */
+#filters .filter {
+ --nav-start:#365675;--nav-end:#193651;--nav-accent:#dbeaff;--nav-edge:#85a5be;
+ position:relative;isolation:isolate;
+ background:linear-gradient(150deg,var(--nav-start),var(--nav-end))!important;
+ color:#fff!important;border-color:var(--nav-edge)!important;
+ box-shadow:inset 0 1px 0 #ffffff30,0 3px 7px #06182b35!important;
+ text-shadow:0 1px 1px #0003!important;
+}
+#filters .filter[data-cat="Construcción"]{--nav-start:#a54e24;--nav-end:#783711;--nav-accent:#ffe2b6;--nav-edge:#f0a96c}
+#filters .filter[data-cat="Plomería"]{--nav-start:#176ca8;--nav-end:#104677;--nav-accent:#c5edff;--nav-edge:#65bbeb}
+#filters .filter[data-cat="Electricidad"]{--nav-start:#946909;--nav-end:#795009;--nav-accent:#fff5b2;--nav-edge:#ffda71}
+#filters .filter[data-cat="Herramientas"]{--nav-start:#a73d4b;--nav-end:#772735;--nav-accent:#ffdedc;--nav-edge:#f49ca0}
+#filters .filter[data-cat="Pintura"]{--nav-start:#7450ad;--nav-end:#4e307c;--nav-accent:#f1ddff;--nav-edge:#c1a0f6}
+#filters .filter[data-cat="Baños"]{--nav-start:#12757a;--nav-end:#07595c;--nav-accent:#cafffa;--nav-edge:#71d6cf}
+#filters .filter[data-cat="Jardinería"]{--nav-start:#30783e;--nav-end:#215332;--nav-accent:#e4ffbd;--nav-edge:#8ec78c}
+#filters .filter:is([data-cat="Fijaciones"],[data-cat="Tornillería"]){--nav-start:#466981;--nav-end:#304b61;--nav-accent:#e2f4ff;--nav-edge:#a8c7d9}
+#filters .filter[data-cat="Herrajes"]{--nav-start:#87552d;--nav-end:#563618;--nav-accent:#ffe3b3;--nav-edge:#d9ab7b}
+#filters .filter .filter-icon{color:var(--nav-accent)!important;filter:drop-shadow(0 2px 1px #0003)}
+#filters .filter .filter-icon svg{fill:var(--nav-accent)!important;stroke:var(--nav-accent)!important}
+#filters .filter.active{
+ border-color:#ffebbf!important;
+ box-shadow:inset 0 0 0 2px #fff9,0 0 0 1px var(--nav-edge),0 3px 8px #06182b44!important;
+}
+#filters .filter.active::after{
+ content:"✓";position:absolute;top:4px;right:4px;z-index:1;display:grid;
+ place-items:center;width:17px;height:17px;border-radius:50%;
+ color:#14293b;background:#fff0c2;font:900 11px/1 system-ui;box-shadow:0 1px 3px #0003;text-shadow:none;pointer-events:none;
+}
+#filters .filter:focus-visible{outline:3px solid #fff1aa;outline-offset:2px}
+@media(max-width:700px){
+ #filters .filter{font-size:clamp(8px,2.48vw,11px)!important;letter-spacing:-.2px;min-width:0;padding-inline:1px!important;}
+ #filters .filter>span:last-child{max-width:100%;overflow-wrap:normal;white-space:nowrap}
+}
+@media(max-width:360px){#filters .filter{font-size:clamp(7px,2.35vw,9px)!important;letter-spacing:-.25px}}
+/* Cada panel mantiene su estructura y sus reglas. Tonos claros para opciones, color pleno al seleccionar. */
+#catalogo {--men-accent:#8e4a20;--men-tint:#fff3e8;--men-edge:#e1b991}
+#catalogo:has(#filters [data-cat="Herramientas"].active){--men-accent:#963d4a;--men-tint:#fff0f0;--men-edge:#e0adb4}
+#plumbing-panel{--men-accent:#175d96;--men-tint:#edf7ff;--men-edge:#a9d3ef}
+#electric-panel{--men-accent:#76500a;--men-tint:#fff7dc;--men-edge:#e3c777}
+#navarro-pinturas-panel{--men-accent:#684195;--men-tint:#f5efff;--men-edge:#d4bce9}
+#navarro-banos-panel{--men-accent:#0e6b70;--men-tint:#eafaf8;--men-edge:#a1d9d5}
+#navarro-garden-panel{--men-accent:#28633b;--men-tint:#edf8e9;--men-edge:#a9d4ab}
+#navarro-fijaciones-panel{--men-accent:#405e77;--men-tint:#eff5fa;--men-edge:#b8ccdb}
+#navarro-herrajes-panel{--men-accent:#81532e;--men-tint:#fcf2e6;--men-edge:#dcc1a1}
+#catalogo :is(#plumbing-panel,#electric-panel,#navarro-pinturas-panel,#navarro-banos-panel,#navarro-garden-panel,#navarro-fijaciones-panel,#navarro-herrajes-panel):not([hidden]) {
+ border-color:var(--men-edge)!important;border-top:4px solid var(--men-accent)!important;
+}
+#catalogo :is(.pl-step-number,.el-index){background:var(--men-accent)!important;color:white!important}
+#catalogo :is(.pl-eyebrow,.el-eyebrow){color:var(--men-accent)!important}
+#catalogo :is(#subfilters .subfilter,.pl-nav-button,.el-chip,.navarro-pinturas-chip,.nav-bath-chip,.garden-chip,.nav-fix-chip,.nh-choice):not(:disabled){
+ background:var(--men-tint)!important;color:var(--men-accent)!important;
+ border-color:var(--men-edge)!important;box-shadow:none!important;
+}
+#catalogo :is(#subfilters .subfilter,.pl-nav-button,.el-chip,.navarro-pinturas-chip,.nav-bath-chip,.garden-chip,.nav-fix-chip,.nh-choice):not(:disabled):is(.active,.is-selected,.el-active,[aria-pressed="true"]){
+ background:var(--men-accent)!important;color:white!important;border-color:var(--men-accent)!important;
+ box-shadow:inset 0 0 0 2px #ffffff50,0 2px 5px #182c3320!important;
+}
+#catalogo :is(.pl-nav-button,.el-chip,.navarro-pinturas-chip,.nav-bath-chip,.garden-chip,.nav-fix-chip,.nh-choice)[disabled]{
+ background:#f0f2f4!important;color:#87939d!important;border-color:#d3dae0!important;box-shadow:none!important;
+}
+#plumbing-panel [data-pl-nav="material"][data-value="PVC"]{--men-accent:#984916;--men-tint:#fff0df;--men-edge:#e4b182}
+#plumbing-panel [data-pl-nav="material"][data-value="CPVC"]{--men-accent:#86600e;--men-tint:#fff7d6;--men-edge:#e8cf7b}
+#plumbing-panel [data-pl-nav="material"][data-value="Hidráulico"]{--men-accent:#185da1;--men-tint:#eaf5ff;--men-edge:#acd2f3}
+#plumbing-panel [data-pl-nav="material"][data-value="Polimex"]{--men-accent:#a33240;--men-tint:#ffedf0;--men-edge:#e9adb6}
+#plumbing-panel [data-pl-nav="material"][data-value="PPR / Termofusión"]{--men-accent:#28723a;--men-tint:#eaf9e9;--men-edge:#abd9ab}
+#plumbing-panel [data-pl-nav="material"][data-value="Cobre"]{--men-accent:#874c2b;--men-tint:#fff1e3;--men-edge:#dda982}
+#plumbing-panel [data-pl-nav="material"][data-value="Galvanizado"]{--men-accent:#455e72;--men-tint:#edf3f7;--men-edge:#b7cbd7}
+#plumbing-panel [data-pl-nav="material"][data-value="Fontanería"]{--men-accent:#116a70;--men-tint:#e7f9f8;--men-edge:#a2d7d2}
+#plumbing-panel [data-pl-nav="material"] small{color:inherit!important;opacity:.85}
+#plumbing-panel [data-pl-nav="material"].is-selected small{opacity:.93}
+#catalogo .nv-familias-v3287>.subfilter{background:#fff!important;color:#25445e!important;border-color:#9bb0c3!important}
+#nv3297-manage:not([hidden]){background:#eaf5ee!important;color:#205e40!important;border:1px solid #93bba3!important}
+@media(prefers-reduced-motion:reduce){#filters .filter{transition:none!important}}
+</style>
 </head>
 <body>
 <div class="preview-banner"><span class="preview-dot"></span> Precios y existencias sujetos a confirmación</div>
@@ -315,7 +391,7 @@ html.nv3299-can-disable #products article[data-card]>.nv3299-disable-card{positi
 <script defer src="./reportes-diarios-v1.js?v=1-comparativos-caja"></script>
 <script defer src="./respaldo-datos-v1.js?v=3254-respaldo-folios"></script>
 
-<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3299-x-inhabilitar',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3288-departamentos"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3287-familias-costo-preciso"></script><script defer src="./agregar-productos-v28-4.js?v=3287-familias-costo-preciso"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3300-menus-color',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3288-departamentos"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3287-familias-costo-preciso"></script><script defer src="./agregar-productos-v28-4.js?v=3287-familias-costo-preciso"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
 <script defer src="./inventario-integral-v29.js?v=3063-auditoria"></script>
 <script defer src="./ventas-espera-v1.js?v=3148-carlos"></script>
 <script defer src="./inventario-fisico-v298.js?v=3153-inventario-continuo"></script>
