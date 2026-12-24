@@ -110,6 +110,45 @@ function navarroMeasureName(value){return navarroFractionSyntax(navarroLegacyMea
 window.NAVARRO_FORMAT_MEDIDA=navarroMeasureName;
 window.NAVARRO_FRACTION_SYNTAX=navarroFractionSyntax;
 window.NAVARRO_FUZZY_WORD=navarroOneEdit;
+// Alias exclusivamente de consulta, no se cambian nombres, códigos ni el micrófono.
+function navarroTeeQuery(raw){
+ const original=String(raw??''),plain=nvPlain(original).trim().replace(/\s+/g,' ');
+ if(!plain||!/[Tt]/.test(plain))return original;
+ let q=plain,changed=false;
+ // TPR es el atajo elegido por el negocio para TEE PPR; no cambia material TPR de mangos/herramientas.
+ const prefix=/^(?:(?:BUSCO|NECESITO|QUIERO|BUSCAR|DAME|TIENES|HAY)\s+)?(?:(?:UN[OA]?|LA|EL|LAS|LOS)\s+)?/;
+ const plumbing=/\b(?:PVC|CPVC|PPR|PEX|ABS|HIDRAULIC[OA]S?|GALVANIZAD[OA]S?|COBRE|POLIMEX|POLIDUCTO|TERM[OA]FUSION|TERMO\s*FUSION|SANITARI[OA]S?|CONEXION(?:ES)?|ROSCAD[OA]S?|LIS[OA]S?|MACHO|HEMBRA|CENTRO|LATERAL|REDUCCION(?:ES)?|REDUCID[OA]S?|PULGADAS?|FOSET|FOSSET|DICA|URREA)\b/;
+ const measure=/(?:^|\s)(?:\d{1,3}(?:[\s/\-][0-9]{1,3})?|MEDI[AO]|MITAD|UN[OA]?|DOS|TRES|CUATRO|CINCO|SEIS|SIETE|OCHO|NUEVE|DIEZ|CUARTOS?|OCTAVOS?)(?=\s|$|[”"´'])|[½¼¾]/;
+ const unrelated=/\b(?:MANGO|EMPUÑADURA|EMPU[NÑ]ADURA|CAUCHO|GOMA|SUELA|GUANTE|MARTILLO|PINZAS?|DESARMADOR|CABLE|TORNILLOS?|PIJAS?|LENTES|LLAVE\s+T|TUBERIA\s+TPR)\b/;
+ const atStart=q.slice(q.match(prefix)?.[0].length||0);
+ if(!unrelated.test(q)){
+  const replaceStart=(rx,to)=>{
+   const m=atStart.match(rx);if(!m)return;
+   const rest=atStart.slice(m[0].length).trim();
+   if(!rest||plumbing.test(rest)||measure.test(rest)||/^(?:DE\s+)?(?:FOSET|TRUPER|DICA|URREA)\b/.test(rest)){
+     // Remove spoken request fillers only when the connection shorthand is unambiguous.
+     q=to+(rest?' '+rest:'');changed=true;
+   }
+  };
+  if(/^(?:TPR|T\s+P\s+R)\b/.test(atStart))replaceStart(/^(?:TPR|T\s+P\s+R)\b/,'TEE PPR');
+  else if(/^(?:T|TE|TI|TES|TEES)\b/.test(atStart))replaceStart(/^(?:T|TE|TI|TES|TEES)\b/,'TEE');
+  else if(plumbing.test(q)&&/\b(?:T|TE|TI|TES)(?=\s|$)/.test(q)){
+   // Material followed by connection shorthand, or "conexión en T"; never replace inside words.
+   q=q.replace(/\b(?:T|TE|TI|TES)\b(?=\s|$)/,(m,offset)=>{
+    const left=q.slice(0,offset),right=q.slice(offset+m.length);
+    if(plumbing.test(left)&&(measure.test(right)||!right.trim()||plumbing.test(right))||
+       /\bCONEXION(?:ES)?\s+(?:EN\s+|TIPO\s+)?$/.test(left)){changed=true;return 'TEE';}
+    return m;
+   });
+  }
+ }
+ if(/\bTEE\b/.test(q)){
+   const size=q.replace(/\bMEDIA\b(?!\s+(?:VUELTA|CANA|LUNA|CARA)\b)/g,'1/2').replace(/\b(?:TERMO\s+FUSION|TERMOFUSION)\b/g,'PPR');
+   // TERMOFUSION is PPR in this catalogue; do not introduce duplicates in the actual token set.
+   if(size!==q){q=size;changed=true;}
+ }
+ return changed?q:original;
+}
 /* NAVARRO 360 — Buscador completo V4, 09-nov-2026.
    Consulta solamente la copia de NAVARRO_DB; no altera precios, carrito, escáner ni SIFO.
    Por nombre: primero artículos ajenos al Grupo Truper, después artículos relacionados
@@ -470,11 +509,13 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
   }
   function searchByName(raw,dictionary,imgFor,revision) {
     lastCorrection='';lastAlternatives=[];lastPartial=false;
-    const screwMatches=searchFasteners(raw,dictionary,imgFor,revision);if(screwMatches!==null)return screwMatches;
-    const normalized=normalize(raw);
+    const expandedQuery=navarroTeeQuery(raw);
+    const screwMatches=searchFasteners(expandedQuery,dictionary,imgFor,revision);if(screwMatches!==null)return screwMatches;
+    const normalized=normalize(expandedQuery);
     if(normalized.length<2 || /^\d+$/.test(normalized))return [];
     // Alias de consulta precisos: no alterar el nombre ni el precio de la ficha.
-    let query=String(raw??'');
+    let query=String(expandedQuery??'');
+    if(query!==String(raw??''))lastCorrection=String(raw??'').trim()+' → '+query;
     query=query.replace(/\bCINTA\s+(?:DE\s+)?TEFL[ÓO]N\b/gi,'TEFLON');
     query=query.replace(/\bTE\s+(?=(?:DE\s+)?(?:PVC|CPVC|PPR|HIDR[AÁ]ULIC[OA])\b)/gi,'TEE ');
     const tk=[...new Set(tokens(query))];
@@ -552,7 +593,7 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3296-buscador-estable',
+    version:'3306-tee-tpr',
     partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),
@@ -634,7 +675,8 @@ function expand(t){
  if(cache.size>100)cache.clear();cache.set(t,out);return out;
 }
 function suggest(raw){
- const normalized=norm(raw);
+ const expanded=navarroTeeQuery(raw);
+ const normalized=norm(expanded);
  if(normalized.length<2)return [];
  if(/^\d{5,}$/.test(normalized)){
   const live=window.NAVARRO_CATALOGO_V3083?.get?.(normalized);
@@ -643,7 +685,7 @@ function suggest(raw){
   const pos=codeIndex.get(normalized);return pos==null?[]:[{type:'product',...rows[pos]}];
  }
  if(/^\d+$/.test(normalized))return [];
- const tk=tokens(raw);if(!tk.length)return [];
+ const tk=tokens(expanded);if(!tk.length)return [];
  const snapshot=window.NAVARRO_CATALOGO_V3083?.searchSnapshot?.(raw);
  if(snapshot&&!snapshot.ready)return [];
  const consistent=snapshot?.rows??window.NAVARRO_CATALOGO_V3083?.search?.(raw)??buscador.searchByName(raw,suggestDictionary,()=>null);
