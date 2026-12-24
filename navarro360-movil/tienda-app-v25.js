@@ -492,18 +492,21 @@ function prioritizeScanCard(active){
   scanHome=null;
  }
 }
-// Keep the original interactive cards and their listeners. On phones the desktop search
-// container is hidden; put results under the visible mobile search before the admin links.
-const mobileResultsMedia=matchMedia('(max-width:700px)');
-let mobileResultHome=null,mobileResultObserver=null;
+// V3290: keep the single interactive grid directly under the VISIBLE search bar.
+const phoneSearchMedia=matchMedia('(max-width:700px)');
+const mobileResultsMedia=matchMedia('(max-width:700px), (max-width:1200px) and (pointer:coarse)');
+let mobileResultHome=null,mobileResultObserver=null,mobileResultWrap=null;
+function mobileSearchWrap(){
+ return phoneSearchMedia.matches?q('#search-mobile')?.closest('.mobile-search-wrap'):q('#search')?.closest('.search-wrap');
+}
 function placeMobileResults(active,hasCards){
  const panel=q('#nv3275-mobile-results'),heading=q('#listing-title')?.closest('.listing-head');
  const host=q('#products'),more=q('#search-more-wrap'),empty=q('#no-results');
- const wrap=q('#search-mobile')?.closest('.mobile-search-wrap');
+ const wrap=mobileSearchWrap();
  if(!panel||!heading||!host||!more||!empty||!wrap?.parentElement)return false;
  const nodes=[heading,host,more,empty];
  if(!active){
-  mobileResultObserver?.disconnect();mobileResultObserver=null;
+  mobileResultObserver?.disconnect();mobileResultObserver=null;mobileResultWrap=null;
   if(mobileResultHome){
    mobileResultHome.forEach((mark,i)=>mark.replaceWith(nodes[i]));
    if(catalogSearchNotice)empty.after(catalogSearchNotice);
@@ -513,31 +516,56 @@ function placeMobileResults(active,hasCards){
  }
  if(!mobileResultHome){
   mobileResultHome=nodes.map(node=>{const mark=document.createComment('navarro-mobile-result-home');node.before(mark);return mark;});
-  panel.append(...nodes);
  }
- if(catalogSearchNotice&&catalogSearchNotice.parentNode!==panel)panel.append(catalogSearchNotice);
  panel.dataset.cards=hasCards?'yes':'no';panel.hidden=false;
  const stayBelowSearch=()=>{
-  if(!panel.hidden&&wrap.nextElementSibling!==panel)wrap.after(panel);
+  if(panel.hidden||!mobileResultHome)return;
+  // Late-loading tools insert near the products node. Leave these controls in
+  // their original catalogue area, not between the search and its first card.
+  const allowed=new Set([...nodes,catalogSearchNotice]);
+  for(const child of [...panel.children]){
+   if(!allowed.has(child))mobileResultHome[1].before(child);
+  }
+  let anchor=null;
+  for(const node of [...nodes,...(catalogSearchNotice?[catalogSearchNotice]:[])]){
+   if(anchor ? anchor.nextElementSibling!==node : panel.firstElementChild!==node){
+    if(anchor)anchor.after(node);else panel.prepend(node);
+   }
+   anchor=node;
+  }
+  if(wrap.nextElementSibling!==panel)wrap.after(panel);
  };
  stayBelowSearch();
- // The administration shortcut is also inserted after the search asynchronously
- // when Windows identifies the linked box. It belongs below the search results.
- if(!mobileResultObserver){
+ if(!mobileResultObserver||mobileResultWrap!==wrap){
+  mobileResultObserver?.disconnect();
+  mobileResultWrap=wrap;
   mobileResultObserver=new MutationObserver(stayBelowSearch);
   mobileResultObserver.observe(wrap.parentElement,{childList:true});
+  mobileResultObserver.observe(panel,{childList:true});
  }
  return true;
 }
 function revealMobileResults(){
- if(q('#nv3275-mobile-results')?.hidden!==false)return false;
- const wrap=q('#search-mobile')?.closest('.mobile-search-wrap');
+ if(!mobileResultsMedia.matches||q('#nv3275-mobile-results')?.hidden!==false)return false;
+ const wrap=mobileSearchWrap();
  if(!wrap?.getClientRects().length)return false;
- const rect=wrap.getBoundingClientRect(),height=window.visualViewport?.height||innerHeight;
- if(rect.top<0||rect.bottom>height-120)wrap.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+ const card=q('#products article[data-card]'),rect=wrap.getBoundingClientRect();
+ const viewport=window.visualViewport,top=viewport?.offsetTop||0,bottom=top+(viewport?.height||innerHeight);
+ const head=q('.header')?.getBoundingClientRect();
+ const visibleTop=head&&head.top<=top&&head.bottom>top?head.bottom:top;
+ if(rect.top<visibleTop||rect.bottom>bottom-120||(card&&card.getBoundingClientRect().top>bottom-45)){
+  const old=wrap.style.scrollMarginTop;wrap.style.scrollMarginTop=Math.max(0,visibleTop-top+4)+'px';
+  try{wrap.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'})}finally{wrap.style.scrollMarginTop=old}
+ }
  return true;
 }
+function revealMobileAfterSearch(){
+ if(!mobileResultsMedia.matches)return;
+ revealMobileResults();
+ requestAnimationFrame(revealMobileResults);
+}
 mobileResultsMedia.addEventListener?.('change',()=>renderProducts(true));
+phoneSearchMedia.addEventListener?.('change',()=>{if(mobileResultsMedia.matches)renderProducts(true)});
 function showCatalogSearchStatus(show){
  if(!catalogSearchNotice&&!show)return;
  if(!catalogSearchNotice){
@@ -1348,8 +1376,8 @@ function keepSelectedCard(id,preferred,keyboard=false){
  if(keyboard)focusWithoutScroll(q('#products').firstElementChild);
  if(mobileResultsMedia.matches){
   // Before relayout, keep the result at the top of the viewport without reopening the keyboard.
-  if(document.activeElement===q('#search-mobile'))document.activeElement.blur();
-  requestAnimationFrame(revealMobileResults);
+  if(document.activeElement===q('#search-mobile')||(mobileResultsMedia.matches&&document.activeElement===q('#search')))document.activeElement.blur();
+  revealMobileAfterSearch();
  }
  return true;
 }
@@ -1402,7 +1430,7 @@ q('#nv3092-dismiss')?.addEventListener('click',()=>{
  scanCardCode=selectedCardCode='';
  if(mobileResultsMedia.matches&&q('#nv3275-mobile-results')?.hidden===false){
   syncSearchField('');
-  q('#search-mobile')?.closest('.mobile-search-wrap')?.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
+  mobileSearchWrap()?.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
   return;
  }
  renderProducts();focusProductSearch(q('#search'));
@@ -1414,22 +1442,24 @@ window.NAVARRO_MOSTRAR_ALTA_V3096=code=>{
  scanCardCode='';syncSearchField(id);
  const card=q('#products article[data-card="'+id+'"]');
  if(!card)return false;
- card.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+ if(mobileResultsMedia.matches)revealMobileAfterSearch();
+ else card.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
  return true;
 };
 function clearSearchField(input){
  selectedCardCode='';
  input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));focusWithoutScroll(input);
 }
-q('#search').addEventListener('input',e=>syncSearchField(e.target.value,true));
-q('#search-mobile').addEventListener('input',e=>{
- syncSearchField(e.target.value,true);
- if(e.target.value.trim())revealMobileResults();
-});
-q('#search-mobile').addEventListener('keyup',e=>{
- if(e.key!=='Enter'||e.isComposing||q('#nv3275-mobile-results')?.dataset.cards!=='yes')return;
- e.target.blur();revealMobileResults();
-});
+for(const field of [q('#search'),q('#search-mobile')]){
+ field.addEventListener('input',e=>{
+  syncSearchField(e.target.value,true);
+  if(e.target.value.trim())revealMobileAfterSearch();
+ });
+ field.addEventListener('keyup',e=>{
+  if(!mobileResultsMedia.matches||e.key!=='Enter'||e.isComposing||q('#nv3275-mobile-results')?.dataset.cards!=='yes')return;
+  e.target.blur();revealMobileAfterSearch();
+ });
+}
 q('#clear-search').addEventListener('click',()=>clearSearchField(q('#search')));
 q('#clear-search-mobile')?.addEventListener('click',()=>clearSearchField(q('#search-mobile')));
 q('#search-more').addEventListener('click',()=>{nameLimit+=LIMIT;renderProducts()});

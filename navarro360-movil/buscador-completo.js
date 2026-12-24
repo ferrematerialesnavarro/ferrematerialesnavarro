@@ -697,7 +697,7 @@ function init(){
  }
  function inlineCards(input){
   const result=document.getElementById('nv3275-mobile-results');
-  return input?.id==='search-mobile'&&result&&!result.hidden&&result.dataset.cards==='yes';
+  return !!(input&&['search','search-mobile'].includes(input.id)&&result&&!result.hidden&&result.dataset.cards==='yes'&&input.closest('.mobile-search-wrap,.search-wrap')?.nextElementSibling===result);
  }
  function show(){
   if(inlineCards(active)){hide();return;}
