@@ -566,6 +566,70 @@ function revealMobileAfterSearch(){
 }
 mobileResultsMedia.addEventListener?.('change',()=>renderProducts(true));
 phoneSearchMedia.addEventListener?.('change',()=>{if(mobileResultsMedia.matches)renderProducts(true)});
+// V3291: the auxiliary tools must never interrupt a mobile department's cards.
+const nv3291ToolIds=['nv3080-list-tool','nv-notices-v3061','nv-frequent-v3060','nv3101-tools'];
+const nv3291ToolHomes=new Map();
+let nv3291Tools=null;
+function arrangeMobileCatalogTools(){
+ const catalog=q('#catalogo'),foot=catalog?.querySelector('.catalog-footnote');
+ if(!catalog||!foot)return;
+ if(!mobileResultsMedia.matches){
+  for(const [node,mark] of nv3291ToolHomes){
+   if(mark.isConnected)mark.replaceWith(node);
+   else foot.before(node);
+  }
+  nv3291ToolHomes.clear();nv3291Tools?.remove();nv3291Tools=null;
+  return;
+ }
+ if(!nv3291Tools){
+  nv3291Tools=document.createElement('section');
+  nv3291Tools.id='nv3291-catalog-tools';
+  nv3291Tools.setAttribute('aria-label','Herramientas de caja');
+  foot.before(nv3291Tools);
+ }
+ for(const id of nv3291ToolIds){
+  const node=document.getElementById(id);
+  if(!node||node.parentElement===nv3291Tools)continue;
+  if(!nv3291ToolHomes.has(node)){
+   const mark=document.createComment('navarro-catalog-tool-home');
+   // Keep restore markers in the catalogue, even if late initialization
+   // inserted a tool next to a grid already moved to the mobile search.
+   if(node.parentElement===catalog)node.before(mark);
+   else foot.before(mark);
+   nv3291ToolHomes.set(node,mark);
+  }
+  nv3291Tools.append(node);
+ }
+ // If a later tool was mounted first, maintain the familiar order.
+ let prev=null;
+ for(const id of nv3291ToolIds){
+  const node=document.getElementById(id);
+  if(node?.parentElement!==nv3291Tools)continue;
+  if(prev?prev.nextElementSibling!==node:nv3291Tools.firstElementChild!==node){
+   if(prev)prev.after(node);else nv3291Tools.prepend(node);
+  }
+  prev=node;
+ }
+}
+function mountMobileCatalogTools(){
+ const catalog=q('#catalogo'),panel=q('#nv3275-mobile-results');
+ if(!catalog||!panel)return;
+ // Notification centre may mount beside the already-relocated frequent-products tool.
+ // Observe only direct children of this small host, not the product cards.
+ let toolObserver=null,prior=null;
+ const watch=()=>{
+  arrangeMobileCatalogTools();
+  if(nv3291Tools!==prior){
+   toolObserver?.disconnect();prior=nv3291Tools;
+   if(prior){toolObserver=new MutationObserver(arrangeMobileCatalogTools);toolObserver.observe(prior,{childList:true});}
+  }
+ };
+ const layoutObserver=new MutationObserver(watch);
+ layoutObserver.observe(catalog,{childList:true});
+ layoutObserver.observe(panel,{childList:true});
+ mobileResultsMedia.addEventListener?.('change',watch);
+ watch();
+}
 function showCatalogSearchStatus(show){
  if(!catalogSearchNotice&&!show)return;
  if(!catalogSearchNotice){
@@ -1275,7 +1339,7 @@ function mountCompleteFamilies(){
  caption();hide();
 }
 
-q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts();save();mountCompleteFamilies();
+q('#year').textContent=new Date().getFullYear();renderFilters();renderProducts();save();mountCompleteFamilies();mountMobileCatalogTools();
 // V3107B: la ficha exacta se verifica al renderizar; sin observador permanente de tarjetas.
 // Elegir una sección es navegación: no aplicar la consulta anterior a esa sección.
 function browseCatalog(nextCategory,nextSubcategory='Todos'){
