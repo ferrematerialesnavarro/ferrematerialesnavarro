@@ -74,7 +74,7 @@
   '#nv28-image .nv28-option img{display:block;width:100%;height:110px;object-fit:contain;background:#f4f7f5;border-radius:8px}',
   '#nv28-image .nv28-option span{display:block;white-space:normal;font-size:11px;padding:5px 2px;line-height:1.4}',
   '#nv28-image .nv28-note{font:12px/1.5 system-ui;color:#4e6b5d;margin:5px 0}',
-  '#nv28-selected[hidden],#nv28-results[hidden]{display:none!important}',
+  '#nv28-selected[hidden],#nv28-results[hidden],#nv28-google[hidden]{display:none!important}',
   '#nv28-selected{display:flex;gap:10px;align-items:center;padding:9px;border:1px solid #abcdb8;background:#ebf8ef;border-radius:11px}',
   '#nv28-selected img{height:90px;width:90px;object-fit:contain;background:white;border-radius:7px}',
   '#nv28-selected div{min-width:0;font-size:12px;flex:1;overflow-wrap:anywhere}',
@@ -105,15 +105,15 @@
   '<p class="nv28-note">Agrega la marca o clave del empaque si la tienes. Así podemos distinguir modelos y medidas.</p>',
   '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><label>Marca (opcional)<input id="nv28-brand" maxlength="35" autocomplete="off" placeholder="Ej. DICA"></label><label>Modelo o clave (opcional)<input id="nv28-model" maxlength="30" autocomplete="off" placeholder="Ej. 3401CV"></label></div>',
   '<div class="nv28-actions">',
-   '<button type="button" id="nv28-search">🔎 Buscar foto del producto</button>',
    '<button type="button" id="nv28-camera-button">📷 Tomar foto</button>',
    '<button type="button" id="nv28-gallery-button">🖼️ Elegir de galería</button>',
    '<button type="button" id="nv3310-paste-photo" style="flex:1 1 100%;background:#e4f3e8;color:#14543a">📋 Pegar imagen copiada</button>',
+   '<button type="button" id="nv28-search" style="flex:1 1 100%">Recomendar fotos del catálogo</button>',
   '</div>',
   '<input type="file" id="nv28-camera" accept="image/*" capture="environment" hidden aria-label="Tomar foto con la cámara">',
   '<input type="file" id="nv28-gallery" name="image" accept="image/*" hidden aria-label="Elegir foto de la galería">',
   '<div id="nv3310-paste-box" hidden><div id="nv3310-paste-field" role="textbox" aria-label="Pegar la imagen copiada" contenteditable="true" inputmode="none" spellcheck="false" style="border:2px dashed #9ac8b0;border-radius:10px;min-height:58px;background:white;padding:12px;color:#176a45;font-weight:750">Mantén presionado aquí y toca Pegar</div></div>',
-  '<p id="nv28-photo-message" class="nv28-note" role="status" aria-live="polite">Foto opcional. Busca recomendaciones cuando las necesites.</p>',
+  '<p id="nv28-photo-message" class="nv28-note" role="status" aria-live="polite">Foto opcional. Busca en Google, copia la imagen y pégala aquí.</p>',
   '<div id="nv28-results" class="nv28-grid" hidden></div>',
   '<div id="nv28-selected" hidden><img alt="Vista previa de la foto seleccionada"><div><strong>Foto seleccionada</strong><p id="nv28-selected-source"></p><button type="button" id="nv28-clear" style="padding:7px;border:1px solid #adc7ba;border-radius:8px;background:white;color:#234">Cambiar foto</button></div></div>',
   '<p class="nv28-note">Revisa el empaque, modelo y medida. Solo se muestran fotos de NAVARRO y fotos libres con coincidencias; tú eliges cuál vincular.</p>',
@@ -389,7 +389,7 @@
   resetPaste();++nv28Seq;photoPending=false;nv28Preview('','');nv28Results.replaceChildren();nv28Results.hidden=true;nv28LocalGrid.replaceChildren();nv28Local.hidden=true;
   nv28SearchKey='';nv28Searching=false;nv28Search.disabled=false;nv28Gallery.value='';nv28Camera.value='';
   nv28ModelField.value='';nv28BrandField.value='';nv28IdentityKey=nv28Key();nv28UpdateGoogle();
-  nv28Notice('Foto opcional. Busca recomendaciones cuando las necesites.');
+  nv28Notice('Foto opcional. Busca en Google, copia la imagen y pégala aquí.');
  }
 
  function nv28ChooseFile(input,source){
@@ -564,14 +564,14 @@
  const nv28Key=()=>JSON.stringify([String(codeField.value||'').trim(),nv28Lex(form.elements.name.value).join(' '),nv28Model(nv28ModelField.value),nv28Lex(nv28BrandField.value).join(' ')]);
  const nv28ExternalLink=document.createElement('a');
  nv28ExternalLink.id='nv28-google';nv28ExternalLink.target='_blank';nv28ExternalLink.rel='noopener noreferrer';
- nv28ExternalLink.textContent='Buscar en Google Imágenes';
- nv28ExternalLink.style.cssText='font:750 13px system-ui;color:#14543a;text-decoration:underline';
- nv28Local.insertAdjacentElement('afterend',nv28ExternalLink);
+ nv28ExternalLink.textContent='🔎 Buscar foto del producto en Google';
+ nv28ExternalLink.style.cssText='display:block;box-sizing:border-box;flex:1 1 100%;min-height:48px;padding:13px 11px;background:#176a45;color:white;border:1px solid #176a45;border-radius:10px;font:800 15px/1.3 system-ui;text-decoration:none;text-align:center';
+ mask.querySelector('.nv28-actions').prepend(nv28ExternalLink);
  const nv28NameLink=document.createElement('a');
  nv28NameLink.target='_blank';nv28NameLink.rel='noopener noreferrer';
  nv28NameLink.textContent='Buscar solo por nombre';
- nv28NameLink.style.cssText=nv28ExternalLink.style.cssText+';display:block;margin-top:8px';
- nv28ExternalLink.insertAdjacentElement('afterend',nv28NameLink);
+ nv28NameLink.style.cssText='font:750 13px system-ui;color:#14543a;text-decoration:underline;display:block;margin-top:8px';
+ nv28Local.insertAdjacentElement('afterend',nv28NameLink);
  const nv28GoogleNote=document.createElement('p');nv28GoogleNote.className='nv28-note';
  nv28GoogleNote.textContent='Si tienes permiso para usar la foto exacta, mantén presionada la imagen en Google, elige Copiar imagen y vuelve aquí a Pegar imagen copiada.';
  nv28NameLink.insertAdjacentElement('afterend',nv28GoogleNote);
@@ -642,7 +642,8 @@
  }
  nv28UpdateGoogle();
  for(const link of [nv28ExternalLink,nv28NameLink])link.addEventListener('click',event=>{
-  nv28UpdateGoogle();if(link.hidden)event.preventDefault();
+  nv28UpdateGoogle();if(link.hidden){event.preventDefault();return;}
+  if(!smart.persist()){event.preventDefault();nv28Notice('No se pudo conservar el borrador. Vuelve a intentar antes de abrir Google.');}
  });
 
  async function nv28SearchOpenverse(term){
