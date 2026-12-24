@@ -2,7 +2,8 @@
 (()=>{
 'use strict';
 const pairs=[['search-mobile','nv3302-voice-mobile','nv3302-voice-status-mobile'],['search','nv3302-voice-desktop','nv3302-voice-status-desktop']];
-let active=null,serial=0,hintTimer=0;
+let active=null,serial=0,hintTimer=0,closingUntil=0;
+const appleMobile=/iP(hone|ad|od)/i.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const $=id=>document.getElementById(id);
 const getRecognition=()=>window.SpeechRecognition||window.webkitSpeechRecognition;
 function status(id,msg,delay=0){
@@ -17,26 +18,26 @@ function clearTimers(state){clearTimeout(state.timer);clearTimeout(state.silence
 function restorePreview(state){if(state.preview!==null&&state.field.value===state.preview)state.field.value=state.original;}
 function cancel({quiet=true,keepTyped=false}={}){
  const state=active;if(!state)return;
- active=null;serial++;clearTimers(state);setButton(state.buttonId,false);
+ active=null;serial++;clearTimers(state);setButton(state.buttonId,false);closingUntil=Date.now()+500;
  if(!keepTyped)restorePreview(state);
  try{state.rec.abort();}catch{}
  if(quiet)hide(state.statusId);
 }
 function finish(state,message=''){
  if(active!==state)return;
- clearTimers(state);active=null;setButton(state.buttonId,false);
+ clearTimers(state);active=null;setButton(state.buttonId,false);closingUntil=Date.now()+350;
  restorePreview(state);
  if(message)status(state.statusId,message,7000);else hide(state.statusId);
 }
-function commit(state){
+function commit(state,nativeEnd=false){
  if(active!==state)return;
  const query=queryText(state.best);
  if(!query){finish(state,'No llegó texto del micrófono. Intenta en Safari o con el dictado del teclado.');return;}
- clearTimers(state);active=null;setButton(state.buttonId,false);hide(state.statusId);
+ clearTimers(state);active=null;setButton(state.buttonId,false);hide(state.statusId);closingUntil=Date.now()+(nativeEnd?0:500);
  state.field.value=query;
  state.field.dispatchEvent(new Event('input',{bubbles:true}));
  if(document.activeElement===state.field)state.field.blur();
- try{state.rec.abort();}catch{}
+ if(!nativeEnd)try{state.rec.abort();}catch{}
 }
 function stopAndCommit(state){
  if(active!==state||state.stopping)return;
@@ -64,6 +65,7 @@ function fallback(field,statusId){
 function listen(field,buttonId,statusId){
  if(active&&active.field===field){stopAndCommit(active);return;}
  if(active)cancel();
+ if(Date.now()<closingUntil){status(statusId,'El micrófono está terminando la sesión anterior. Toca nuevamente en un momento.',2500);return;}
  const Recognition=getRecognition();
  if(typeof Recognition!=='function'){fallback(field,statusId);return;}
  let rec;
@@ -71,11 +73,11 @@ function listen(field,buttonId,statusId){
  const state={rec,field,buttonId,statusId,timer:0,silence:0,stopTimer:0,token:++serial,original:field.value,preview:null,best:'',stopping:false,segments:new Map()};
  active=state;
  // A user can pause briefly between the product, material, and measure.
- rec.lang='es-MX';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
- rec.onstart=()=>{if(active===state)status(statusId,'Escuchando… di el nombre completo del producto.');};
+ rec.lang='es-MX';rec.continuous=!appleMobile;rec.interimResults=true;rec.maxAlternatives=1;
+ rec.onstart=()=>{if(active===state)status(statusId,appleMobile?'Escuchando… di el producto y espera a que termine solo.':'Escuchando… di el nombre completo del producto.');};
  rec.onaudiostart=()=>{if(active===state)status(statusId,'Micrófono activo · habla cerca del teléfono.');};
  rec.onspeechstart=()=>{if(active===state&&!state.stopping){clearTimeout(state.silence);status(statusId,state.best?'Entendí: '+state.best:'Escuchando…');}};
- rec.onspeechend=()=>{if(active===state)queueSilence(state,1000);};
+ rec.onspeechend=()=>{if(active===state){if(!appleMobile)queueSilence(state,1000);else status(statusId,state.best?'Entendí: '+state.best+' · Procesando…':'Procesando voz…');}};
  rec.onaudioend=()=>{if(active===state)status(statusId,state.best?'Entendí: '+state.best+' · Procesando…':'Procesando voz…');};
  rec.onresult=e=>{
   if(active!==state||state.token!==serial)return;
@@ -86,10 +88,10 @@ function listen(field,buttonId,statusId){
   const text=queryText([...state.segments.entries()].sort((a,b)=>a[0]-b[0]).map(([,r])=>r.text).join(' '));
   if(!text)return;
   state.best=text;state.preview=text;field.value=text;
-  status(statusId,'Entendí: '+text+' · toca el micrófono para terminar.');
+  status(statusId,'Entendí: '+text+(appleMobile?' · espera un momento.':' · toca el micrófono para terminar.'));
   // No search or commercial action on incomplete words. Commit after pause, user stop or native end.
   const final=[...state.segments.values()].every(r=>r.final);
-  queueSilence(state,final?1450:1800);
+  if(!appleMobile)queueSilence(state,final?1450:1800);
  };
  rec.onerror=e=>{
   if(active!==state)return;
@@ -105,7 +107,7 @@ function listen(field,buttonId,statusId){
   }[e.error]||'No se pudo activar el dictado. Prueba en Safari o usa el teclado.';
   finish(state,msg);
  };
- rec.onend=()=>{if(active===state)commit(state);};
+ rec.onend=()=>{if(active===state)commit(state,true);};
  setButton(buttonId,true);status(statusId,'Activando micrófono…');
  // Only an explicit tap starts; the browser handles speech recognition and permission.
  // A hard cap also handles engines that never dispatch an end event.
