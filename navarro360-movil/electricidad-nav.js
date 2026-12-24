@@ -59,7 +59,7 @@ function create({dictionary,panel,onChange,isApproved,isInactive=()=>false}){
   if(attributes)rows.push({...attributes,id,record:p});
  }}
  rows.sort((a,b)=>FAMILIES.findIndex(x=>x[0]===a.family)-FAMILIES.findIndex(x=>x[0]===b.family)||a.record.name.localeCompare(b.record.name,'es',{numeric:true}));
- let state={family:'',type:'',size:'',presentation:''};
+ let state={family:'',type:'',size:'',presentation:''},lastPanelMarkup=null;
  const activeRows=()=>{
   const old=rows.filter(r=>!isInactive(r.id));
   const api=window.NAVARRO_DEPARTAMENTOS_V3288;if(!api)return old;
@@ -70,19 +70,20 @@ function create({dictionary,panel,onChange,isApproved,isInactive=()=>false}){
    return {...explicit,...p,family,type:p.type||explicit.type||'',size:p.size||explicit.size||'',presentation:p.presentation||explicit.presentation||'',record:p};
   });
  };
- const count=family=>activeRows().filter(r=>r.family===family).length;
+ const count=(family,source)=>source.filter(r=>r.family===family).length;
  const unique=(base,key)=>[...new Set(base.map(x=>x[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
- const shortlist=()=>activeRows().filter(p=>(!state.family||p.family===state.family)&&(!state.type||p.type===state.type)&&(!state.size||p.size===state.size)&&(!state.presentation||p.presentation===state.presentation));
+ const shortlist=(source=activeRows())=>source.filter(p=>(!state.family||p.family===state.family)&&(!state.type||p.type===state.type)&&(!state.size||p.size===state.size)&&(!state.presentation||p.presentation===state.presentation));
  const choice=(label,key,val,active,extra)=>'<button type="button" class="el-chip'+(active?' el-active':'')+'" data-el-key="'+key+'" data-el-value="'+escapeHtml(val)+'" aria-pressed="'+(active?'true':'false')+'">'+(extra||'')+'<span>'+escapeHtml(label)+'</span></button>';
  function step(num,label,buttons){return '<section class="el-step"><div class="el-step-title"><span class="el-index">'+num+'</span><strong>'+escapeHtml(label)+'</strong></div><div class="el-options">'+buttons+'</div></section>';}
  function render(active){
   panel.hidden=!active;if(!active)return;
+  const source=activeRows();
   let html='<div class="el-header"><div><span class="el-eyebrow">NAVARRO 360 · ELECTRICIDAD</span><h3>Encuentra lo necesario para tu instalación</h3><p>Selecciona la familia, el tipo, el calibre o medida y la presentación. Puedes cambiar cualquier filtro sin empezar de nuevo.</p></div><button type="button" class="el-reset" data-el-key="reset" data-el-value="">Restablecer</button></div>';
   html+='<p class="el-safety">Productos de catálogo general. Los de Grupo Truper se consultan por código de barras exacto en el buscador.</p>';
-  const first=[...FAMILIES,...unique(activeRows(),'family').filter(n=>!FAMILIES.some(f=>f[0]===n)).map(f=>[f,'⚡'])].filter(f=>count(f[0])>0).map(([name,symbol])=>choice(name,'family',name,state.family===name,'<span class="el-symbol" aria-hidden="true">'+symbol+'</span><small>'+count(name)+'</small>')).join('');
+  const first=[...FAMILIES,...unique(source,'family').filter(n=>!FAMILIES.some(f=>f[0]===n)).map(f=>[f,'⚡'])].filter(f=>count(f[0],source)>0).map(([name,symbol])=>choice(name,'family',name,state.family===name,'<span class="el-symbol" aria-hidden="true">'+symbol+'</span><small>'+count(name,source)+'</small>')).join('');
   html+=step(1,'Subcatálogo',first);
   if(state.family){
-   const familyRows=activeRows().filter(r=>r.family===state.family);
+   const familyRows=source.filter(r=>r.family===state.family);
    const types=unique(familyRows,'type');
    html+=step(2,'Tipo de producto',choice('Todos los tipos','type','',!state.type)+types.map(v=>choice(v,'type',v,state.type===v)).join(''));
    const withType=familyRows.filter(r=>!state.type||r.type===state.type);
@@ -96,12 +97,12 @@ function create({dictionary,panel,onChange,isApproved,isInactive=()=>false}){
    if(presentations.length>1){
     html+=step(sizes.length?4:3,'Presentación',choice('Todas','presentation','',!state.presentation)+presentations.map(v=>choice(v,'presentation',v,state.presentation===v)).join(''));
    }
-   const picked=shortlist();
+   const picked=shortlist(source);
    html+='<div class="el-summary"><strong>'+picked.length+' productos</strong><span>'+escapeHtml([state.family,state.type,state.size,state.presentation].filter(Boolean).join(' · '))+'</span></div>';
   }else{
-   html+='<div class="el-invite">👆 Elige un subcatálogo para mostrar sus productos. Encontramos '+activeRows().length+' referencias de electricidad en el catálogo general.</div>';
+   html+='<div class="el-invite">👆 Elige un subcatálogo para mostrar sus productos. Encontramos ' +source.length+' referencias de electricidad en el catálogo general.</div>';
   }
-  panel.innerHTML=html;
+  if(html!==lastPanelMarkup||!panel.firstElementChild){panel.innerHTML=html;lastPanelMarkup=html;}
  }
  panel.addEventListener('click',e=>{
   const button=e.target.closest('button[data-el-key]');if(!button)return;
@@ -126,7 +127,7 @@ function create({dictionary,panel,onChange,isApproved,isInactive=()=>false}){
  }
  function title(){return state.family?'Electricidad · '+state.family:'Electricidad · Selecciona un subcatálogo';}
  function intro(){return state.family?shortlist().length+' productos · '+[state.type,state.size,state.presentation].filter(Boolean).join(' · '):activeRows().length+' artículos eléctricos disponibles por subcatálogo';}
- return {render,products,title,intro,stats:()=>({available:activeRows().length,families:FAMILIES.map(([name])=>({name,total:count(name)}))})};
+ return {render,products,title,intro,stats:()=>({available:activeRows().length,families:FAMILIES.map(([name])=>({name,total:count(name,source)}))})};
 }
 window.NAVARRO_CREATE_ELECTRICIDAD=create;
 })();

@@ -403,12 +403,11 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
     const parsed=fastDims(r.name,false);
     if(parsed?.long)fastCatalog.set(r.id,{parsed,attrs:new Set(fastAttributes(r.name)),generic:r.generic});
   }
-  function searchFasteners(raw,dictionary,imgFor){
-    const q=fastDims(raw,true);
-    if(!q)return null; // Same legacy ranking for all other products and unmeasured text.
-    if(q.invalid)return [];
-    let wanted=[...new Set(fastAttributes(q.attrs))];
-    const pool=[];
+  let nav3296FastCache=null,nav3296FreshCache=null;
+  function fastPoolFor(dictionary,revision){
+    const cacheable=Number.isSafeInteger(revision);
+    if(cacheable&&nav3296FastCache?.dictionary===dictionary&&nav3296FastCache.revision===revision)return nav3296FastCache.groups;
+    const groups=new Map();
     for(const [id,p] of dictionary){
       if(!p?.name||!/^\d{5,30}$/.test(id))continue;
       const prior=indexedNames.get(id);
@@ -417,7 +416,22 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
         const parsed=fastDims(p.name,false);
         if(parsed?.long)hit={parsed,attrs:new Set(fastAttributes(p.name)),generic:!!(verified&&approved.isApproved(id,p.name))};
       }
-      if(!hit||hit.parsed.family!==q.family||hit.parsed.diam!==q.diam)continue;
+      if(!hit)continue;
+      const key=hit.parsed.family+'|'+hit.parsed.diam;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push({id,prior,hit});
+    }
+    if(cacheable)nav3296FastCache={dictionary,revision,groups};
+    return groups;
+  }
+  function searchFasteners(raw,dictionary,imgFor,revision){
+    const q=fastDims(raw,true);
+    if(!q)return null; // Same legacy ranking for all other products and unmeasured text.
+    if(q.invalid)return [];
+    let wanted=[...new Set(fastAttributes(q.attrs))];
+    const pool=[];
+    for(const {id,prior,hit} of fastPoolFor(dictionary,revision).get(q.family+'|'+q.diam)||[]){
+      const p=dictionary.get(id);if(!p)continue;
       if(q.long&&hit.parsed.long!==q.long&&!(q.family==='TUERCA'&&q.comparableRight&&hit.parsed.long==='tpi:'+q.secondRaw))continue;
       const isFull=hit.parsed.text===q.text;
       // No widened matching for protected catalog items; exact full names still work.
@@ -442,9 +456,21 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
       nameOrder.compare(a.p.name,b.p.name)||a.id.localeCompare(b.id));
     return matches.map(r=>({...r.p,display:navarroMeasureName(r.p.name),cat:'Catálogo general',sub:'',img:imgFor(r.id)}));
   }
-  function searchByName(raw,dictionary,imgFor) {
+  function liveRowsFor(dictionary,revision){
+    const cacheable=Number.isSafeInteger(revision);
+    if(cacheable&&nav3296FreshCache?.dictionary===dictionary&&nav3296FreshCache.revision===revision)return nav3296FreshCache.rows;
+    const fresh=[];
+    for(const [id,p] of dictionary){
+      if(!p||id==='00000'||!/^\d{5,30}$/.test(id)||indexedNames.get(id)===p.name)continue;
+      const words=tokens(p.name,true),wordSet=new Set(words);
+      fresh.push({id,name:p.name,tk:words,wordSet,flat:words.join(' '),normalized:normalize(p.name,true),generic:!!(verified&&approved.isApproved(id,p.name))});
+    }
+    if(cacheable)nav3296FreshCache={dictionary,revision,rows:fresh};
+    return fresh;
+  }
+  function searchByName(raw,dictionary,imgFor,revision) {
     lastCorrection='';lastAlternatives=[];lastPartial=false;
-    const screwMatches=searchFasteners(raw,dictionary,imgFor);if(screwMatches!==null)return screwMatches;
+    const screwMatches=searchFasteners(raw,dictionary,imgFor,revision);if(screwMatches!==null)return screwMatches;
     const normalized=normalize(raw);
     if(normalized.length<2 || /^\d+$/.test(normalized))return [];
     // Alias de consulta precisos: no alterar el nombre ni el precio de la ficha.
@@ -455,13 +481,8 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
     if(!tk.length)return [];
     const groups=tk.map(findToken);
     let selected=matching(groups,dictionary);
-    // También indexar temporalmente altas y nombres editados; nunca perderlos por una errata.
-    const fresh=[];
-    for(const [id,p] of dictionary){
-      if(!p||id==='00000'||!/^\d{5,30}$/.test(id)||indexedNames.get(id)===p.name)continue;
-      const words=tokens(p.name,true),wordSet=new Set(words);
-      fresh.push({id,name:p.name,tk:words,wordSet,flat:words.join(' '),normalized:normalize(p.name,true),generic:!!(verified&&approved.isApproved(id,p.name))});
-    }
+    // Reuse the live-name index until the caller signals a catalogue mutation.
+    const fresh=liveRowsFor(dictionary,revision);
     selected=[...selected,...fresh.filter(row=>tk.every(t=>tokenMatches(row,t)))];
     if(!selected.length){
       // Solo corregir un término que NO exista como palabra exacta. Mantener todas las demás palabras y dimensiones.
@@ -531,7 +552,7 @@ window.NAVARRO_FUZZY_WORD=navarroOneEdit;
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3289-medidas-fijaciones',
+    version:'3296-buscador-estable',
     partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),

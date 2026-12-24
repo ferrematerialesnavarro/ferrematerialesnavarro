@@ -742,7 +742,7 @@ const textSafe=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','
 function unique(items){return [...new Set(items)];}
 function orderedSizes(items){return unique(items).sort((a,b)=>sizeOrder.indexOf(a)-sizeOrder.indexOf(b));}
 function create({dictionary,panel,onChange,isInactive=()=>false}){
- let state={material:'',section:'',size:'',family:'',length:''};
+ let state={material:'',section:'',size:'',family:'',length:''},lastPanelMarkup=null;
  const offered=r=>dictionary.has(String(r[0]))&&!isInactive(String(r[0]))&&(window.NAVARRO_DEPARTAMENTOS_V3288?.belongs(String(r[0]),'Plomería')??true);
  const count=rs=>rs.filter(offered).length;
  const built=new Set(ROWS.map(r=>String(r[0])));
@@ -855,7 +855,7 @@ function create({dictionary,panel,onChange,isInactive=()=>false}){
     }
    }
   }
-  panel.innerHTML=body;
+  if(body!==lastPanelMarkup||!panel.firstElementChild){panel.innerHTML=body;lastPanelMarkup=body;}
  }
  panel?.addEventListener('click',ev=>{
   const btn=ev.target.closest('button'); if(!btn||btn.disabled)return;
