@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="es-MX">
-<head><meta name="navarro-offline-build" content="3300">
+<head><meta name="navarro-offline-build" content="3301">
 <link rel="preload" as="script" href="./catalogo-navarro-v71.js">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#071a39"><meta name="robots" content="noindex,nofollow"><meta name="description" content="Materiales de construcción, plomería, electricidad y pintura. Compra por WhatsApp en Ferremateriales Navarro y prepara tu pedido por WhatsApp.">
@@ -311,6 +311,22 @@ html.nv3299-can-disable #products article[data-card]>.nv3299-disable-card{positi
 #catalogo .nv-familias-v3287>.subfilter{background:#fff!important;color:#25445e!important;border-color:#9bb0c3!important}
 #nv3297-manage:not([hidden]){background:#eaf5ee!important;color:#205e40!important;border:1px solid #93bba3!important}
 @media(prefers-reduced-motion:reduce){#filters .filter{transition:none!important}}
+
+/* Uniform icon/label arrangement desktop and phone; retain existing department order. */
+#filters .filter{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:7px!important;min-width:0!important;line-height:1.12!important}
+#filters .filter .filter-icon{display:flex!important;align-items:center!important;justify-content:center!important;flex:0 0 auto!important;width:38px!important;height:38px!important;font-size:27px!important;line-height:1!important;margin:0!important}
+#filters .filter .filter-icon svg{width:32px!important;height:32px!important;max-width:100%!important;max-height:100%!important}
+#filters .filter>span:last-child{display:block!important;max-width:100%!important;font-weight:800;text-align:center;white-space:normal!important;overflow-wrap:normal}
+@media(min-width:701px){
+ #filters{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;align-items:stretch}
+ #filters .filter{width:100%!important;min-height:84px!important;padding:8px 3px!important;font-size:12px!important;border-radius:14px!important;}
+}
+@media(min-width:1100px){#filters{grid-template-columns:repeat(10,minmax(0,1fr))}}
+@media(max-width:700px){
+ #filters .filter .filter-icon{width:32px!important;height:32px!important;font-size:22px!important}
+ #filters .filter .filter-icon svg{width:28px!important;height:28px!important}
+ #filters .filter{gap:5px!important}
+}
 </style>
 </head>
 <body>
@@ -391,7 +407,7 @@ html.nv3299-can-disable #products article[data-card]>.nv3299-disable-card{positi
 <script defer src="./reportes-diarios-v1.js?v=1-comparativos-caja"></script>
 <script defer src="./respaldo-datos-v1.js?v=3254-respaldo-folios"></script>
 
-<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3300-menus-color',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3288-departamentos"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3287-familias-costo-preciso"></script><script defer src="./agregar-productos-v28-4.js?v=3287-familias-costo-preciso"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js?v=3301-menus-color',{updateViaCache:'none'}).catch(()=>{}))}</script><script src="./fotos-recuperadas.js?v=3288-departamentos"></script><script defer src="./escaner-barras.js?v=3223-camara-familias"></script><script defer src="./inventario-stock-publico.js?v=3155-stock-automatico"></script><script defer src="./altas-inteligentes-v3082.js?v=3287-familias-costo-preciso"></script><script defer src="./agregar-productos-v28-4.js?v=3287-familias-costo-preciso"></script><script defer src="./escaneo-altas-v28-3.js?v=3120-alta-pasos"></script><script defer src="./editar-productos-v25.js?v=3239-camara-caja"></script><script defer src="./centro-admin-movil-v27-1.js?v=3152-stock-movil"></script><script defer src="./centro-admin-ampliado-v27-1.js?v=3152-stock-movil"></script><script defer src="./acceso-admin-v27-2.js?v=3152-stock-movil"></script>
 <script defer src="./inventario-integral-v29.js?v=3063-auditoria"></script>
 <script defer src="./ventas-espera-v1.js?v=3148-carlos"></script>
 <script defer src="./inventario-fisico-v298.js?v=3153-inventario-continuo"></script>
