@@ -514,7 +514,9 @@ function navarroTeeQuery(raw){
       if(paths.length===1){const x=paths[0];wanted[x.i]=x.other;matches=pool.filter(r=>wanted.every(w=>r.hit.attrs.has(w)));lastCorrection=x.w+' → '+x.other;}
     }
     if(q.fix)lastCorrection=[q.fix,lastCorrection].filter(Boolean).join(' · ');
-    matches.sort((a,b)=>Number(a.hit.parsed.long.startsWith('tpi:'))-Number(b.hit.parsed.long.startsWith('tpi:'))||
+    // Primero genéricos aprobados/altas genéricas; después las otras marcas.
+    // Dentro de cada grupo mantener el orden numérico de menor a mayor.
+    matches.sort((a,b)=>Number(b.hit.generic)-Number(a.hit.generic)||Number(a.hit.parsed.long.startsWith('tpi:'))-Number(b.hit.parsed.long.startsWith('tpi:'))||
       Number(a.hit.parsed.long.split(':')[1])-Number(b.hit.parsed.long.split(':')[1])||
       Number(b.isFull)-Number(a.isFull)||Number(b.hit.generic)-Number(a.hit.generic)||
       nameOrder.compare(a.p.name,b.p.name)||a.id.localeCompare(b.id));
@@ -618,7 +620,7 @@ function navarroTeeQuery(raw){
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3307-coincidencias-completas',
+    version:'3308-genericos-prioridad',
     partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),
