@@ -36,7 +36,9 @@ function report(day,list){
   t.count++;t.total+=r.total;
   if(r.status==='pagado'){
    t.paid+=r.total;
-   if(r.method==='cash')t.cash+=r.total;
+   const split=r.method==='mixed'?window.NAVARRO_PAGO_MIXTO_V3316?.parts(r.paymentParts,r.total):null;
+   if(split){for(const k of ['cash','card','transfer'])t[k]+=split[k];}
+   else if(r.method==='cash')t.cash+=r.total;
    else if(r.method==='card')t.card+=r.total;
    else if(r.method==='transfer')t.transfer+=r.total;
    else t.unknownPaid+=r.total;

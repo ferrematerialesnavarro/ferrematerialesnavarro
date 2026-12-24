@@ -12,10 +12,10 @@ const money=c=>pesos.format(c/100);
 const clean=(s,limit)=>String(s??'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,limit);
 function normalizeMethod(state,method){
  if(state==='cobrar')return 'credit';
- if(state==='pagado'&&['cash','card','transfer'].includes(method))return method;
+ if(state==='pagado'&&['cash','card','transfer','mixed'].includes(method))return method;
  return 'unknown';
 }
-const methodLabel=m=>({cash:'Efectivo',card:'Tarjeta',transfer:'Transferencia',credit:'Por cobrar',unknown:'Sin clasificar'})[m]||'Sin clasificar';
+const methodLabel=m=>({cash:'Efectivo',card:'Tarjeta',transfer:'Transferencia',mixed:'Mixto',credit:'Por cobrar',unknown:'Sin clasificar'})[m]||'Sin clasificar';
 function validJob(job){
  if(!job||typeof job!=='object'||!Array.isArray(job.rows)||job.rows.length<1||job.rows.length>100)return null;
  if(typeof job.jobId!=='string'||!/^[0-9a-z-]{8,80}$/i.test(job.jobId))return null;
@@ -32,9 +32,12 @@ function validJob(job){
  const flete=Number(job.flete||0);
  if(flete!==0&&flete!==5000)return null;
  const date=new Date(job.at||Date.now());
+ const isMixed=['paymentParts','cashReceived','cashChange'].some(k=>job[k]!==undefined);
+ const mix=isMixed?window.NAVARRO_PAGO_MIXTO_V3316?.payment(job,subtotal+flete):null;
+ if(isMixed&&(!mix||job.state!=='pagado'))return null;
  return {v:1,jobId:job.jobId,...(typeof job.folio==='string'&&/^[0-9]{4,12}$/.test(job.folio)&&Number(job.folio)>0?{folio:job.folio}:{}),at:isNaN(date.getTime())?new Date().toISOString():date.toISOString(),
-   rows,subtotal,flete,state:['pagado','cobrar'].includes(job.state)?job.state:'none',
-   client:clean(job.client,100),phone:clean(job.phone,30),address:clean(job.address,260),...(job.state==='cobrar'&&typeof job.creditClientId==='string'&&/^[0-9a-z-]{8,80}$/i.test(job.creditClientId)&&['COMPUTADORA','PABLO','DIANA','GOLI'].includes(job.creditBox)?{creditClientId:job.creditClientId,creditBox:job.creditBox}:{})};
+   rows,subtotal,flete,state:['pagado','cobrar'].includes(job.state)?job.state:'none',...(mix||{}),
+   client:clean(job.client,100),phone:clean(job.phone,30),address:clean(job.address,260),...(job.state==='cobrar'&&typeof job.creditClientId==='string'&&/^[0-9a-z-]{8,80}$/i.test(job.creditClientId)&&['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(job.creditBox)?{creditClientId:job.creditClientId,creditBox:job.creditBox}:{})};
 }
 function load(){
  try{
@@ -46,7 +49,7 @@ function persist(arr){
  try{localStorage.setItem(KEY,JSON.stringify(arr));return true}catch(_){return false}
 }
 function record(job,paymentMethod){
- const fixed=validJob(job);if(!fixed)return false;
+ const fixed=validJob(job);if(!fixed||!!fixed.paymentParts!==(paymentMethod==='mixed'))return false;
  const all=load(),existing=all.find(x=>x.job.jobId===fixed.jobId);
  if(existing&&(JSON.stringify(validJob(existing.job))!==JSON.stringify(fixed)||normalizeMethod(fixed.state,existing.paymentMethod)!==normalizeMethod(fixed.state,paymentMethod)))return false;
  if(fixed.creditClientId){try{if(window.NAVARRO_CLIENTES_V299?.record?.(fixed)!==true)throw Error('registro pendiente');}catch(e){window.alert('Venta recibida. No se pudo asociar el crédito ahora; conserva el ticket y revisa Clientes antes de registrar abonos.');}}
@@ -231,6 +234,7 @@ function makeRow(entry){
  if(entry.returnMode)details.splice(0,details.length,entry.returnMode==='cash'?'Devolución en efectivo':'Venta con devolución',entry.returnMode==='cash'?'Devuelto '+money(entry.refund):'Cobrado '+money(entry.total));
  if(job.client)details.push(job.client);
  details.push(methodLabel(normalizeMethod(job.state,entry.paymentMethod)));
+ if(entry.paymentMethod==='mixed'&&job.paymentParts)details.push('Efectivo '+money(job.paymentParts.cash)+' · Tarjeta '+money(job.paymentParts.card)+' · Transferencia '+money(job.paymentParts.transfer));
  if(entry.copies)details.push(entry.copies+' reimpresión(es)');
  text.textContent=details.join(' · ');
  wrap.appendChild(text);
@@ -306,7 +310,7 @@ function mount(){
  overlay.innerHTML='<section class="nv-history-box" role="dialog" aria-modal="true" aria-labelledby="nv-history-title">'+
   '<div class="nv-history-top"><h2 id="nv-history-title">🧾 Tickets recientes</h2><button type="button" id="nv-history-close" aria-label="Cerrar historial">✕</button></div>'+
   '<p class="nv-history-warning">Guardados solo en este iPhone o navegador. «En cola Windows» no confirma impresión física ni registro en SIFO. No se comparten entre equipos.</p>'+
-  '<div class="nv-history-filters"><label>Buscar ticket<input id="nv-history-query" type="search" placeholder="Folio, cliente, artículo o importe" autocomplete="off"></label><label>Fecha<input id="nv-history-date" type="date"></label><label>Forma de pago<select id="nv-history-method"><option value="">Todas</option><option value="cash">Efectivo</option><option value="card">Tarjeta</option><option value="transfer">Transferencia</option><option value="credit">Por cobrar</option><option value="unknown">Sin clasificar</option></select></label><button id="nv-history-clear" type="button">Limpiar filtros</button></div>'+
+  '<div class="nv-history-filters"><label>Buscar ticket<input id="nv-history-query" type="search" placeholder="Folio, cliente, artículo o importe" autocomplete="off"></label><label>Fecha<input id="nv-history-date" type="date"></label><label>Forma de pago<select id="nv-history-method"><option value="">Todas</option><option value="cash">Efectivo</option><option value="card">Tarjeta</option><option value="transfer">Transferencia</option><option value="mixed">Mixto</option><option value="credit">Por cobrar</option><option value="unknown">Sin clasificar</option></select></label><button id="nv-history-clear" type="button">Limpiar filtros</button></div>'+
   '<p id="nv-history-status" role="status"></p><div id="nv-history-list"></div></section>';
  document.body.appendChild(overlay);
  items=$('nv-history-list');status=$('nv-history-status');queryField=$('nv-history-query');dateField=$('nv-history-date');methodField=$('nv-history-method');

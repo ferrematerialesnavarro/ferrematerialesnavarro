@@ -178,8 +178,15 @@ function buildTicket(){
  const flete=hasFreight?0:(info?Number(info.flete)||0:($('nv-ticket-flete')?.checked?5000:0));
  if(flete!==0&&flete!==5000)throw Error('El flete no es válido');
  const chosen=window.NAVARRO_CLIENTES_V299?.selection?.(payment);
+ const picked=window.NAVARRO_CLIENTES_V299?.checkoutIdentity?.();
+ const cost=window.NAVARRO_COST_CHECKOUT_V1?.checkout?.(rows,{fee:flete,delivery:info,hasFreight});
+ if(cost){
+  if(!picked||picked.id!==cost.customer)throw Error('El expediente del precio de compra cambió.');
+  const ctx=folioContext();if(!ctx||!automatic||automatic.caja!==ctx.box)throw Error('Vincula la caja al panel antes de vender al costo.');
+  subtotal=0;for(const row of rows){const x=cost.rows.find(r=>r.id===row.id);row.unit=x.unit;row.total=x.total;row.costPrecision=x.precision;row.special=false;subtotal+=row.total;}
+ }
  return {v:1,jobId:crypto.randomUUID(),at:new Date().toISOString(),
-   ...(chosen?{creditClientId:chosen.id,creditBox:chosen.box}:{}),rows,subtotal,flete,state:payment,...(payment==='cobrar'?{reference:chosen?('NV360-C:'+chosen.id+' '+String($('nv-ticket-client')?.value||'').trim()).slice(0,100):[nota,String($('nv-credit-ref')?.value||'').trim()].filter(Boolean).join(' · ').slice(0,100)}:{}),client:String($('nv-ticket-client')?.value||'').trim().slice(0,100),address,phone};
+   ...(chosen?{creditClientId:chosen.id,creditBox:chosen.box}:{}),...(picked?{checkoutCustomerId:picked.id}:{}),...(cost?{costCheckout:cost}:{}),rows,subtotal,flete,state:payment,...(payment==='cobrar'?{reference:chosen?('NV360-C:'+chosen.id+' '+String($('nv-ticket-client')?.value||'').trim()).slice(0,100):[nota,String($('nv-credit-ref')?.value||'').trim()].filter(Boolean).join(' · ').slice(0,100)}:{}),client:String($('nv-ticket-client')?.value||'').trim().slice(0,100),address,phone};
 }
 
 // V30.3: folio humano compartido. UUID se conserva para tickets, stock y reportes.
@@ -222,25 +229,63 @@ async function saleHash(job,method,mode){
  const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([data,method,mode])));
  return Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
 }
+// Capability must be positively verified before presenting mixed payment as selectable.
+let mixedCapability=null,mixedCapabilityTask=null,mixedCapabilityAt=0;
+function mixedContext(){
+ try{const c=folioContext();if(!c||!automatic||automatic.caja!==c.box||!bridgeConnected()||localBridge()||navigator.onLine===false||window.NAVARRO_OFFLINE_SNAPSHOT)return null;return c;}catch{return null;}
+}
+function sameMixedContext(c,other){return !!c&&!!other&&c.box===other.box&&c.deviceId===other.deviceId&&c.url===other.url&&c.token===other.token;}
+function mixedCapabilityState(){const c=mixedContext();return !!c&&sameMixedContext(c,mixedCapability?.ctx)&&mixedCapability.ok===true&&Date.now()-mixedCapabilityAt<60000;}
+function checkMixedCapability(){
+ const ctx=mixedContext();if(!ctx)return Promise.resolve(false);
+ if(mixedCapabilityTask)return mixedCapabilityTask;
+ if(sameMixedContext(ctx,mixedCapability?.ctx)&&Date.now()-mixedCapabilityAt<12000)return Promise.resolve(mixedCapabilityState());
+ const old=mixedCapabilityState();
+ mixedCapabilityTask=folioRequest(ctx,{action:'check'}).then(r=>!!r&&r.version===303&&r.mixedPayments===1,()=>false).then(ok=>{
+  mixedCapability={ctx,ok:ok&&sameMixedContext(ctx,mixedContext())};mixedCapabilityAt=Date.now();
+  if(old!==mixedCapabilityState())window.dispatchEvent(new Event('navarro:pago-mixto-capacidad'));
+  return mixedCapabilityState();
+ }).finally(()=>mixedCapabilityTask=null);
+ return mixedCapabilityTask;
+}
+function validatedMixed(job){
+ const mixed=window.NAVARRO_PAGO_MIXTO_V3316?.payment?.(job,Number(job.subtotal)+Number(job.flete));
+ if(!mixed||job.state!=='pagado'||job.flete||job.address||job.rows?.some(r=>r.id==='7777000010'))throw Error('El desglose mixto no coincide con una venta de mostrador pagada.');
+ return mixed;
+}
+function attachMixed(job,method){
+ if(method!=='mixed'){
+  if($('nv-ce-v2-method')?.value==='mixed')throw Error('Revisa y confirma el desglose mixto antes de finalizar.');
+  return job;
+ }
+ const mixed=window.NAVARRO_CAJA_EXPRES_V3?.pagoMixtoConfirmado?.(job);
+ if(!mixed)throw Error('No se confirmó el desglose mixto. Revisa las formas de pago.');
+ Object.assign(job,mixed);validatedMixed(job);return job;
+}
 async function allocateFolio(job,method,mode){
  requireNoOfflineClose();requireOnlineSale();
  const ctx=folioContext();if(!ctx){if(pair)throw Error('Reconoce esta caja antes de finalizar con folio compartido.');return job}
  const perform=async()=>{
   const check=await folioRequest(ctx,{action:'check'});if(!check)throw Error('No se confirmó el módulo Folios V30.3. Reinicia solo el puente antes de finalizar.');
   if(check.version!==303)throw Error('Versión de folios no compatible.');
+  const reserveMixed=method==='mixed'?validatedMixed(job):null;
+  if(reserveMixed&&(check.mixedPayments!==1||!automatic||automatic.caja!==ctx.box||localBridge()||!['imprimir','sin-imprimir'].includes(mode)))throw Error('Pago mixto requiere el puente actualizado y la caja vinculada a reportes. No se reservó un folio ni se registró el cobro.');
+  if(job.checkoutCustomerId&&check.costCheckout!==1)throw Error('Windows aún no confirmó la política de este expediente. Actualiza el puente.');
   localStorage.setItem(FOLIO_ACTIVE,'1');
   const hash=await saleHash(job,method,mode),key=FOLIO_PENDING+ctx.box;
   let pending=read(key);
   if(pending.job&&pending.hash!==hash){
    if(!pending.done){
+    if(pending.method==='mixed')throw Error('Existe un pago mixto con folio reservado. Conserva el desglose original y recupera la misma venta; no vuelvas a cobrar.');
     if(mode==='domicilio')archiveAttempt('navarro-folio-anterior:'+ctx.box+':',pending.job,{...pending,archivedAt:new Date().toISOString()});
     else if(!confirm('Hay una venta anterior con folio reservado. ¿Abandonar ese intento y reservar un folio nuevo? El folio anterior no se reutilizará.'))throw Error('Se conservó la venta pendiente.');
    }
    pending={};
   }
   if(pending.done&&pending.hash===hash)throw Error('Esta venta ya se finalizó. Vacía el carrito antes de una nueva venta.');
-  if(!pending.job){pending={hash,job:job.jobId,at:job.at};localStorage.setItem(key,JSON.stringify(pending))}
-  const r=await folioRequest(ctx,{action:'reserve',job:pending.job,hash,cents:job.subtotal+job.flete});
+  if(!pending.job){pending={hash,job:job.jobId,at:job.at,...(reserveMixed?{method:'mixed',mix:reserveMixed,total:job.subtotal+job.flete,mode}:{})};localStorage.setItem(key,JSON.stringify(pending))}
+  const r=await folioRequest(ctx,{action:'reserve',job:pending.job,hash,cents:job.subtotal+job.flete,...(reserveMixed?{method:'mixed',...reserveMixed}:{}),...(job.checkoutCustomerId?{customerId:job.checkoutCustomerId}:{}),...(job.costCheckout?{cost:job.costCheckout,costState:job.state}:{})});
+  if(job.costCheckout&&r?.costSignature!==job.costCheckout.signature)throw Error('El folio no confirmó el precio de compra. No repitas el cobro.');
   if(!r||r.job!==pending.job||!/^[0-9]{4,12}$/.test(r.folio)||Number(r.folio)<1)throw Error('Folio inválido devuelto por Windows.');
   if(r.confirmed){localStorage.setItem(key,JSON.stringify({...pending,done:true}));throw Error('Este folio ya fue confirmado. Consulta el historial antes de repetir.');}
   job.jobId=pending.job;job.at=pending.at;job.folio=r.folio;
@@ -268,7 +313,7 @@ async function flushFolios(){
 setInterval(flushFolios,15000);window.addEventListener('online',flushFolios);
 
 const SALE_KEYS=['navarro_cart_v1','navarro_clavos_importe_v1','navarro_importes_cents_v1','navarro360_precio_caja_activa_v1'];
-function saleVersion(){return SALE_KEYS.map(k=>{try{return localStorage.getItem(k)||''}catch(_){return ''}}).join('|')}
+function saleVersion(){const key=window.NAVARRO_COST_CHECKOUT_V1?.key?.()||'';return SALE_KEYS.map(k=>{try{return localStorage.getItem(k)||''}catch(_){return ''}}).join('|')+(key?'|precio-compra:'+key:'')}
 function resetPrintedSale(job,version,printed=true){
  // Solo vaciar una venta si sus productos, importes y datos NO cambiaron
  // mientras Windows confirmaba la cola. Evita borrar una venta nueva.
@@ -282,7 +327,7 @@ function resetPrintedSale(job,version,printed=true){
   status('✓ Ticket recibido. El carrito cambió durante la impresión y se conservó.',false);
   return;
  }
- try{window.NAVARRO_PRECIOS_OFICIALES?.afterSale?.(job,read('navarro360_precio_caja_activa_v1'))}catch(e){status('Venta recibida. No se pudo guardar la decisión de precios; revisa el almacenamiento.',true);}
+ try{if(!job.costCheckout)window.NAVARRO_PRECIOS_OFICIALES?.afterSale?.(job,read('navarro360_precio_caja_activa_v1'))}catch(e){status('Venta recibida. No se pudo guardar la decisión de precios; revisa el almacenamiento.',true);}
  const clear=$('clear-cart');
  if(!clear||typeof clear.click!=='function'){
   status('✓ Ticket recibido, pero no se pudo vaciar el carrito. Usa Vaciar carrito.',true);
@@ -322,6 +367,8 @@ function validQueuedSale(sale,key,prefix){
   if(!r||!/^\d{5,30}$/.test(String(r.id))||typeof r.name!=='string'||!r.name||!Number.isFinite(r.qty)||r.qty<=0||r.qty>9999||!Number.isSafeInteger(r.unit)||r.unit<=0||!Number.isSafeInteger(r.total)||r.total<=0)return false;
   sum+=r.total;
  }
+ if(sale.metodo==='mixed'&&(sale.estado!=='pagado'||!window.NAVARRO_PAGO_MIXTO_V3316?.parts?.(sale.paymentParts,sale.subtotal+sale.flete)))return false;
+ if(sale.metodo!=='mixed'&&sale.paymentParts!==undefined)return false;
  return Number.isSafeInteger(sum)&&sum===sale.subtotal;
 }
 function inspectQueue(prefix){
@@ -453,7 +500,7 @@ function flushReport(){
   if(retry)retry.hidden=!first;
   if(!reportsReady||!pending.length) return;
   if(reportDelivery&&Date.now()-reportDelivery.sentAt<18000)return;
-  const entry=queueBatch('legacy',pending)[0];
+  const entry=queueBatch('legacy',pending.filter(x=>x.sale.metodo!=='mixed'))[0];
   if(!entry||localStorage.getItem(entry.key)!==entry.raw)return;
   advanceQueue('legacy',entry);
   reportDelivery={id:entry.sale.id,sentAt:Date.now(),entry};
@@ -509,6 +556,7 @@ async function retiredCartFromResponse(response,job){
  markRetiredOrder(codes,revision);
 }
 async function confirmGuestOrder(method){
+ if(window.NAVARRO_COST_CHECKOUT_V1?.active?.())throw Error('El precio de compra requiere cierre de mostrador verificado por Windows; no se enviará como pedido por confirmar.');
  if(pendingReturn())throw Error('Termina o descarta la devolución del carrito antes de confirmar un pedido.');
  const guest=!pair;
  if(!guest){
@@ -675,8 +723,9 @@ window.addEventListener('online',sendReviews);
 queueMicrotask(sendReviews);
 function queueReport(job,meta){
  try{
+  if(job.costCheckout&&(!automatic||automatic.caja!==meta.caja))return false;
   const record={id:job.jobId,...(job.folio?{folio:String(job.folio)}:{}),at:job.at,caja:meta.caja,vendedor:meta.vendedor,
-   estado:job.state||'none',...(job.state==='cobrar'&&job.reference?{reference:job.reference}:{}),metodo:meta.paymentMethod,subtotal:job.subtotal,flete:job.flete,
+   estado:job.state||'none',...(job.state==='cobrar'&&job.reference?{reference:job.reference}:{}),metodo:meta.paymentMethod,subtotal:job.subtotal,flete:job.flete,...(meta.paymentMethod==='mixed'?{paymentParts:validatedMixed(job).paymentParts}:{}),...(job.costCheckout?{costCheckout:job.costCheckout}:{}),
    rows:job.rows.map(({id,name,qty,unit,total})=>({id:String(id),name,qty,unit,total}))};
   if(!validQueuedSale(record,REPORT_PREFIX+record.id,REPORT_PREFIX))return false;
   // No sustituir una venta previamente encolada si un reintento trae datos distintos.
@@ -686,7 +735,7 @@ function queueReport(job,meta){
    if(JSON.stringify(a)!==JSON.stringify(b))return false;
    if(prefix===REPORT_PREFIX)flushReport();else sendReviews();return true;
   }
-  if(!automatic&&!reportsReady){
+  if(record.metodo!=='mixed'&&!automatic&&!reportsReady){
    const key=REVIEW_PREFIX+record.id,raw=JSON.stringify(record);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)return false;sendReviews();return true;
   }
   const key=REPORT_PREFIX+record.id,raw=JSON.stringify(record);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)return false;
@@ -854,6 +903,7 @@ async function recoverOfflineClose(x,manual=false){
  status('✓ Efectivo guardado localmente. Referencia '+job.jobId.slice(0,8)+' · Pendiente de sincronizar.',false);
 }
 async function saveOfflineCash(){
+ if(window.NAVARRO_COST_CHECKOUT_V1?.active?.())throw Error('El precio de compra de este expediente requiere confirmación de Windows. No se guardará una venta al costo sin comprobar.');
  if(!offlineMode())throw Error('La conexión está disponible; utiliza el cierre normal.');
  const ctx=offlineIdentity();
  if(!grantValid(ctx,read(OFF_GRANT))&&bridgeConnected())await prepareOfflineGrant();
@@ -1001,6 +1051,7 @@ async function submitReturn(print){
  if(acceptedPrint()||offSync)throw Error('Resuelve primero el cierre pendiente de la caja.');
  requireNoOfflineClose();
  if(!draft.request){
+   if(window.NAVARRO_COST_CHECKOUT_V1?.active?.())throw Error('Finaliza la devolución por separado antes de vender al precio de compra.');
    if(!draft.cartLater&&draft.version!==saleVersion())throw Error('Cambió el carrito. Descarta la devolución y vuelve a prepararla.');
    window.NAVARRO_CAJA_EXPRES_V3.prepararFinalizacion();
    const job=buildTicket(),method=window.NAVARRO_CAJA_EXPRES_V3.metodoConfirmado(job);
@@ -1162,11 +1213,12 @@ async function finishWithoutPrint(){
   if(localStorage.getItem('navarro-finalizada-sin-impresion')===version)throw Error('Esta venta ya se finalizó. Consulta el historial antes de repetir.');
   if(!window.confirm('¿Finalizar esta venta por '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((job.subtotal+job.flete)/100)+' sin imprimir?'))return;
   const method=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job)||'unknown';
-  requireLocalCash(job,method);
+  requireLocalCash(job,method);attachMixed(job,method);
   const meta={caja:automatic?.caja||window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||'SIN_ASIGNAR',vendedor:reportSeller(),paymentMethod:method};
   const hash=await saleHash(job,method,'sin-imprimir');
   await allocateFolio(job,method,'sin-imprimir');
   if(version!==saleVersion())throw Error('El carrito cambió. Revisa los productos antes de finalizar.');
+  if(method==='mixed'&&!window.NAVARRO_PAGO_MIXTO_V3316.equalPayment(job,window.NAVARRO_CAJA_EXPRES_V3?.pagoMixtoConfirmado?.(job),job.subtotal+job.flete))throw Error('Cambió el desglose mixto. Conserva el folio y recupera el pago original.');
   const x={v:1,version,hash,job,meta,folioBox:job.folio?folioContext()?.box:null,printed:false,reportSaved:false,historySaved:false};
   keepAccepted(x);
   await closeAccepted(x);
@@ -1278,7 +1330,7 @@ function keepAccepted(x){
  if(localStorage.getItem(PRINT_ACCEPTED)!==raw)throw Error('No se pudo conservar el cierre de impresión.');
 }
 async function matchesClose(x){
- try{if(x.version!==saleVersion())return false;const job=buildTicket(),method=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job)||'unknown';return x.hash===await saleHash(job,method,x.printed===false?'sin-imprimir':'imprimir')}catch{return false}
+ try{if(x.version!==saleVersion())return false;const job=buildTicket(),method=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job)||'unknown';attachMixed(job,method);return x.hash===await saleHash(job,method,x.printed===false?'sin-imprimir':'imprimir')}catch{return false}
 }
 async function confirmCloseFolio(x){
  if(x.job.folio){const ctx=folioContext();if(!ctx||ctx.box!==(x.folioBox||x.meta.caja))throw Error('Comprueba la caja que reservó el folio antes de cerrar.');}
@@ -1316,7 +1368,7 @@ async function autoPrint(event){
  let confirmedMethod=null;
  try{confirmedMethod=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job)||null}catch(_){}
  // Metadatos opcionales para el resumen local de cajas V12. No alteran el ticket ni SIFO.
- try{requireLocalCash(job,confirmedMethod)}catch(e){status(e.message,true);return}
+ try{requireLocalCash(job,confirmedMethod);attachMixed(job,confirmedMethod)}catch(e){status(e.message,true);return}
  const reportVendor=reportSeller();
  const saleMeta={caja:automatic?.caja||window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||'SIN_ASIGNAR',paymentMethod:confirmedMethod||'unknown'};
  busy=true;button.disabled=true;const label=button.textContent;button.textContent='⏳ Enviando a impresora…';
@@ -1326,6 +1378,7 @@ async function autoPrint(event){
   if(previous){if(previous.printed===false||previous.version!==version||previous.hash!==hash)throw Error('Hay una venta pendiente de cierre. Consulta el aviso de cierre y no repitas el cobro.');await closeAccepted(previous);return;}
   await allocateFolio(job,confirmedMethod||'unknown','imprimir');
   if(version!==saleVersion())throw Error('El carrito cambió. Revisa los productos antes de imprimir.');
+  if(confirmedMethod==='mixed'&&!window.NAVARRO_PAGO_MIXTO_V3316.equalPayment(job,window.NAVARRO_CAJA_EXPRES_V3?.pagoMixtoConfirmado?.(job),job.subtotal+job.flete))throw Error('Cambió el desglose mixto. Conserva el folio y recupera el pago original.');
   timeout=setTimeout(()=>ctrl.abort(),20000);
   const response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(pair.url.replace(/\/$/,'')+'/print',{
    method:'POST',mode:'cors',cache:'no-store',credentials:'omit',
@@ -1410,27 +1463,45 @@ async function reimprimir(id){
  busy=true;
  const button=$('nv-print-ticket-button');
  if(button)button.disabled=true;
- const ctrl=new AbortController();
- const timeout=setTimeout(()=>ctrl.abort(),20000);
  try{
-  const job={...old,creditClientId:undefined,creditBox:undefined,jobId:crypto.randomUUID(),reprintOf:old.jobId};
-  const response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(pair.url.replace(/\/$/,'')+'/print',{
-   method:'POST',mode:'cors',cache:'no-store',credentials:'omit',
-   headers:{'Content-Type':'application/json','Authorization':'Bearer '+pair.token,'ngrok-skip-browser-warning':'true'},
-   body:JSON.stringify(job),signal:ctrl.signal
-  });
-  let result={};try{result=await response.json()}catch(_){}
+  const job={...old,creditClientId:undefined,creditBox:undefined,jobId:crypto.randomUUID(),reprintOf:old.jobId,...(old.paymentParts?{saleMeta:{paymentMethod:'mixed'}}:{})};
+  // Ask the same authorized folio service whether this bridge can verify a correction.
+  // A correction changes only the printed copy; the original sale, amounts and stock are immutable.
+  let policy=null;
+  if(old.state==='pagado'&&old.folio){
+   const context=folioContext();
+   let capable=false;try{capable=(await folioRequest(context,{action:'check'}))?.reprintPayment===1;}catch{}
+   if(capable){
+    policy='latest';job.reprintPaymentPolicy=policy;job.reprintAuth={deviceId:context.deviceId,deviceToken:context.deviceToken};
+   }else if(!window.confirm('Este puente aún no puede comprobar correcciones del Panel. ¿Imprimir únicamente la copia original sin verificar cambios de pago?'))return {ok:false,error:'No se imprimió. Actualiza el puente para comprobar la corrección.'};
+  }
+  async function printCopy(){
+   const response=await window.NAVARRO_PUENTE_TRANSPORTE_V3104.fetch(pair.url.replace(/\/$/,'')+'/print',{
+    method:'POST',mode:'cors',cache:'no-store',credentials:'omit',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+pair.token,'ngrok-skip-browser-warning':'true'},
+    body:JSON.stringify(job),signal:AbortSignal.timeout(45000)
+   });
+   let result={};try{result=await response.json()}catch(_){}return {response,result};
+  }
+  let {response,result}=await printCopy();
+  if(policy==='latest'&&!response.ok&&result.originalAllowed===true){
+   if(!window.confirm(result.error+' ¿Imprimir la copia ORIGINAL, marcada sin verificar correcciones?'))return {ok:false,error:'No se imprimió. Consulta el Panel o espera a que sincronice.'};
+   policy='original';job.reprintPaymentPolicy=policy;({response,result}=await printCopy());
+  }
   if(!response.ok||!result.ok)return {ok:false,error:result.error||'Windows no confirmó el ticket.'};
+  if(policy==='latest'&&result.paymentVerified!==true)return {ok:false,error:'Windows respondió pero no confirmó si verificó el pago. Revisa la copia física antes de repetir.'};
+  if(policy==='original'&&result.paymentVerified!==false)return {ok:false,error:'Windows no confirmó que la copia original esté marcada. Revisa el papel antes de repetir.'};
   try{window.NAVARRO_HISTORIAL?.markReprint?.(id)}catch(_){}
-  return {ok:true,queued:true};
+  return {ok:true,queued:true,paymentVerified:result.paymentVerified,corrected:result.corrected===true};
  }catch(err){
-  return {ok:false,error:err?.name==='AbortError'?'No se confirmó el envío en 20 segundos. Revisa si se imprimió antes de repetir.':'Falló la comunicación con la impresora; comprueba la conexión.'};
- }finally{clearTimeout(timeout);busy=false;if(button)button.disabled=false}
+  return {ok:false,error:err?.name==='AbortError'?'No se confirmó el envío en 45 segundos. Revisa si se imprimió antes de repetir.':'Falló la comunicación con la impresora; comprueba la conexión.'};
+ }finally{busy=false;if(button)button.disabled=false}
 }
 
 /* Presupuestos RAW: ruta exclusiva. Nunca se usa /print, historial ni reportes. */
 const pendingBudgetJobs=new Map();
 async function imprimirPresupuesto(d){
+ if(window.NAVARRO_COST_CHECKOUT_V1?.active?.())return {ok:false,error:'El precio de compra requiere folio de venta confirmado. No se imprimirá como presupuesto.'};
  if(!pair)return {ok:false,error:'Vincula la impresora de Windows.'};
  if(busy)return {ok:false,error:'Hay una impresión en curso.'};
  if(!d||!/^P-[A-Z0-9-]{4,50}$/.test(String(d.id||''))||!Array.isArray(d.rows)||!d.rows.length)return {ok:false,error:'Presupuesto inválido.'};
@@ -1456,6 +1527,7 @@ async function imprimirPresupuesto(d){
  // pero en una cola local independiente a la de ventas finalizadas.
  const DRAFT_RESERVE='navarro-v303-borrador-pendiente:';
  async function reservarFolioBorrador(d){
+  if(window.NAVARRO_COST_CHECKOUT_V1?.active?.())throw Error('Finaliza al precio de compra confirmado; no guardes el presupuesto con esos importes.');
   const ctx=folioContext();
   if(!ctx)throw Error('Reconoce esta caja para guardar con folio compartido.');
   if(!navigator.locks?.request)throw Error('Actualiza Safari o Chrome para guardar con folios seguros.');
@@ -1488,7 +1560,10 @@ async function imprimirPresupuesto(d){
   try{const r=await folioRequest(ctx,{action:'complete',job:reserva.jobId});if(r.confirmed&&r.job===reserva.jobId)localStorage.removeItem(ack)}catch{}
  }
 
-window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3286,cajaComprobantes,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,estadoSincronizacion:saleSyncState,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
+function reservedMixed(){
+ try{const c=folioContext(),p=c?read(FOLIO_PENDING+c.box):null;if(!p?.job||p.done||p.method!=='mixed')return null;const mix=window.NAVARRO_PAGO_MIXTO_V3316?.payment(p.mix,p.total);return mix?{...mix,total:p.total,mode:p.mode}:null;}catch{return null;}
+}
+window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3286,mixedCapabilityState,checkMixedCapability,reservedMixed,cajaComprobantes,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,estadoSincronizacion:saleSyncState,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
 function init(){
  receivePair();
  const button=$('nv-print-ticket-button');

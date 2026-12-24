@@ -30,7 +30,7 @@ function notaPedido(){
  try{if(paymentConfirmation.tag!==fingerprint())return ''}catch{return ''}
  return {card:'IMPORTANTE: llevar terminal para el cobro.',transfer:'Transferencia pendiente de verificar.',cash:'Cobrar en efectivo al entregar.'}[paymentConfirmation.requested]||'';
 }
-function clearPayment(){paymentConfirmation=null;cashAuto=true;window.NAVARRO_CLIENTES_V299?.clear?.();if(view?.method)view.method.value='cash';const cash=$('nv-ce-v2-cash');if(cash)cash.value='';}
+function clearPayment(){paymentConfirmation=null;cashAuto=true;window.NAVARRO_CLIENTES_V299?.clear?.();if(view?.method)view.method.value='cash';const cash=$('nv-ce-v2-cash');if(cash)cash.value='';for(const id of ['nv-mixed-cash','nv-mixed-card','nv-mixed-transfer','nv-mixed-received'])if($(id))$(id).value='';}
 function pendiente(method){return method==='credit'||method==='receivable'}
 function confirmedMethodForTicket(job){
  if(!paymentConfirmation||!job)return null;
@@ -41,6 +41,10 @@ function confirmedMethodForTicket(job){
      Number(job.subtotal)+Number(job.flete)!==(quote().gross??quote().total))return null;
   return method;
  }catch(_){return null}
+}
+function confirmedMixedForTicket(job){
+ if(confirmedMethodForTicket(job)!=='mixed')return null;
+ return window.NAVARRO_PAGO_MIXTO_V3316?.payment?.(paymentConfirmation,Number(job.subtotal)+Number(job.flete))||null;
 }
 function mapCatalog(){
  const arr=window.NAVARRO_DB;
@@ -101,6 +105,8 @@ function quote(){
   if(id==='7777000010')hasFreight=true;
  }
  if(hasFreight)fee=0;
+ const cv=window.NAVARRO_COST_CHECKOUT_V1?.checkout?.(rows,{fee,delivery,hasFreight});
+ if(cv){subtotal=0;for(const row of rows){const item=cv.rows.find(x=>x.id===row.id);row.unit=item.unit;row.cost=item.total;row.costPrecision=item.precision;subtotal+=row.cost;}}
  const total=subtotal+fee;
  if(!Number.isSafeInteger(total)||total<=0)throw Error('Total de venta no válido.');
  const exchange=!esInvitado()?window.NAVARRO_DEVOLUCION_CARRITO?.totalesCarrito?.(total):null;
@@ -204,7 +210,13 @@ function ventaShare(job,method,guest){
  lines.push('','Subtotal: '+money(job.subtotal),'Flete: '+money(job.flete),'*TOTAL: '+money(job.subtotal+job.flete)+'*');
  if(job.address)lines.push('Dirección: '+job.address);
  if(job.phone)lines.push('Teléfono: '+job.phone);
- const label={cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',credit:job.creditClientId?'CRÉDITO':'POR COBRAR',receivable:'POR COBRAR',unknown:'SIN CLASIFICAR'}[method]||'SIN CLASIFICAR';
+ const label={cash:'EFECTIVO',card:'TARJETA',transfer:'TRANSFERENCIA',mixed:'MIXTO',credit:job.creditClientId?'CRÉDITO':'POR COBRAR',receivable:'POR COBRAR',unknown:'SIN CLASIFICAR'}[method]||'SIN CLASIFICAR';
+ if(method==='mixed'){
+  const mix=window.NAVARRO_PAGO_MIXTO_V3316?.payment(job,job.subtotal+job.flete);
+  if(!mix)throw Error('No se encontró el desglose del pago mixto.');
+  lines.push('Pago mixto:','Efectivo '+money(mix.paymentParts.cash),'Tarjeta '+money(mix.paymentParts.card),'Transferencia '+money(mix.paymentParts.transfer));
+  if(mix.paymentParts.cash)lines.push('Efectivo recibido '+money(mix.cashReceived),'Cambio '+money(mix.cashChange));
+ }
  lines.push('Método registrado: '+label,'ESTADO REGISTRADO: '+({pagado:'PAGADO',cobrar:'POR COBRAR',none:'SIN ESPECIFICAR'}[job.state]||'SIN ESPECIFICAR'));
  if(job.state==='cobrar'&&label==='POR COBRAR')lines.push(job.address==='RECOGER EN SUCURSAL'?'*COBRAR AL RECOGER*':job.address?'🚚 *COBRAR AL ENTREGAR*':'*COBRO PENDIENTE*');
  lines.push('Gracias por su preferencia.');
@@ -322,6 +334,22 @@ function resolvePayment(method,guest,total,raw,allowZero=false){
  return {method:guest||method==='receivable'?'credit':method,requested:method,state:guest||pendiente(method)?'cobrar':'pagado',received,change};
 }
 
+function mixedPayment(total,q,guest){
+ if(guest||q.exchange||q.delivery?.delivery||q.flete||q.rows?.some(r=>r.id==='7777000010'))throw Error('Pago mixto requiere caja vinculada y venta de mostrador, sin domicilio ni devolución.');
+ if(window.NAVARRO_PRINT_SILENCIOSA?.mixedCapabilityState?.()!==true)throw Error('Pago mixto requiere actualizar el puente y verificar la conexión de esta caja antes de recibir el cobro.');
+ const parse=id=>{const raw=String($(id)?.value??'').trim();return raw===''?0:parseMoney(raw)};
+ const paymentParts={cash:parse('nv-mixed-cash'),card:parse('nv-mixed-card'),transfer:parse('nv-mixed-transfer')};
+ if(!Object.values(paymentParts).every(Number.isSafeInteger))throw Error('Revisa los importes del pago mixto, hasta dos decimales.');
+ const sum=Object.values(paymentParts).reduce((a,b)=>a+b,0);
+ if(sum!==total)throw Error(sum<total?'Faltan '+money(total-sum):'Sobran '+money(sum-total));
+ if(Object.values(paymentParts).filter(n=>n>0).length<2)throw Error('Elige al menos dos formas de pago; si es una sola, selecciónala directamente.');
+ const raw=String($('nv-mixed-received')?.value??'').trim(),received=raw===''?paymentParts.cash:parseMoney(raw);
+ if(received===null||received<paymentParts.cash)throw Error('El efectivo recibido es menor que la parte en efectivo o no es válido.');
+ if(!paymentParts.cash&&received)throw Error('Si no cobras efectivo, deja el efectivo recibido en cero.');
+ const mix=window.NAVARRO_PAGO_MIXTO_V3316?.payment?.({paymentParts,cashReceived:received,cashChange:received-paymentParts.cash},total);
+ if(!mix)throw Error('No se confirmó el desglose del pago mixto. Recarga NAVARRO 360.');
+ return {...mix,method:'mixed',requested:'mixed',state:'pagado',received:null,change:mix.cashChange};
+}
 function announce(s,bad){
  const msg=$('nv-ce-v2-alert');if(!msg)return;
  msg.textContent=s;
@@ -357,6 +385,8 @@ function renderFavorites(){
 }
 function render(){
  if(!root||!view||root.hidden)return;
+ // The expediente picker must stay usable even while a cost quote is unresolved.
+ window.NAVARRO_CLIENTES_V299?.renderCheckout?.(view.method.value);
  let q;
  try{q=quote()}catch(e){
   $('nv-ce-v2-total').textContent='Revisar carrito';
@@ -386,6 +416,16 @@ function render(){
  const payLabel=guest?guestPaymentLabel(delivery):'Por cobrar';
  root.querySelector('[data-nv-payment-method="credit"]').hidden=guest;
  view.method.querySelector('option[value="credit"]').disabled=guest;
+ const mixedAllowed=!guest&&!q.exchange&&!q.delivery?.delivery&&!q.flete&&!q.rows?.some(r=>r.id==='7777000010');
+ const mixOption=view.method.querySelector('option[value="mixed"]'),mixTile=root.querySelector('[data-nv-payment-method="mixed"]');
+ const printer=window.NAVARRO_PRINT_SILENCIOSA,available=printer?.mixedCapabilityState?.()===true;
+ mixOption.disabled=!mixedAllowed||!available;mixTile.hidden=guest;mixTile.disabled=!mixedAllowed||!available;
+ mixTile.title=mixedAllowed&&!available?'Esperando puente compatible y caja vinculada a reportes.':'Pago con dos o más métodos.';
+ if(mixedAllowed)void printer?.checkMixedCapability?.();
+ const reserved=printer?.reservedMixed?.();$('nv-mixed-restore').hidden=!reserved||reserved.total!==q.total;
+ $('nv-mixed-restore').textContent=reserved?'Recuperar importes reservados · '+(reserved.mode==='imprimir'?'Imprimir':'Sin imprimir'):'Recuperar importes reservados';
+
+ $('nv-mixed-section').hidden=guest||method!=='mixed';
  const creditButton=root.querySelector('[data-nv-payment-method="receivable"]');
  if(creditButton&&creditButton.textContent!=='🧾 '+payLabel)creditButton.textContent='🧾 '+payLabel;
  const option=view.method.querySelector('option[value="receivable"]');if(option)option.textContent='🧾 '+payLabel;
@@ -418,6 +458,10 @@ function render(){
  }
  apply.disabled=!q.count || (!guest && method==='cash' && cash.value.trim()!=='' && (amount===null || amount<q.total));
  result.textContent=guest?guestPaymentNote(method,delivery):'';
+ if(!guest&&method==='mixed'){
+  try{const mix=mixedPayment(q.total,q,guest);result.textContent='Importe completo · Cambio: '+money(mix.cashChange);}
+  catch(e){result.textContent=e.message;apply.disabled=true;}
+ }
  if(!guest && method==='cash' && cash.value.trim()!==''){
   result.textContent=amount===null?'Revisa el importe.':amount<q.total?'Faltan '+money(q.total-amount):'Cambio: '+money(amount-q.total);
  }
@@ -435,13 +479,13 @@ function prepareFinalPayment(){
  const method=view.method.value||'cash';
  if(q.exchange?.waitingForPurchase)throw Error('Agrega productos de la nueva compra para aplicar el saldo a favor.');
  if(q.exchange&&!['cash','card','transfer'].includes(method))throw Error('La devolución al carrito requiere efectivo, tarjeta o transferencia de mostrador.');
- const result=resolvePayment(method,esInvitado(),q.total,cashAuto?'':cash.value,!!q.exchange);
+ const result=method==='mixed'?mixedPayment(q.total,q,esInvitado()):resolvePayment(method,esInvitado(),q.total,cashAuto?'':cash.value,!!q.exchange);
  if(method==='credit'&&!esInvitado()&&typeof window.NAVARRO_CLIENTES_V299?.bindCheckout!=='function')throw Error('El módulo de clientes no está disponible. No se puede finalizar el crédito.');
  window.NAVARRO_CLIENTES_V299?.bindCheckout?.(method);
  if(result.received!==null)cash.value=(result.received/100).toFixed(2);
  state.value=result.state;
  state.dispatchEvent(new Event('input',{bubbles:true}));
- paymentConfirmation={method:result.method,requested:result.requested,tag:fingerprint(),received:result.received,change:result.change};
+ paymentConfirmation={method:result.method,requested:result.requested,tag:fingerprint(),received:result.received,change:result.change,...(method==='mixed'?{paymentParts:result.paymentParts,cashReceived:result.cashReceived,cashChange:result.cashChange}:{})};
  return result;
 }
 function applyPayment(){
@@ -492,10 +536,18 @@ function mount(){
    '<div class="nv-ce-v2-total"><span>Total actual</span><strong id="nv-ce-v2-total">$0.00</strong></div>'+
    '<p id="nv-ce-v2-split" class="nv-ce-v2-subtotal"></p>'+
    '<label for="nv-ce-v2-method">Método</label>'+
-   '<select id="nv-ce-v2-method"><option value="cash">💵 Efectivo</option><option value="transfer">🏦 Transferencia</option><option value="card">💳 Tarjeta de débito o crédito</option><option value="receivable">🧾 Por cobrar</option><option value="credit">Crédito</option></select>'+
-   '<div class="nv-payment-tiles" role="group" aria-label="Seleccionar forma de pago"><button type="button" data-nv-payment-method="cash" aria-pressed="true">💵 Efectivo</button><button type="button" data-nv-payment-method="card" aria-pressed="false">💳 Tarjeta</button><button type="button" data-nv-payment-method="transfer" aria-pressed="false">🏦 Transferencia</button><button type="button" data-nv-payment-method="receivable" aria-pressed="false">🧾 Por cobrar</button><button type="button" data-nv-payment-method="credit" aria-pressed="false">Crédito</button></div>'+
+   '<select id="nv-ce-v2-method"><option value="cash">💵 Efectivo</option><option value="transfer">🏦 Transferencia</option><option value="card">💳 Tarjeta de débito o crédito</option><option value="mixed">Pago mixto</option><option value="receivable">🧾 Por cobrar</option><option value="credit">Crédito</option></select>'+
+   '<div class="nv-payment-tiles" role="group" aria-label="Seleccionar forma de pago"><button type="button" data-nv-payment-method="cash" aria-pressed="true">💵 Efectivo</button><button type="button" data-nv-payment-method="card" aria-pressed="false">💳 Tarjeta</button><button type="button" data-nv-payment-method="transfer" aria-pressed="false">🏦 Transferencia</button><button type="button" data-nv-payment-method="mixed" aria-pressed="false">💵💳 Mixto</button><button type="button" data-nv-payment-method="receivable" aria-pressed="false">🧾 Por cobrar</button><button type="button" data-nv-payment-method="credit" aria-pressed="false">Crédito</button></div>'+
    '<div id="nv-credit-client-slot"></div><p id="nv-credit-client-status" role="status" hidden></p>'+
    '<div id="nv-guest-transfer" hidden><dl><dt>Banco</dt><dd>Banamex</dd><dt>CLABE interbancaria</dt><dd><input readonly aria-label="CLABE interbancaria" value="002320701431657931"></dd><dt>Nombre del beneficiario</dt><dd>Diana Navarro</dd></dl><div id="nv-transfer-instructions" hidden><p>Cuando termines la transferencia, toca el botón y adjunta tu comprobante en el chat de Ferremateriales Navarro.</p><p><a id="nv-proof-link" target="_blank" rel="noopener noreferrer">Enviar pedido y comprobante por WhatsApp</a></p><p><a id="nv-share-order" target="_blank" rel="noopener noreferrer">Compartir pedido en otro chat</a></p><p>Tu pedido queda por cobrar hasta que confirmemos el depósito.</p></div></div>'+
+   '<button type="button" id="nv-mixed-restore" hidden>Recuperar importes reservados</button>'+
+   '<fieldset id="nv-mixed-section" hidden style="background:#fff;border:1px solid #b8d5c0;border-radius:9px;margin:10px 0;padding:12px">'+
+    '<legend style="font-weight:750">Distribuye el total de la venta</legend>'+
+    '<label for="nv-mixed-cash">Parte en efectivo</label><input id="nv-mixed-cash" type="text" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="0.00">'+
+    '<label for="nv-mixed-card">Parte con tarjeta</label><input id="nv-mixed-card" type="text" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="0.00">'+
+    '<label for="nv-mixed-transfer">Parte por transferencia</label><input id="nv-mixed-transfer" type="text" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="0.00">'+
+    '<label for="nv-mixed-received">Efectivo recibido (exacto por defecto)</label><input id="nv-mixed-received" type="text" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="Exacto">'+
+    '<small>Registra únicamente cobros ya recibidos. No cobra la tarjeta ni verifica depósitos. Requiere conexión y puente actualizado.</small></fieldset>'+
    '<div id="nv-ce-v2-cash-section">'+
     '<label for="nv-ce-v2-cash">Efectivo recibido (exacto por defecto)</label>'+
     '<input id="nv-ce-v2-cash" type="text" inputmode="decimal" autocomplete="off" placeholder="Ej. 500.00" maxlength="12">'+
@@ -558,9 +610,24 @@ function mount(){
  selector.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
  selector.addEventListener('focus',()=>{selector.style.cssText=''});
  selector.addEventListener('blur',()=>{selector.style.cssText='position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap'});
- view.method.addEventListener('change',()=>{paymentConfirmation=null;if(view.method.value!=='credit')window.NAVARRO_CLIENTES_V299?.clear?.();render()});
+ view.method.addEventListener('change',()=>{paymentConfirmation=null;window.NAVARRO_CLIENTES_V299?.renderCheckout?.(view.method.value);render()});
  const cashInput=$('nv-ce-v2-cash');
  window.NAVARRO_TECLADO_V3079?.attach?.(cashInput,{decimal:2,expanded:false});
+ for(const id of ['nv-mixed-cash','nv-mixed-card','nv-mixed-transfer','nv-mixed-received']){
+  const input=$(id);input.addEventListener('input',()=>{paymentConfirmation=null;render()});
+  window.NAVARRO_TECLADO_V3079?.attach?.(input,{decimal:2,expanded:false});
+ }
+ $('nv-mixed-restore').onclick=()=>{
+  const p=window.NAVARRO_PRINT_SILENCIOSA?.reservedMixed?.(),q=quote();
+  if(!p||p.total!==q.total)return announce('El total actual no coincide con el pago mixto reservado. Verifica el carrito, no vuelvas a cobrar.',true);
+  if(window.NAVARRO_PRINT_SILENCIOSA?.mixedCapabilityState?.()!==true)return announce('Conecta la caja para recuperar el mismo pago.',true);
+  view.method.value='mixed';view.method.dispatchEvent(new Event('change',{bubbles:true}));
+  for(const k of ['cash','card','transfer'])$('nv-mixed-'+k).value=(p.paymentParts[k]/100).toFixed(2);
+  $('nv-mixed-received').value=(p.cashReceived/100).toFixed(2);
+  paymentConfirmation=null;render();announce('Importes recuperados. Confirma el carrito original y utiliza '+(p.mode==='imprimir'?'Imprimir':'Finalizar sin imprimir')+'. No vuelvas a cobrar.',false);
+ };
+ window.addEventListener('navarro:pago-mixto-capacidad',render);
+ window.addEventListener('navarro:puente-estado',()=>{if(!root.hidden)render()});
  const continueButton=$('nv-ce-v2-apply');
  const shortcutHint=document.createElement('small');shortcutHint.textContent='F8 Efectivo · ← → elegir pago · Tab / Mayús+Tab navegar · Enter confirmar selección';shortcutHint.style.cssText='display:block;color:#526857;font:12px/1.4 system-ui;margin:6px 0';
  details.querySelector('.nv-payment-tiles').after(shortcutHint);
@@ -707,8 +774,9 @@ function mount(){
  window.addEventListener('pageshow',syncConfirmCart);
  document.addEventListener('click',e=>{if(e.target?.closest('#cart-top,#floating-cart,#mobile-cart-open'))syncConfirmCart()},true);
  window.addEventListener('navarro:devolucion-carrito',()=>{cashAuto=true;paymentConfirmation=null;syncConfirmCart()});
+ window.addEventListener('navarro:precio-compra-cambio',()=>{cashAuto=true;paymentConfirmation=null;syncConfirmCart()});
  let lastSaleSignature='';
- setInterval(()=>{if(details.hidden)return;const now=[...([CART,CLAVOS,IMPORTES,PRECIOS].map(k=>localStorage.getItem(k)||'')),$('nv-cobro-flete')?.checked,$('nv-cobro-domicilio')?.checked,esInvitado()].join('|');if(now!==lastSaleSignature){lastSaleSignature=now;render()}},750);
+ setInterval(()=>{if(details.hidden)return;const now=[...([CART,CLAVOS,IMPORTES,PRECIOS].map(k=>localStorage.getItem(k)||'')),$('nv-cobro-flete')?.checked,$('nv-cobro-domicilio')?.checked,esInvitado()].join('|');if(now!==lastSaleSignature){lastSaleSignature=now;render()}else if(!esInvitado())void window.NAVARRO_PRINT_SILENCIOSA?.checkMixedCapability?.()},750);
  return true;
 }
 function init(){
@@ -716,6 +784,6 @@ function init(){
  let attempts=0;
  const timer=setInterval(()=>{if(mount()||++attempts>=20)clearInterval(timer)},350);
 }
-window.NAVARRO_CAJA_EXPRES_V3=Object.freeze({version:5,build:3142,modo:'carrito-visible',prepararFinalizacion:prepareFinalPayment,calcular:quote,calcularDinero:parseMoney,notaPedido,metodoConfirmado:confirmedMethodForTicket,limpiarMetodo:clearPayment,guardarTicketPedido,guardarTicketVenta,compartirTicketHistorial});
+window.NAVARRO_CAJA_EXPRES_V3=Object.freeze({version:5,build:3142,modo:'carrito-visible',prepararFinalizacion:prepareFinalPayment,calcular:quote,calcularDinero:parseMoney,notaPedido,metodoConfirmado:confirmedMethodForTicket,pagoMixtoConfirmado:confirmedMixedForTicket,limpiarMetodo:clearPayment,guardarTicketPedido,guardarTicketVenta,compartirTicketHistorial});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();

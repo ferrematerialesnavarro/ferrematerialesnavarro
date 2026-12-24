@@ -14,10 +14,10 @@ const formatter=new Intl.DateTimeFormat('es-MX',{day:'2-digit',month:'short',hou
 const integer=x=>Number.isSafeInteger(x)&&x>=0;
 function methodFor(state,stored){
  if(state==='cobrar')return 'credit';
- if(state==='pagado'&&['cash','card','transfer'].includes(stored))return stored;
+ if(state==='pagado'&&['cash','card','transfer','mixed'].includes(stored))return stored;
  return 'unknown';
 }
-const methodText=method=>({cash:'Efectivo',card:'Tarjeta',transfer:'Transferencia',credit:'Por cobrar',unknown:'Sin clasificar'})[method]||'Sin clasificar';
+const methodText=method=>({cash:'Efectivo',card:'Tarjeta',transfer:'Transferencia',mixed:'Mixto',credit:'Por cobrar',unknown:'Sin clasificar'})[method]||'Sin clasificar';
 const pad=n=>String(n).padStart(2,'0');
 function dayKey(value){
  const d=value instanceof Date?value:new Date(value);
@@ -39,12 +39,13 @@ function parseRecords(){
    sum+=amount;
   }
   if(!good||sum!==j.subtotal||!Number.isSafeInteger(sum))continue;
+  const method=methodFor(j.state,item.paymentMethod),mix=method==='mixed'?window.NAVARRO_PAGO_MIXTO_V3316?.parts(j.paymentParts,j.subtotal+Number(j.flete||0)):null;
   const at=new Date(item.receivedAt||j.at);
   if(Number.isNaN(at.getTime()))continue;
   out.push({id:j.jobId,at,day:dayKey(at),subtotal:j.subtotal,flete:Number(j.flete||0),
    total:j.subtotal+Number(j.flete||0),
    status:j.state==='pagado'?'pagado':j.state==='cobrar'?'cobrar':'none',
-   method:methodFor(j.state,item.paymentMethod),
+   method:mix?method:method==='mixed'?'unknown':method,...(mix?{paymentParts:mix}:{}),
    client:String(j.client||'').slice(0,100),phone:String(j.phone||'').slice(0,30),
    codes:j.rows.map(r=>String(r.id)),products:j.rows.length,copies:Math.max(0,Number(item.copies)||0)});
  }
@@ -75,8 +76,9 @@ function totals(rows){
   t.total+=r.total;
   if(r.status==='pagado'){
    t.paid+=r.total;t.paidCount++;
-   const key=['cash','card','transfer'].includes(r.method)?r.method:'unknownPaid';
-   t[key]+=r.total;t[key+'Count']++;
+   const split=r.method==='mixed'?window.NAVARRO_PAGO_MIXTO_V3316?.parts(r.paymentParts,r.total):null;
+   if(split){for(const k of ['cash','card','transfer'])if(split[k]){t[k]+=split[k];t[k+'Count']++;}}
+   else{const key=['cash','card','transfer'].includes(r.method)?r.method:'unknownPaid';t[key]+=r.total;t[key+'Count']++;}
   }else if(r.status==='cobrar'){t.credit+=r.total;t.creditCount++}
   else{t.other+=r.total;t.otherCount++}
  }
@@ -88,13 +90,13 @@ function csvCell(s){
  return '"'+safe.replace(/"/g,'""')+'"';
 }
 function csv(rows){
- const header=['Fecha','Hora','ID ticket','Estado en ticket','Método confirmado','Articulos','Subtotal','Flete adicional','Total','Reimpresiones','Cliente'];
+ const header=['Fecha','Hora','ID ticket','Estado en ticket','Método confirmado','Articulos','Subtotal','Flete adicional','Total','Reimpresiones','Cliente','Efectivo','Tarjeta','Transferencia'];
  const data=[header.map(csvCell).join(',')];
  for(const r of rows){
   const label=r.status==='pagado'?'Pagado':r.status==='cobrar'?'Por cobrar':'Sin especificar';
   const d=r.at;
   data.push([r.day,pad(d.getHours())+':'+pad(d.getMinutes()),r.id,label,methodText(r.method),r.products,
-    (r.subtotal/100).toFixed(2),(r.flete/100).toFixed(2),(r.total/100).toFixed(2),r.copies,r.client].map(csvCell).join(','));
+    (r.subtotal/100).toFixed(2),(r.flete/100).toFixed(2),(r.total/100).toFixed(2),r.copies,r.client,...['cash','card','transfer'].map(k=>((r.paymentParts?.[k]??(r.status==='pagado'&&r.method===k?r.total:0))/100).toFixed(2))].map(csvCell).join(','));
  }
  return '\uFEFF'+data.join('\r\n');
 }
@@ -187,7 +189,7 @@ function mount(){
   '<div class="nv-corte-filters">'+
   '<label>Periodo<select id="nv-corte-period"><option value="today">Hoy</option><option value="yesterday">Ayer</option><option value="week">Últimos 7 días</option><option value="day">Elegir fecha</option></select></label>'+
   '<label>Estado<select id="nv-corte-status"><option value="all">Todos</option><option value="pagado">Pagado</option><option value="cobrar">Por cobrar</option><option value="none">Sin especificar</option></select></label>'+
-  '<label>Método<select id="nv-corte-method"><option value="all">Todos</option><option value="cash">Efectivo</option><option value="card">Tarjeta</option><option value="transfer">Transferencia</option><option value="credit">Por cobrar</option><option value="unknown">Sin clasificar</option></select></label>'+
+  '<label>Método<select id="nv-corte-method"><option value="all">Todos</option><option value="cash">Efectivo</option><option value="card">Tarjeta</option><option value="transfer">Transferencia</option><option value="mixed">Mixto</option><option value="credit">Por cobrar</option><option value="unknown">Sin clasificar</option></select></label>'+
   '<label id="nv-corte-date-label" hidden>Fecha<input type="date" id="nv-corte-date"></label>'+
   '</div>'+
   '<label class="nv-corte-search-label" for="nv-corte-search">Buscar ticket, cliente, teléfono o código de producto</label>'+
@@ -244,6 +246,6 @@ function init(){
  let tries=0;
  const timer=setInterval(()=>{tries++;if(mount()||tries>=15)clearInterval(timer)},250);
 }
-window.NAVARRO_CORTE_CAJA_V1=Object.freeze({version:2,consultar:()=>parseRecords().map(r=>({at:r.at.toISOString(),total:r.total,status:r.status,method:r.method,copies:r.copies})),resumir:totals,filtrar:filtered,formatoCSV:csv});
+window.NAVARRO_CORTE_CAJA_V1=Object.freeze({version:2,consultar:()=>parseRecords().map(r=>({at:r.at.toISOString(),total:r.total,status:r.status,method:r.method,...(r.paymentParts?{paymentParts:r.paymentParts}:{}),copies:r.copies})),resumir:totals,filtrar:filtered,formatoCSV:csv});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
