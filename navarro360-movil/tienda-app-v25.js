@@ -1309,6 +1309,8 @@ window.NAVARRO_NUEVOS_PRODUCTOS_V23=Object.freeze({
   const i=publicList.findIndex(p=>p.id===oldId);if(i>=0)publicList.splice(i,1);
   save();renderProducts();renderCart();return true;
  },
+ // V3318: lista de altas definitivas para revisar fotografías; no expone costos ni cambia el catálogo.
+ listaParaFotos:()=>Array.from(nv23Products,([id,p])=>[id,p.name]).filter(([id])=>dictionary.has(id)&&!localAltaCatalog.has(id)&&!isInactive(id)),
  get:code=>{const p=nv23Products.get(String(code));return p?{...p}:null},
  remove:code=>{
   const id=String(code);if(!nv23Products.has(id))return false;

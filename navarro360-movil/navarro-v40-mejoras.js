@@ -401,12 +401,17 @@ function availableMissingPhoto(id,ctx){
 function missingRowsNow(ctx){
  const c=window.NAVARRO_CATALOGO_V3083;
  if(!ctx||!c?.get)return [];
- return missingPhotoSeed.flatMap(([id,name])=>{
+ // Incluye las altas confirmadas que llegaron después del listado base, nunca las provisionales.
+ const candidates=new Map(missingPhotoSeed);
+ for(const row of window.NAVARRO_NUEVOS_PRODUCTOS_V23?.listaParaFotos?.()||[]){
+  if(Array.isArray(row)&&validCode(row[0])&&typeof row[1]==='string')candidates.set(row[0],row[1]);
+ }
+ return [...candidates].flatMap(([id,name])=>{
   if(missingPhotoKnownNow.has(id)||photoAlreadyAssigned(id,ctx)||window.NAVARRO_CATALOGO_ACTIVO_V1?.inactive?.(id))return [];
   const current=c.get(id);if(!current||String(current.id)!==id)return [];
   const data=window.NAVARRO_COTIZAR_DATOS_V3101?.get?.(id);if(current.photo||current.img||data?.photo||data?.img)return [];
   return [[id,current.name||name]];
- });
+ }).sort((a,b)=>a[1].localeCompare(b[1],'es-MX',{numeric:true})||a[0].localeCompare(b[0]));
 }
 function closeMissingPhotos(){if(missingPhotoPanel)missingPhotoPanel.hidden=true;}
 function refreshPhotoMissing(force=false){
@@ -420,6 +425,14 @@ function refreshPhotoMissing(force=false){
  const signature=[...ownPhotoRows(ctx).map(x=>x.id+':'+(x.confirmed?'✓':'…')),sharedReady,photos.size,otherLocalPhotoCount(ctx),...next.map(x=>x[0]+':'+x[1])].join('|');
  if(!force&&signature===missingPhotoState)return;
  missingPhotoState=signature;missingPhotoRows=next;
+ const group=missingPhotoPanel.querySelector('[data-pending-family]'),previous=group.value;
+ const names=[...new Set([...missingPhotoSeed,...next].map(x=>pendingNormalize(x[1]).split(' ')[0]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es-MX'));
+ const options=Array.from(group.options).slice(1).map(o=>o.value);
+ if(options.join('|')!==names.join('|')){
+  const first=group.options[0];group.replaceChildren(first);
+  for(const name of names){const o=document.createElement('option');o.value=name;o.textContent=name;group.append(o)}
+  group.value=names.includes(previous)?previous:'';
+ }
  renderMissingPhotos();
 }
 function renderMissingPhotos(){
@@ -490,6 +503,8 @@ function initPhotoMissing(){
 
 function init(){const style=document.createElement('style');style.textContent='.nav-v40-camera{position:absolute;right:7px;top:7px;z-index:9;border:1px solid #cbd8e8;background:white;border-radius:9px;width:38px;height:38px;font-size:20px;cursor:pointer}.nav-v40-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;z-index:5;pointer-events:none}.product-visual:has(.nav-v40-photo) .product-cat{z-index:6;position:relative}.product-visual{position:relative}';document.head.append(style);syncButton=document.createElement('button');syncButton.type='button';syncButton.hidden=true;syncButton.style.cssText='margin:8px 4px;padding:10px;border:1px solid #b6d2bd;background:#eff8f1;color:#176a45;border-radius:9px;font:700 13px system-ui';syncStatus=document.createElement('p');syncStatus.hidden=true;syncStatus.style.cssText='margin:4px;font:12px system-ui;color:#526857';const anchor=document.getElementById('nv3106-diagnostico')||document.getElementById('filters');if(anchor)anchor.after(syncButton,syncStatus);else document.body.append(syncButton,syncStatus);syncButton.onclick=()=>void syncLocalPhotos();initPhotoMissing();const cards=document.getElementById('products');if(cards)new MutationObserver(()=>{syncCards()}).observe(cards,{childList:true});syncCards();bootPhotos();void loadPending().then(()=>{syncCards();schedulePhotoQueue()}).catch(()=>{});void refreshShared();window.addEventListener('navarro:catalogo-altas-v3083',syncCards);window.addEventListener('navarro:stock-refresh',syncCards);
 window.addEventListener('navarro:puente-estado',updateCameraAccess);window.addEventListener('storage',updateCameraAccess);
+window.addEventListener('navarro:catalogo-altas-v3083',()=>refreshPhotoMissing());
+window.addEventListener('navarro:catalogo-disponibilidad',()=>refreshPhotoMissing());
 window.addEventListener('online',()=>{updateCameraAccess();void refreshShared();schedulePhotoQueue()});window.addEventListener('pageshow',()=>{updateCameraAccess();void loadPending().then(syncCards).catch(()=>{});void refreshShared();schedulePhotoQueue()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateCameraAccess();void loadPending().then(syncCards).catch(()=>{});void refreshShared();schedulePhotoQueue()}});
 setInterval(()=>{if(!document.hidden)updateCameraAccess()},2200);
