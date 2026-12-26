@@ -106,7 +106,14 @@ function navarroLegacyMeasureName(value){
  }
  return s===original?s:s.replace(/(\b(?:HIDR[AÁ]ULIC[OA]|CPVC|PVC|PPR))(?=\d)/gi,'$1 ').replace(/\s{2,}/g,' ');
 }
-function navarroMeasureName(value){return navarroFractionSyntax(navarroLegacyMeasureName(value));}
+// Pure name display: reuse the formatted value instead of repeating dozens of regexes per card.
+const nv3322Names=new Map();
+function navarroMeasureName(value){
+ const key=String(value??'');if(nv3322Names.has(key))return nv3322Names.get(key);
+ const output=navarroFractionSyntax(navarroLegacyMeasureName(key));
+ if(nv3322Names.size<24000)nv3322Names.set(key,output);
+ return output;
+}
 window.NAVARRO_FORMAT_MEDIDA=navarroMeasureName;
 window.NAVARRO_FRACTION_SYNTAX=navarroFractionSyntax;
 window.NAVARRO_FUZZY_WORD=navarroOneEdit;
@@ -211,8 +218,8 @@ function navarroTeeQuery(raw){
   for (const product of catalog) {
     const id=String(product[0]), name=String(product[1]);
     if (!/^\d{5,}$/.test(id)) continue;
-    const tk=tokens(name,true), wordSet=new Set(tk), pos=rows.length;
-    const row={id,name,tk,wordSet,flat:tk.join(' '),normalized:normalize(name,true),generic:!!(verified&&approved.isApproved(id,name))};rows.push(row);indexedNames.set(id,name);
+    const normalized=normalize(name,true),tk=commercialTerms(normalized).split(' ').filter(Boolean).filter(w=>!STOP.has(w)).map(root),wordSet=new Set(tk),pos=rows.length;
+    const row={id,name,tk,wordSet,flat:tk.join(' '),normalized,generic:!!(verified&&approved.isApproved(id,name))};rows.push(row);indexedNames.set(id,name);
     for (const token of wordSet) {
       let set=tokenIndex.get(token);
       if (!set) tokenIndex.set(token,set=new Set());
@@ -528,8 +535,8 @@ function navarroTeeQuery(raw){
     const fresh=[];
     for(const [id,p] of dictionary){
       if(!p||id==='00000'||!/^\d{5,30}$/.test(id)||indexedNames.get(id)===p.name)continue;
-      const words=tokens(p.name,true),wordSet=new Set(words);
-      fresh.push({id,name:p.name,tk:words,wordSet,flat:words.join(' '),normalized:normalize(p.name,true),generic:!!(verified&&approved.isApproved(id,p.name))});
+      const normalized=normalize(p.name,true),words=commercialTerms(normalized).split(' ').filter(Boolean).filter(w=>!STOP.has(w)).map(root),wordSet=new Set(words);
+      fresh.push({id,name:p.name,tk:words,wordSet,flat:words.join(' '),normalized,generic:!!(verified&&approved.isApproved(id,p.name))});
     }
     if(cacheable)nav3296FreshCache={dictionary,revision,rows:fresh};
     return fresh;

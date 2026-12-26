@@ -5,6 +5,8 @@
     y requiere ambas credenciales para cada conteo. No altera ventas ni fotos. */
  const PUBLIC_URL='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/existencias';
  const STOCK_DATE='23 nov 2026';
+ const nv3322StockNumber=new Intl.NumberFormat('es-MX',{maximumFractionDigits:6});
+ const nv3322StockDate=new Intl.DateTimeFormat('es-MX',{timeZone:'America/Mexico_City'});
  const PUBLIC_CACHE='navarro-stock-publicado-v1';
  const WINDOWS_CACHE='navarro-stock-caja-v1';
  function readCache(key){
@@ -197,18 +199,18 @@
  }
  function paint(){
   ensureVisibleCards();
-  const eligible=!!printer(),read=stockReader(),pending=eligible?(window.NAVARRO_PRINT_SILENCIOSA?.productosPendientes?.()||{}):{};
+  const eligible=!!printer(),read=stockReader(),pending=eligible?(window.NAVARRO_PRINT_SILENCIOSA?.productosPendientes?.()||{}):{},transport=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
   document.querySelectorAll('#products [data-inventory-code],.nav-visual-dialog [data-inventory-code]').forEach(el=>{
    const editable=eligible&&el.dataset.inventoryCode!=='00000'&&el.dataset.inventoryCode!=='7777000010';
-   if(editable){el.dataset.nv3136Editable='1';el.setAttribute('role','button');el.tabIndex=0;el.title='Toca para ajustar existencia';el.setAttribute('aria-label','Ajustar existencia del producto '+el.dataset.inventoryCode)}
+   if(editable){if(el.dataset.nv3136Editable!=='1'||el.getAttribute('aria-label')!=='Ajustar existencia del producto '+el.dataset.inventoryCode){el.dataset.nv3136Editable='1';el.setAttribute('role','button');el.tabIndex=0;el.title='Toca para ajustar existencia';el.setAttribute('aria-label','Ajustar existencia del producto '+el.dataset.inventoryCode)}}
    else if(el.dataset.nv3136Editable){delete el.dataset.nv3136Editable;el.removeAttribute('role');el.removeAttribute('tabindex');el.removeAttribute('title');el.removeAttribute('aria-label')}
    const p=read(el.dataset.inventoryCode);
-   const localQty=Number(pending[el.dataset.inventoryCode]||0),transport=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
+   const localQty=Number(pending[el.dataset.inventoryCode]||0);
    const estimated=p.stock!==null&&localQty>0&&(navigator.onLine===false||transport?.estado==='sin-respuesta'||!transport?.confirmado);
    // Display only: the private reference used by the CAS stock adjustment remains unchanged.
    const shown=estimated?Math.max(0,Math.round((p.stock-localQty)*1000)/1000):p.stock;
-   const value=shown===null?'Por confirmar':shown.toLocaleString('es-MX',{maximumFractionDigits:6});
-   const date=p.stock===null?'':p.at&&Number.isFinite(Date.parse(p.at))?new Date(p.at).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City'}):STOCK_DATE;
+   const value=shown===null?'Por confirmar':nv3322StockNumber.format(shown);
+   const date=p.stock===null?'':p.at&&Number.isFinite(Date.parse(p.at))?nv3322StockDate.format(new Date(p.at)):STOCK_DATE;
    let draft=null;try{draft=eligible?getDraft(el.dataset.inventoryCode):null}catch{}
    const label=draft?(estimated?'Disponible estimado · ajuste local pendiente':'Existencia registrada · ajuste local pendiente'):p.stock===null?'Existencia':estimated?'Disponible estimado en esta caja':localQty>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
    const state=draft||p.stock===null||!p.confirmed||p.negative||Number(pending[el.dataset.inventoryCode]||0)>0?'verify':p.stock===0?'empty':'available';

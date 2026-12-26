@@ -123,6 +123,7 @@ const categories=['Construcción','Plomería','Electricidad','Herramientas','Pin
 const subs=['Todos','Cementos y morteros','Pegapisos y acabados','Junteadores y boquillas','Arenas y agregados','Acero y estructuras','Ladrillos y paneles','Láminas y cubiertas'];
 const toolSubs=['Todos',...new Set(publicList.filter(p=>p.cat==='Herramientas').map(p=>p.sub).filter(Boolean))];
 const pesosFormatter=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+const nv3322StockFormatter=new Intl.NumberFormat('es-MX',{maximumFractionDigits:6});
 const q=s=>document.querySelector(s),money=n=>pesosFormatter.format(n);
 const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -462,7 +463,7 @@ function menuQtyHTML(id,n){
  return '<div class="card-qty nv3102-qty"><button type="button" data-dec="'+esc(id)+'" aria-label="Quitar una unidad" '+(n<=0?'disabled':'')+'>−</button><button type="button" class="nv3102-qty-value" data-qty-edit="'+esc(id)+'" aria-label="Escribir cantidad exacta" title="Escribir cantidad exacta">'+formatearCantidad(n)+'</button><button type="button" data-inc="'+esc(id)+'" aria-label="Agregar una unidad">+</button></div>';
 }
 function paintMenuQuantity(id){
- const cards=[...q('#products').querySelectorAll('article[data-card]')].filter(n=>n.dataset.card===id),n=cart[id]||0;
+ const cards=[...q('#products').querySelectorAll(`article[data-card="${String(id)}"]`)],n=cart[id]||0;
  for(const card of cards){
   card.classList.toggle('in-cart',n>0);
   const field=card.querySelector('.nv3102-qty-value');
@@ -481,6 +482,7 @@ function paintMenuQuantity(id){
  }
  // Una búsqueda o actualización posterior puede reconstruir la lista; este toque no lo hace.
  if(cards.length)lastProductMarkup=null;
+ return cards.length>0;
 }
 function plainCardQtyHTML(id,n){
  return n?`<div class="card-qty"><button type="button" data-dec="${esc(id)}" aria-label="Quitar una unidad">−</button><strong aria-live="polite">${formatearCantidad(n)}</strong><button type="button" data-inc="${esc(id)}" aria-label="Agregar una unidad">+</button></div>`:'<span class="card-prompt">+ Toca para agregar</span>';
@@ -749,6 +751,7 @@ function showCatalogSearchStatus(show){
  if(preview){q('#listing-title').textContent=scanned?'Último producto escaneado':'Producto seleccionado';q('#results-info').textContent='Ficha del artículo · buscador listo para el siguiente';q('#search-more-wrap').hidden=true;}
  const productHost=q('#products');
  productHost.dataset.nv3094Exact=preview?.id||'';
+ const qtyMenu=menuCapture()||mobileQuantity();
  const productMarkup=results.map(p=>{
  if(p.localPending){
   const id=p.localCode,n=cart[id]||0,used=Number(window.NAVARRO_PRINT_SILENCIOSA?.productosPendientes?.()?.[id]||0),available=Math.max(0,p.stock-used);
@@ -767,10 +770,10 @@ function showCatalogSearchStatus(show){
  const pic=approvedPhoto?`<img src="${approvedPhoto}" alt="${esc(p.name)}" loading="lazy" style="max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;border-radius:12px">`:
    hasPic?`<span class="product-sprite" role="img" aria-label="Imagen del catálogo" style="background-position:-${posX}px -${posY}px;background-size:${atlas.columns*atlas.size}px ${atlas.rows*atlas.size}px"></span>`:
    `<span class="product-symbol" aria-hidden="true">${p.cat==='Herramientas'?(toolIcons[p.sub]||'🛠️'):(icons[p.cat]||'📦')}</span>`;
- const qty=p.id==='00000'?'<span class="card-prompt">Ingresar importe</span>':(menuCapture()||mobileQuantity())?menuQtyHTML(p.id,n):plainCardQtyHTML(p.id,n);
+ const qty=p.id==='00000'?'<span class="card-prompt">Ingresar importe</span>':qtyMenu?menuQtyHTML(p.id,n):plainCardQtyHTML(p.id,n);
  const pencil=esImporte(p.id)?`<button type="button" class="card-importe" data-importe-edit="${esc(p.id)}" aria-label="Ingresar importe en pesos para ${esc(p.display||p.name)}" title="Ingresar importe en pesos">✏️</button>`:'';
  const stock=window.NAVARRO_EXISTENCIAS?.[p.id]?.[0];
- const stockLabel=Number.isFinite(stock)?'Disponible: '+Math.max(0,stock).toLocaleString('es-MX',{maximumFractionDigits:6})+' · 23 nov 2026':'Existencia por confirmar';
+ const stockLabel=Number.isFinite(stock)?'Disponible: '+nv3322StockFormatter.format(Math.max(0,stock))+' · 23 nov 2026':'Existencia por confirmar';
  const family=effectiveFamily(p.id,dictionary.get(p.id)?.name||p.name);
  return `<article ${family?`data-nav-departamento="${esc(family.department)}" data-nav-familia="${esc(family.family)}"`:''} class="product tap-product ${n?'in-cart':''}" data-card="${esc(p.id)}" tabindex="0" aria-label="${esc(p.display||p.name)}; precio base ${money(p.price)}. Tocar para sumar una unidad">${/^\d{5,30}$/.test(p.id)&&!['00000','7777000010'].includes(p.id)?`<button type="button" class="nv3299-disable-card" data-nv3299-disable="${esc(p.id)}" aria-label="Inhabilitar ${esc(p.display||p.name)}" title="Inhabilitar producto">×</button>`:''}<div class="product-visual">${pic}${pencil}<span class="product-cat">${esc((p.sub&&p.cat!=='Por código'?p.sub:null)||family?.family||family?.department||p.cat)}</span></div><div class="product-info"><h3>${esc(p.display||p.name)}</h3><span class="product-code">Código ${esc(fichaBarcode(p.id))}</span>${p.searchMeasure?`<small style="display:block;color:#31566d;font-weight:750;font-size:12px;line-height:1.35;margin:4px 0">${esc(p.searchMeasure)}</small>`:''}${p.searchRelated?`<small style="display:block;color:#805323;font-weight:750;font-size:12px;line-height:1.3;margin:4px 0">${esc(p.searchRelated)}</small>`:''}${p.searchPartial?.length?`<small style="display:block;color:#805323;font-weight:750;font-size:12px;line-height:1.3;margin:4px 0">Coincidencia parcial · sin ${esc(p.searchPartial.join(", "))}</small>`:""}${p.id==='00000'?'':'<div class="nv-stock-box" data-inventory-code="'+esc(p.id)+'">'+stockLabel+'</div><button type="button" data-inventory-edit="'+esc(p.id)+'" hidden>Ajustar stock</button>'}<div class="product-bottom"><div><div class="price">${p.id==='00000'?'Importe libre':money(p.price)}</div><div class="price-note">${p.id==='00000'?'Base en SIFO: $20.00 · Indica el importe en WhatsApp':'Precio base'+(esImporte(p.id)?' por '+unidadVenta(p.id):'')}</div>${importeFinal(p.id)>0?'<div class="price-note" data-nv3102-importe>Importe del carrito: '+money(importeFinal(p.id))+'</div>':''}</div>${qty}</div>${permiteImporte(p.id)?`<button type="button" class="card-importe-inline" data-importe-edit="${esc(p.id)}" aria-label="Comprar por importe en pesos: ${esc(p.display||p.name)}">Por importe</button>`:''}</div></article>`;
  }).join('');
@@ -989,7 +992,7 @@ function editarCantidad(id,stay=false){
  const n=leerCantidad(entrada);
  if(n===null||(!permiteFraccion(id)&&!Number.isInteger(n))){window.alert(permiteFraccion(id)?'Cantidad inválida. Escribe entre 0.001 y 9999, con hasta 3 decimales.':'Este artículo se vende por unidad completa. Escribe una cantidad entera entre 1 y 9999.');return false;}
  if(!importeCantidadValido(id,n)){window.alert('Esa cantidad genera un importe menor a un centavo. Usa Por importe o una cantidad mayor.');return false;}
- cart[id]=n;delete clavoCents[id];delete importesCents[id];const ok=save();renderCart();if(stay)paintMenuQuantity(id);else renderProducts();if(ok)toast('✓ Cantidad actualizada: '+formatearCantidad(n));
+ cart[id]=n;delete clavoCents[id];delete importesCents[id];const ok=save();renderCart();if(id==='00000'||localAltaCatalog.has(id)||!paintMenuQuantity(id))renderProducts(true);if(ok)toast('✓ Cantidad actualizada: '+formatearCantidad(n));
  return ok;
 }
 function change(id,amount,stay=false,skipProducts=false){
@@ -1003,7 +1006,7 @@ function change(id,amount,stay=false,skipProducts=false){
  if(n&&!importeCantidadValido(id,n)){toast('Esa cantidad genera un importe menor a un centavo. Usa Por importe.');return false;}
  delete clavoCents[id];delete importesCents[id];
  if(n)cart[id]=n;else delete cart[id];
- const ok=save();renderCart();if(!skipProducts){if(stay)paintMenuQuantity(id);else renderProducts();}return ok;
+ const ok=save();renderCart();if(!skipProducts&&(id==='00000'||localAltaCatalog.has(id)||!paintMenuQuantity(id)))renderProducts(true);return ok;
 }
 
 
