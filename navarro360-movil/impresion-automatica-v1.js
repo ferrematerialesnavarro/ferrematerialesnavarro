@@ -881,6 +881,7 @@ function paintOfflineQueue(){
  s.hidden=!pair;s.textContent=q.error||('Ventas sin Internet pendientes: '+q.count+' · '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(q.total/100)+(offlineMode()?' · '+(verified?'Efectivo local habilitado':'Caja sin autorización local reciente'):' · '+(offSync?'Sincronizando…':verified?'Caja preparada para desconexión':'Preparando autorización local')));
  b.hidden=!q.closing;b.disabled=busy||offSync;
  if(f)f.textContent=offlineMode()?'Guardar venta en efectivo sin Internet':'Finalizar venta sin imprimir';
+ const p=$('nv-print-ticket-button');if(p&&!busy)p.textContent=(offlineMode()||localBridge())?'🖨 Guardar e imprimir sin Internet':'🖨 Imprimir';
  if(localBridge())s.textContent+=' · RED LOCAL CONFIRMADA';
  if(q.enviadas)s.textContent+=' · '+q.enviadas+' recibidas en Windows, falta confirmar folio';
  if(q.ultimoError)s.textContent+=' · '+q.ultimoError;
@@ -902,9 +903,9 @@ async function recoverOfflineClose(x,manual=false){
  x.phase='ready';persistOffline(x);offlineChanged();
  status('✓ Efectivo guardado localmente. Referencia '+job.jobId.slice(0,8)+' · Pendiente de sincronizar.',false);
 }
-async function saveOfflineCash(){
+async function saveOfflineCash(print=false){
  if(window.NAVARRO_COST_CHECKOUT_V1?.active?.())throw Error('El precio de compra de este expediente requiere confirmación de Windows. No se guardará una venta al costo sin comprobar.');
- if(!offlineMode())throw Error('La conexión está disponible; utiliza el cierre normal.');
+ if(!offlineMode()&&!(print&&localBridge()))throw Error('La conexión está disponible; utiliza el cierre normal.');
  const ctx=offlineIdentity();
  if(!grantValid(ctx,read(OFF_GRANT))&&bridgeConnected())await prepareOfflineGrant();
  if(!grantValid(ctx,read(OFF_GRANT)))throw Error('Esta caja no tiene autorización local reciente. Conecta Internet y espera Caja preparada para desconexión.');
@@ -922,11 +923,12 @@ async function saveOfflineCash(){
   const deps=localDependencies(job);
   const x={v:1,phase:'closing',box:ctx.box,deviceId:ctx.deviceId,version,hash,job,...(deps.length?{dependencies:deps}:{}),...(delivery?{delivery:true}:{}),reportAck:false};
   checkOfflineCapacity(x);
-  if(!confirm('¿Confirmas que recibiste '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((job.subtotal+job.flete)/100)+' de esta venta en efectivo'+(delivery?' a domicilio':'')+'? Se guardará localmente sin imprimir y recibirá folio al reconectar.'))return;
-  if(version!==saleVersion()||hash!==await saleHash(buildTicket(),'cash','offline-cash')||!offlineMode())throw Error('Cambió la venta o la conexión. Revisa el carrito.');
+  if(!confirm('¿Confirmas que recibiste '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((job.subtotal+job.flete)/100)+' de esta venta en efectivo'+(delivery?' a domicilio':'')+'? Se guardará localmente '+(print?'y se preparará el comprobante provisional':'sin imprimir')+'. Recibirá folio al reconectar.'))return;
+  if(version!==saleVersion()||hash!==await saleHash(buildTicket(),'cash','offline-cash')||(!offlineMode()&&!(print&&localBridge())))throw Error('Cambió la venta o la conexión. Revisa el carrito.');
   try{persistOffline(x)}catch{throw Error('No se guardó el cierre local. El carrito se conserva. Si ya recibiste efectivo, no lo cobres de nuevo: reconecta y revisa la venta.');}
   offlineChanged();
   await recoverOfflineClose(x);
+  return x.job.jobId;
  });
 }
 async function autoRecoverOffline(){
@@ -1358,7 +1360,20 @@ async function autoPrint(event){
  if(!pair){event.preventDefault();event.stopImmediatePropagation();return;}
  event.preventDefault();event.stopImmediatePropagation();
  if(busy||offSync)return;
- busy=true;try{if(pendingReturn()){await finishReturn(true);return;}await preflight();requireNoOfflineClose();requireOnlineSale()}catch(e){status(e.message,true);return}finally{busy=false}
+ busy=true;try{
+  if(pendingReturn()){await finishReturn(true);return;}
+  if(!offlineMode())await preflight();
+  if(offlineMode()||localBridge()){
+   const id=await saveOfflineCash(true);
+   if(id){
+    const r=await printSavedOffline(id);
+    status(r.ok?(r.system?'Venta guardada. Confirma la impresora y el papel en el sistema.':r.duplicate?'Comprobante ya enviado. Revisa el papel.':'Venta guardada; comprobante provisional enviado a Windows. Confirma el papel.'):'Venta guardada. '+r.error+' Recupera el ticket desde Tickets recientes, sin volver a cobrar.',!r.ok);
+    if(bridgeConnected())scheduleOfflineSync(900);
+   }
+   return;
+  }
+  requireNoOfflineClose();requireOnlineSale()
+ }catch(e){status(e.message,true);return}finally{busy=false}
  const button=$('nv-print-ticket-button');
  let job;
  try{if(typeof window.NAVARRO_CAJA_EXPRES_V3?.prepararFinalizacion!=='function')throw Error('Recarga NAVARRO 360 para preparar el pago.');window.NAVARRO_CAJA_EXPRES_V3.prepararFinalizacion();job=buildTicket()}catch(err){status(err.message||'Carrito no válido',true);return}
@@ -1405,9 +1420,27 @@ function puedeImprimirLocal(id){
   return x.phase==='ready'&&!x.reportAck&&x.box===ctx.box&&x.deviceId===ctx.deviceId;
  }catch{return false;}
 }
+function savedOfflineJob(id){
+ try{
+  const ctx=offlineIdentity(),key=OFF_PREFIX+String(id),raw=localStorage.getItem(key);
+  if(!raw)return null;
+  const x=offlineRecord(key,JSON.parse(raw));
+  if(x.phase!=='ready'||x.box!==ctx.box||x.deviceId!==ctx.deviceId)return null;
+  return {job:x.job,box:x.box};
+ }catch{return null}
+}
+function puedeImprimirSistema(id){return !!savedOfflineJob(id)}
+function imprimirSistema(id){
+ const saved=savedOfflineJob(id);
+ if(!saved)return {ok:false,error:'Consulta la venta en su caja original.'};
+ return window.NAVARRO_TICKET_DIRECTO_ESTADO?.imprimirVentaLocal?.(saved.job,saved.box)||{ok:false,error:'No se pudo preparar el comprobante. Consulta Tickets recientes.'};
+}
+async function printSavedOffline(id){
+ if(puedeImprimirLocal(id))return imprimirLocal(id);
+ return imprimirSistema(id);
+}
 async function imprimirLocal(id){
- if(busy||offSync||!puedeImprimirLocal(id))return {ok:false,error:'Esta venta todavía no está lista para imprimir sin Internet.'};
- busy=true;
+ if(!puedeImprimirLocal(id))return {ok:false,error:'Esta venta todavía no está lista para imprimir por red local.'};
  try{
   const ctx=offlineIdentity(),entry=read(OFF_PREFIX+String(id)),j=entry.job;
   const deviceToken=ctx.deviceToken;
@@ -1419,7 +1452,6 @@ async function imprimirLocal(id){
   if(!resp.ok||!r.ok||r.id!==j.jobId||r.queued!==true)return {ok:false,error:r.error||'Windows no confirmó la impresión local.'};
   return {ok:true,queued:true,provisional:true,duplicate:r.duplicate===true};
  }catch{return {ok:false,error:'No se confirmó la impresión local. Revisa el papel y que el iPhone y Windows estén en el mismo Wi-Fi. La venta sigue guardada.'};}
- finally{busy=false;}
 }
 // Reimpresión explícita desde historial. Siempre crea un ID nuevo para que
 // Windows pueda aceptar otra copia; nunca toca el carrito ni el pago actuales.
@@ -1455,7 +1487,7 @@ async function reimprimir(id){
   if(returned)return reimprimirDevolucion(id,returned);
   if(localStorage.getItem('navarro-comprobante-v3157:'+String(id))!==null)return {ok:false,error:'Comprueba la caja original y el comprobante de la devolución.'};
  }
- if(localStorage.getItem(OFF_PREFIX+String(id))!==null){if(puedeImprimirLocal(id))return imprimirLocal(id);return {ok:false,error:'La venta sigue pendiente de sincronización. Espera su folio oficial antes de imprimir.'};}
+ if(localStorage.getItem(OFF_PREFIX+String(id))!==null){if(busy||offSync)return {ok:false,error:'Hay un trabajo en curso. Espera antes de imprimir.'};busy=true;try{return await printSavedOffline(id)}finally{busy=false}}
  if(!pair)return {ok:false,error:'Esta app no tiene impresora vinculada.'};
  if(busy)return {ok:false,error:'Ya existe un trabajo en curso; evita imprimir dos veces.'};
  const old=window.NAVARRO_HISTORIAL?.get?.(id);
@@ -1563,7 +1595,7 @@ async function imprimirPresupuesto(d){
 function reservedMixed(){
  try{const c=folioContext(),p=c?read(FOLIO_PENDING+c.box):null;if(!p?.job||p.done||p.method!=='mixed')return null;const mix=window.NAVARRO_PAGO_MIXTO_V3316?.payment(p.mix,p.total);return mix?{...mix,total:p.total,mode:p.mode}:null;}catch{return null;}
 }
-window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3286,mixedCapabilityState,checkMixedCapability,reservedMixed,cajaComprobantes,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,estadoSincronizacion:saleSyncState,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
+window.NAVARRO_PRINT_SILENCIOSA=Object.freeze({version:7,build:3286,mixedCapabilityState,checkMixedCapability,reservedMixed,cajaComprobantes,vinculado:()=>!!pair,ocupado:()=>busy||offSync,offline:offlineStatus,estadoSincronizacion:saleSyncState,productosPendientes:offlineItems,ventaLocalPendiente:id=>localStorage.getItem(OFF_PREFIX+String(id))!==null,puedeImprimirLocal,puedeImprimirSistema,imprimirSistema(id){if(busy||offSync)return {ok:false,error:'Hay un trabajo en curso.'};return imprimirSistema(id)},reimprimir,imprimirPresupuesto,reservarFolioBorrador,confirmarFolioBorrador});
 function init(){
  receivePair();
  const button=$('nv-print-ticket-button');

@@ -240,7 +240,7 @@ function makeRow(entry){
  wrap.appendChild(text);
  const actions=document.createElement('div');actions.className='nv-history-actions';
  const copy=document.createElement('button');copy.type='button';
- const provisional=()=>window.NAVARRO_PRINT_SILENCIOSA?.puedeImprimirLocal?.(job.jobId)===true;
+ const provisional=()=>window.NAVARRO_PRINT_SILENCIOSA?.puedeImprimirSistema?.(job.jobId)===true;
  const label=()=>provisional()?'🖨 Imprimir provisional':'🖨 Reimprimir';
  const blocked=()=>window.NAVARRO_PRINT_SILENCIOSA?.ventaLocalPendiente?.(job.jobId)===true&&!provisional();
  copy.textContent=label();copy.disabled=blocked();
@@ -250,12 +250,17 @@ function makeRow(entry){
   copy.disabled=true;copy.textContent='Enviando…';
   try{
    const result=await printer.reimprimir(job.jobId);
-   if(result?.ok){setMessage(result.duplicate?'Ya se envió ese comprobante. No se imprimió una segunda copia.':result.provisional?'Comprobante pendiente de folio enviado a Windows. Confirma que salió el papel.':'✓ Copia enviada a la cola Windows. Confirma que salió el papel.',false);render()}
+   if(result?.ok){setMessage(result.system?'Comprobante abierto en la impresora del sistema. Confirma que salió el papel.':result.duplicate?'Ya se envió ese comprobante. No se imprimió una segunda copia.':result.provisional?'Comprobante pendiente de folio enviado a Windows. Confirma que salió el papel.':'✓ Copia enviada a la cola Windows. Confirma que salió el papel.',false);render()}
    else setMessage(result?.error||'No se recibió confirmación de Windows. No se reintentó automáticamente.',true);
   }catch(_){setMessage('No se confirmó la reimpresión. Revisa la impresora antes de repetirla.',true)}
   finally{copy.disabled=blocked();copy.textContent=label()}
  });
  actions.appendChild(copy);
+ if(provisional()&&window.NAVARRO_PRINT_SILENCIOSA?.puedeImprimirLocal?.(job.jobId)){
+  const system=document.createElement('button');system.type='button';system.textContent='Impresora del sistema';
+  system.addEventListener('click',()=>{if(!confirm('Si ya solicitaste una impresión, verifica el papel antes de imprimir otra copia. ¿Abrir la impresora del sistema?'))return;const r=window.NAVARRO_PRINT_SILENCIOSA?.imprimirSistema?.(job.jobId);setMessage(r?.ok?'Selecciona la impresora disponible y confirma el papel.':r?.error||'No se pudo abrir la impresora.',!r?.ok)});
+  actions.appendChild(system);
+ }
  if(!entry.returnMode){
  const share=document.createElement('button');share.type='button';share.textContent='WhatsApp';
  share.addEventListener('click',()=>{try{const api=window.NAVARRO_CAJA_EXPRES_V3?.compartirTicketHistorial;if(typeof api!=='function')throw Error('Recarga NAVARRO 360.');api(job,entry.paymentMethod)}catch(e){setMessage(e.message,true)}});actions.appendChild(share);

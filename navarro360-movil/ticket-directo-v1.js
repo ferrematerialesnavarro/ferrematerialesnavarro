@@ -172,6 +172,19 @@ function printBudget(d){
  try{paper.getBoundingClientRect();window.print();return {ok:true}}catch(e){restoreAfterPrint();return {ok:false,error:'No se pudo abrir la impresión del sistema.'}}
 }
 
+function printSavedSale(job,box){
+ if(printing)return {ok:false,error:'Ya hay una impresión en curso.'};
+ const screen=$('nv-ticket-screen'),paper=$('nv-ticket-paper');
+ if(!screen||!paper||!job||job.state!=='pagado'||!['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(box)||typeof job.jobId!=='string'||!Array.isArray(job.rows)||!job.rows.length||!Number.isSafeInteger(job.subtotal)||![0,5000].includes(job.flete))return {ok:false,error:'Comprobante local incompleto.'};
+ if(job.rows.some(p=>!p||typeof p.name!=='string'||!/^\d{5,30}$/.test(p.id)||!Number.isFinite(p.qty)||p.qty<=0||!Number.isSafeInteger(p.unit)||p.unit<=0||!Number.isSafeInteger(p.total)||p.total<=0)||job.rows.reduce((n,p)=>n+p.total,0)!==job.subtotal)return {ok:false,error:'Revisa los importes guardados.'};
+ const stamp=new Date(job.at);if(!Number.isFinite(stamp.getTime()))return {ok:false,error:'Fecha no válida.'};
+ const items=job.rows.map(p=>'<div class="nv-ticket-item"><div class="nv-ticket-name">'+escapeHTML(p.name)+'</div><div class="nv-ticket-code">'+escapeHTML(p.id==='00000'?'00':p.id)+'</div><div class="nv-ticket-row"><span>'+escapeHTML(p.special?qtyFormat.format(p.qty)+' · Por importe':qtyFormat.format(p.qty)+' × '+money(p.unit))+'</span><strong>'+money(p.total)+'</strong></div></div>').join('');
+ paper.innerHTML='<header class="nv-ticket-brand"><div class="nv-ticket-namebrand">FERREMATERIALES<br><b>NAVARRO</b></div><div class="nv-ticket-contact">María Guadalupe Martínez de Hernández Loza 3386<br>WhatsApp: +52 56 3912 9040</div></header><div class="nv-ticket-rule"></div><div class="nv-ticket-center"><b>COMPROBANTE PROVISIONAL</b><br>VENTA PAGADA EN EFECTIVO<br>Pendiente de sincronización</div><div class="nv-ticket-meta">Caja: '+escapeHTML(box)+'</div><div class="nv-ticket-meta">Referencia: '+escapeHTML(job.jobId)+'</div><div class="nv-ticket-meta">Fecha: '+escapeHTML(dateFormat.format(stamp))+'</div>'+(job.client?'<div class="nv-ticket-meta">Cliente: '+escapeHTML(job.client)+'</div>':'')+(job.phone?'<div class="nv-ticket-meta">Tel.: '+escapeHTML(job.phone)+'</div>':'')+'<div class="nv-ticket-rule"></div>'+items+'<div class="nv-ticket-rule"></div><div class="nv-ticket-row"><span>Subtotal</span><strong>'+money(job.subtotal)+'</strong></div>'+(job.flete?'<div class="nv-ticket-row"><span>Envío a domicilio</span><strong>'+money(job.flete)+'</strong></div>':'')+'<div class="nv-ticket-total"><span>TOTAL PAGADO</span><b>'+money(job.subtotal+job.flete)+'</b></div>'+(job.address?'<div class="nv-ticket-address">Dirección: '+escapeHTML(job.address)+'</div>':'')+'<div class="nv-ticket-center nv-ticket-small">No volver a cobrar. Folio oficial al sincronizar. Comprobante local no fiscal.</div><div class="nv-ticket-qr">'+qrSvg()+'</div><div class="nv-ticket-center nv-ticket-small">Gracias por su preferencia · NAVARRO 360</div>';
+ paper.dataset.paper='58';
+ printing=true;screen.hidden=false;screen.setAttribute('aria-hidden','true');document.body.classList.add('nv-direct-airprint');
+ try{if(typeof window.print!=='function')throw Error();paper.getBoundingClientRect();window.print();return {ok:true,system:true,provisional:true}}catch(e){restoreAfterPrint();return {ok:false,error:'No se pudo abrir la impresión del sistema. El comprobante sigue en Tickets.'}}
+}
+
 function mount(){
  const drawer=$('drawer'),send=$('send-whatsapp'),bottom=send?.parentElement;
  if(!drawer||!send||!bottom)return;
@@ -265,7 +278,7 @@ function mount(){
   if(e.key==='Escape'&&!screen.hidden){e.preventDefault();e.stopImmediatePropagation();restoreAfterPrint()}
  },true);
  window.addEventListener('afterprint',restoreAfterPrint);
- window.NAVARRO_TICKET_DIRECTO_ESTADO=Object.freeze({version:9,imprimirPresupuesto:printBudget,papelPredeterminado:'58mm',independienteDeWhatsApp:true,independienteDeSifo:true,borraCarrito:false,moneda:'MXN'});
+ window.NAVARRO_TICKET_DIRECTO_ESTADO=Object.freeze({version:10,imprimirPresupuesto:printBudget,imprimirVentaLocal:printSavedSale,papelPredeterminado:'58mm',independienteDeWhatsApp:true,independienteDeSifo:true,borraCarrito:false,moneda:'MXN'});
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();
 })();
