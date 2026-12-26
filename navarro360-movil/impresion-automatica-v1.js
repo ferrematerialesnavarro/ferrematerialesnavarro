@@ -964,7 +964,7 @@ async function flushOfflineCash(){
    if(!done?.confirmed||done.job!==x.job.jobId)throw Error('Folio pendiente de confirmar.');
    const saved=x.syncJob?window.NAVARRO_HISTORIAL?.confirmarFolioLocalRemapeado?.(x.job,x.syncJob):window.NAVARRO_HISTORIAL?.confirmarFolioLocal?.(x.job);
    if(saved!==true)throw Error('No se actualizó el historial del folio local.');
-   localStorage.removeItem(key);advanced=true;offLastError='';offLastAck=Date.now();
+   localStorage.removeItem(key);try{localStorage.removeItem('navarro-pcprint-v3323:'+x.job.jobId)}catch{}advanced=true;offLastError='';offLastAck=Date.now();
   }
  })}catch(e){offLastError='Sincronización pendiente: '+e.message;}finally{offSync=false;offlineChanged();if(advanced&&offlineStatus().count&&bridgeConnected())scheduleOfflineSync(1200)}
 }
@@ -1412,10 +1412,27 @@ async function autoPrint(event){
 }
 // Ruta exclusiva de impresión. No usa el despachador comercial ni crea ventas.
 const LOCAL_PRINT='https://local.ferrematerialesnavarro.bid:8767/impresion-local-v1';
+const PC_PRINT='http://127.0.0.1:8768/impresion-local-v1';
+function localPrintUrl(ctx){
+ if(ctx.box==='PABLO')return LOCAL_PRINT;
+ if(ctx.box==='COMPUTADORA'&&/Windows/i.test(navigator.userAgent||''))return PC_PRINT;
+ return '';
+}
+function localPrintOptions(ctx,body,timeout){
+ return {method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',
+  headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json'},
+  body:JSON.stringify({deviceId:ctx.deviceId,deviceToken:ctx.deviceToken,...body}),signal:AbortSignal.timeout(timeout)};
+}
+async function checkPCPrinter(ctx){
+ try{
+  const resp=await window.fetch(PC_PRINT,localPrintOptions(ctx,{action:'check'},3500)),r=await resp.json();
+  return resp.ok&&r.ok===true&&r.box==='COMPUTADORA'&&r.printer==='POS-58-Series';
+ }catch{return false;}
+}
 function puedeImprimirLocal(id){
  try{
   const ctx=offlineIdentity(),k=OFF_PREFIX+String(id),raw=localStorage.getItem(k);
-  if(!raw||ctx.box!=='PABLO'||!grantValid(ctx,read(OFF_GRANT)))return false;
+  if(!raw||!localPrintUrl(ctx)||!grantValid(ctx,read(OFF_GRANT)))return false;
   const x=offlineRecord(k,JSON.parse(raw));
   return x.phase==='ready'&&!x.reportAck&&x.box===ctx.box&&x.deviceId===ctx.deviceId;
  }catch{return false;}
@@ -1443,15 +1460,23 @@ async function imprimirLocal(id){
  if(!puedeImprimirLocal(id))return {ok:false,error:'Esta venta todavía no está lista para imprimir por red local.'};
  try{
   const ctx=offlineIdentity(),entry=read(OFF_PREFIX+String(id)),j=entry.job;
-  const deviceToken=ctx.deviceToken;
+  const url=localPrintUrl(ctx);
+  // This check never submits a ticket. If unavailable, native print is safe.
+  const pcAttempt='navarro-pcprint-v3323:'+String(id);
+  const priorPC=url===PC_PRINT&&localStorage.getItem(pcAttempt)!==null;
+  if(url===PC_PRINT&&!await checkPCPrinter(ctx))return priorPC?{ok:false,error:'Ya solicitaste una impresión. Revisa el papel antes de abrir la impresora del sistema desde Tickets recientes.'}:imprimirSistema(id);
+  if(url===PC_PRINT&&!priorPC){
+   try{localStorage.setItem(pcAttempt,'1');if(localStorage.getItem(pcAttempt)!=='1')throw Error();}
+   catch{return imprimirSistema(id);}
+  }
   const job={jobId:j.jobId,at:j.at,rows:j.rows.map(({id,name,qty,total})=>({id,name,qty,total})),subtotal:j.subtotal,flete:j.flete,state:j.state,address:j.address,phone:j.phone};
-  const resp=await window.fetch(LOCAL_PRINT,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',
-   headers:{Authorization:'Bearer '+ctx.token,'Content-Type':'application/json'},
-   body:JSON.stringify({deviceId:ctx.deviceId,deviceToken,job}),signal:AbortSignal.timeout(32000)});
+  const resp=await window.fetch(url,localPrintOptions(ctx,{job},32000));
   const r=await resp.json();
+  // These explicit validation rejections happen before reserving a job.
+  if(url===PC_PRINT&&!priorPC&&[400,403,413,415].includes(resp.status)&&r.ok===false){try{localStorage.removeItem(pcAttempt);}catch{}return imprimirSistema(id);}
   if(!resp.ok||!r.ok||r.id!==j.jobId||r.queued!==true)return {ok:false,error:r.error||'Windows no confirmó la impresión local.'};
   return {ok:true,queued:true,provisional:true,duplicate:r.duplicate===true};
- }catch{return {ok:false,error:'No se confirmó la impresión local. Revisa el papel y que el iPhone y Windows estén en el mismo Wi-Fi. La venta sigue guardada.'};}
+ }catch{return {ok:false,error:'No se confirmó la impresión local. Revisa el papel antes de volver a imprimir; usa Tickets recientes si necesitas otra copia. La venta sigue guardada.'};}
 }
 // Reimpresión explícita desde historial. Siempre crea un ID nuevo para que
 // Windows pueda aceptar otra copia; nunca toca el carrito ni el pago actuales.
