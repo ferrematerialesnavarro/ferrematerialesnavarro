@@ -7,7 +7,7 @@ const money=c=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).
 const exact=p=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',minimumFractionDigits:2,maximumFractionDigits:4}).format(p/10000);
 const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}')||{}}catch{return {}}};
 const eligibleMethods=new Set(['cash','card','transfer','mixed','credit']);
-let selected=null,owner=null,policy=null,quote=null,quoteKey='',lastKey='',missing=[],generation=0,busy=false,notice='',node=null,refresh=null,clearAmounts=null,body=null,timer=0;
+let pendingAllowed=false,pendingKey='',pendingButton=null;let selected=null,owner=null,policy=null,quote=null,quoteKey='',lastKey='',missing=[],generation=0,busy=false,notice='',node=null,refresh=null,clearAmounts=null,body=null,timer=0;
 function ctx(){try{
  const box=window.NAVARRO_INVENTARIO_V22?.estado?.()?.caja;
  if(!box||window.NAVARRO_INVENTARIO_V22?.estado?.()?.reconocido!==true||window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()!==true)return null;
@@ -19,22 +19,24 @@ function current(o){return !!(o&&owner===o.key&&ctx()?.key===o.key&&selected?.bo
 function rowShape(rows){return rows.map(r=>({id:String(r.id),qty:Number(r.qty)})).sort((a,b)=>a.id.localeCompare(b.id));}
 const basket=()=>rowShape(Object.entries(read('navarro_cart_v1')).map(([id,qty])=>({id,qty})));
 const basketKey=rows=>JSON.stringify(rowShape(rows));
-function invalidate(){quote=null;quoteKey='';missing=[];}
+function invalidate(){quote=null;quoteKey='';missing=[];pendingAllowed=false;pendingKey='';}
 function announce(){paint();window.dispatchEvent(new Event('navarro:precio-compra-cambio'));}
 function mount(){
  const wrap=$('nv299-credit-client');if(!wrap)return;
  if(node?.isConnected)return;
  node=document.createElement('div');node.id='nv-cost-checkout-status';node.style.cssText='border-radius:8px;background:#fff6db;padding:8px;margin:8px 0;color:#65431a';node.hidden=true;
  body=document.createElement('div');body.setAttribute('role','status');node.append(body);
- refresh=document.createElement('button');refresh.type='button';refresh.textContent='Comprobar precio de compra';refresh.style.cssText='min-height:42px;margin-top:5px;background:white;color:#71440a';refresh.onclick=()=>{void retry()};node.append(refresh);
+ refresh=document.createElement('button');refresh.type='button';refresh.textContent='Comprobar precio de compra';refresh.style.cssText='min-height:42px;margin-top:5px;background:white;color:#71440a';refresh.onclick=()=>{void retry()};node.append(refresh);pendingButton=document.createElement('button');pendingButton.type='button';pendingButton.textContent='Continuar a crédito con costo pendiente';pendingButton.style.cssText='min-height:44px;margin-top:5px;background:#176640;color:white';pendingButton.onclick=()=>{if(pendingAllowed&&missing.length&&creditSelected()&&confirm('El importe del catálogo será PROVISIONAL. No es el costo de compra ni saldo definitivo. Corrige los costos en el expediente del Panel. No se registra pago. ¿Continuar?')){pendingKey=basketKey(basket());announce();}};node.append(pendingButton);
  clearAmounts=document.createElement('button');clearAmounts.type='button';clearAmounts.textContent='Quitar descuentos e importes personalizados';clearAmounts.style.cssText='min-height:42px;margin-top:5px;background:white;color:#71440a';clearAmounts.onclick=()=>{if(confirm('¿Conservar cantidades y quitar descuentos, precios especiales e importes personalizados SOLO de este carrito?')){window.NAVARRO_COST_CART_V1?.clearAdjustments?.();announce();}};node.append(clearAmounts);wrap.append(node);
 }
+function creditSelected(){return $('nv-ce-v2-method')?.value==='credit';}
+function pending(){return !!(selected&&policy===true&&current(ctx())&&pendingAllowed&&missing.length&&pendingKey===basketKey(basket())&&creditSelected());}
 function paint(){
  mount();if(!node)return;node.hidden=!selected||policy===false;
  if(node.hidden){body.textContent='';return;}
  body.textContent=notice||(policy===true?'Precio de compra: esperando cotización.':'Comprobando política de este expediente…');
  if(quote&&quoteKey===basketKey(basket()))body.textContent='Precio de compra confirmado por Windows · '+money(quote.subtotal)+' · '+quote.rows.length+' producto(s). El precio de venta del catálogo no cambió.';
- if(missing.length){body.textContent='Falta costo confirmado: '+missing.map(x=>x.id+' ('+x.reason+')').join(' · ')+'. Abre la ficha del producto y toca «Costo de compra» para corregirlo; no se generará un folio.';}
+ if(missing.length){body.textContent='Falta costo confirmado: '+missing.map(x=>x.id+' ('+x.reason+')').join(' · ')+(pendingAllowed?(pending()?'. Crédito provisional autorizado: los importes de catálogo se corregirán en Panel, sin cobrar.':'. Puedes continuar a crédito y corregir los costos luego en el Panel.'):'. Corrige el costo desde la ficha antes de finalizar.');}pendingButton.hidden=!pendingAllowed||!missing.length||!creditSelected()||pending();
  refresh.disabled=busy;clearAmounts.hidden=policy!==true||!hasAdjustments(basket());
 }
 async function request(o,input){
@@ -64,7 +66,7 @@ async function retry(force=true){
   if(rows.some(r=>['00000','7777000010'].includes(r.id)))throw Error('El precio de compra requiere productos físicos, no productos varios ni flete.');
   const result=await request(o,{action:'costQuote',rows});if(g!==generation||key!==basketKey(basket()))return;
   lastKey=key;
-  if(!result.quote){if(!Array.isArray(result.missing)||!result.missing.length||result.missing.some(r=>!rows.some(x=>x.id===r.id)||typeof r.reason!=='string'))throw Error('Windows no confirmó los costos.');missing=result.missing;notice='';return;}
+  if(!result.quote){if(!Array.isArray(result.missing)||!result.missing.length||result.missing.some(r=>!rows.some(x=>x.id===r.id)||typeof r.reason!=='string'))throw Error('Windows no confirmó los costos.');missing=result.missing;pendingAllowed=result.pendingCredit===true;notice='';return;}
   if(!verifyQuote(result.quote,rows,selected.id))throw Error('La cotización no coincide con los productos del carrito.');
   quote=result.quote;quoteKey=key;notice='';
  }catch(e){if(g===generation){invalidate();notice=e.message||'No se confirmó el costo. Conserva el carrito.';lastKey=key;}}
@@ -99,12 +101,14 @@ function checkout(rows,{fee=0,delivery=null,hasFreight=false,exchange=null}={}){
  if(fee||hasFreight||delivery?.delivery||delivery?.address||$('nv-cobro-domicilio')?.checked)throw Error('El precio de compra confirmado es para ventas de mostrador. El pedido a domicilio requiere revisión separada.');
  if(exchange||window.NAVARRO_DEVOLUCION_CARRITO?.totalesCarrito?.(quote?.subtotal||0))throw Error('Finaliza la devolución por separado antes de cobrar al precio de compra.');
  if(hasAdjustments(rows))throw Error('Quita el importe personalizado/descuento antes de cobrar al costo; conserva las cantidades exactas.');
+ if(pending()&&pendingKey===basketKey(rows))return null;
  if(!quote||quoteKey!==basketKey(rows)||!verifyQuote(quote,rows,selected.id)){schedule();throw Error('No se confirmó el precio de compra de todos los productos. No finalices ni cobres hasta revisar los costos.');}
  return quote;
 }
 function identity(){if(!selected)return null;if(!current(ctx()))throw Error('Cambió la caja. Selecciona de nuevo el expediente.');return {...selected};}
-window.NAVARRO_COST_CHECKOUT_V1=Object.freeze({choose,clear,identity,checkout,preview,active:()=>!!selected&&policy!==false,key:()=>quote?.signature||'',exact,method:method=>eligibleMethods.has(method),recheck:()=>retry()});
+window.NAVARRO_COST_CHECKOUT_V1=Object.freeze({choose,clear,identity,checkout,preview,pending,active:()=>!!selected&&policy!==false,key:()=>quote?.signature||'',exact,method:method=>eligibleMethods.has(method),recheck:()=>retry()});
 window.addEventListener('navarro:cart-updated-v3079',schedule);
+document.addEventListener('change',e=>{if(e.target?.id==='nv-ce-v2-method')paint()});
 window.addEventListener('online',()=>{if(selected&&policy!==false)void retry()});
 window.addEventListener('storage',e=>{if(['navarro_cart_v1','navarro360_print_bridge_pair_v1','navarro-inventario-device-v22'].includes(e.key))schedule()});
 })();

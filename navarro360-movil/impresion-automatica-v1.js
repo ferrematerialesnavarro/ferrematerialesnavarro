@@ -180,13 +180,15 @@ function buildTicket(){
  const chosen=window.NAVARRO_CLIENTES_V299?.selection?.(payment);
  const picked=window.NAVARRO_CLIENTES_V299?.checkoutIdentity?.();
  const cost=window.NAVARRO_COST_CHECKOUT_V1?.checkout?.(rows,{fee:flete,delivery:info,hasFreight});
- if(cost){
-  if(!picked||picked.id!==cost.customer)throw Error('El expediente del precio de compra cambió.');
+ const costPending=window.NAVARRO_COST_CHECKOUT_V1?.pending?.()===true;
+  if(costPending&&(!chosen||!picked||chosen.id!==picked.id||payment!=='cobrar'||!automatic||automatic.caja!==chosen.box))throw Error('Crédito provisional requiere expediente y caja vinculada.');
+  if(cost){
+   if(!picked||picked.id!==cost.customer)throw Error('El expediente del precio de compra cambió.');
   const ctx=folioContext();if(!ctx||!automatic||automatic.caja!==ctx.box)throw Error('Vincula la caja al panel antes de vender al costo.');
   subtotal=0;for(const row of rows){const x=cost.rows.find(r=>r.id===row.id);row.unit=x.unit;row.total=x.total;row.costPrecision=x.precision;row.special=false;subtotal+=row.total;}
  }
  return {v:1,jobId:crypto.randomUUID(),at:new Date().toISOString(),
-   ...(chosen?{creditClientId:chosen.id,creditBox:chosen.box}:{}),...(picked?{checkoutCustomerId:picked.id}:{}),...(cost?{costCheckout:cost}:{}),rows,subtotal,flete,state:payment,...(payment==='cobrar'?{reference:chosen?('NV360-C:'+chosen.id+' '+String($('nv-ticket-client')?.value||'').trim()).slice(0,100):[nota,String($('nv-credit-ref')?.value||'').trim()].filter(Boolean).join(' · ').slice(0,100)}:{}),client:String($('nv-ticket-client')?.value||'').trim().slice(0,100),address,phone};
+   ...(chosen?{creditClientId:chosen.id,creditBox:chosen.box}:{}),...(picked?{checkoutCustomerId:picked.id}:{}),...(cost?{costCheckout:cost}:{}),...(costPending?{costPending:true}:{}),rows,subtotal,flete,state:payment,...(payment==='cobrar'?{reference:chosen?('NV360-C:'+chosen.id+' '+(costPending?'[COSTO PENDIENTE] ':'')+String($('nv-ticket-client')?.value||'').trim()).slice(0,100):[nota,String($('nv-credit-ref')?.value||'').trim()].filter(Boolean).join(' · ').slice(0,100)}:{}),client:String($('nv-ticket-client')?.value||'').trim().slice(0,100),address,phone};
 }
 
 // V30.3: folio humano compartido. UUID se conserva para tickets, stock y reportes.
@@ -284,8 +286,9 @@ async function allocateFolio(job,method,mode){
   }
   if(pending.done&&pending.hash===hash)throw Error('Esta venta ya se finalizó. Vacía el carrito antes de una nueva venta.');
   if(!pending.job){pending={hash,job:job.jobId,at:job.at,...(reserveMixed?{method:'mixed',mix:reserveMixed,total:job.subtotal+job.flete,mode}:{})};localStorage.setItem(key,JSON.stringify(pending))}
-  const r=await folioRequest(ctx,{action:'reserve',job:pending.job,hash,cents:job.subtotal+job.flete,...(reserveMixed?{method:'mixed',...reserveMixed}:{}),...(job.checkoutCustomerId?{customerId:job.checkoutCustomerId}:{}),...(job.costCheckout?{cost:job.costCheckout,costState:job.state}:{})});
-  if(job.costCheckout&&r?.costSignature!==job.costCheckout.signature)throw Error('El folio no confirmó el precio de compra. No repitas el cobro.');
+  const r=await folioRequest(ctx,{action:'reserve',job:pending.job,hash,cents:job.subtotal+job.flete,...(reserveMixed?{method:'mixed',...reserveMixed}:{}),...(job.checkoutCustomerId?{customerId:job.checkoutCustomerId}:{}),...(job.costCheckout?{cost:job.costCheckout,costState:job.state}:{}),...(job.costPending?{costPending:true,costState:job.state,method,pendingRows:job.rows.map(({id,qty})=>({id,qty}))}:{})});
+  if(job.costPending&&r?.costPending!==true)throw Error('Windows no confirmó el crédito provisional. Conserva el carrito.');
+   if(job.costCheckout&&r?.costSignature!==job.costCheckout.signature)throw Error('El folio no confirmó el precio de compra. No repitas el cobro.');
   if(!r||r.job!==pending.job||!/^[0-9]{4,12}$/.test(r.folio)||Number(r.folio)<1)throw Error('Folio inválido devuelto por Windows.');
   if(r.confirmed){localStorage.setItem(key,JSON.stringify({...pending,done:true}));throw Error('Este folio ya fue confirmado. Consulta el historial antes de repetir.');}
   job.jobId=pending.job;job.at=pending.at;job.folio=r.folio;
@@ -327,7 +330,7 @@ function resetPrintedSale(job,version,printed=true){
   status('✓ Ticket recibido. El carrito cambió durante la impresión y se conservó.',false);
   return;
  }
- try{if(!job.costCheckout)window.NAVARRO_PRECIOS_OFICIALES?.afterSale?.(job,read('navarro360_precio_caja_activa_v1'))}catch(e){status('Venta recibida. No se pudo guardar la decisión de precios; revisa el almacenamiento.',true);}
+ try{if(!job.costCheckout&&!job.costPending)window.NAVARRO_PRECIOS_OFICIALES?.afterSale?.(job,read('navarro360_precio_caja_activa_v1'))}catch(e){status('Venta recibida. No se pudo guardar la decisión de precios; revisa el almacenamiento.',true);}
  const clear=$('clear-cart');
  if(!clear||typeof clear.click!=='function'){
   status('✓ Ticket recibido, pero no se pudo vaciar el carrito. Usa Vaciar carrito.',true);
@@ -1213,7 +1216,7 @@ async function finishWithoutPrint(){
   if(job.state==='none')throw Error('Elige PAGADO o POR COBRAR antes de finalizar.');
   // Mantener la protección de versiones anteriores para cierres iniciados antes de actualizar.
   if(localStorage.getItem('navarro-finalizada-sin-impresion')===version)throw Error('Esta venta ya se finalizó. Consulta el historial antes de repetir.');
-  if(!window.confirm('¿Finalizar esta venta por '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((job.subtotal+job.flete)/100)+' sin imprimir?'))return;
+  if(!window.confirm((job.costPending?'¿Registrar crédito con importe PROVISIONAL de referencia por ':'¿Finalizar esta venta por ')+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((job.subtotal+job.flete)/100)+' sin imprimir?'))return;
   const method=window.NAVARRO_CAJA_EXPRES_V3?.metodoConfirmado?.(job)||'unknown';
   requireLocalCash(job,method);attachMixed(job,method);
   const meta={caja:automatic?.caja||window.NAVARRO_CAJA_IDENTIDAD?.codigo?.()||'SIN_ASIGNAR',vendedor:reportSeller(),paymentMethod:method};
@@ -1391,7 +1394,8 @@ async function autoPrint(event){
  try{
   const hash=await saleHash(job,confirmedMethod||'unknown','imprimir'),previous=acceptedPrint();
   if(previous){if(previous.printed===false||previous.version!==version||previous.hash!==hash)throw Error('Hay una venta pendiente de cierre. Consulta el aviso de cierre y no repitas el cobro.');await closeAccepted(previous);return;}
-  await allocateFolio(job,confirmedMethod||'unknown','imprimir');
+   if(job.costPending&&!confirm('Crédito con costo pendiente. ¿Imprimir comprobante PROVISIONAL sin cobrar?'))return;
+   await allocateFolio(job,confirmedMethod||'unknown','imprimir');
   if(version!==saleVersion())throw Error('El carrito cambió. Revisa los productos antes de imprimir.');
   if(confirmedMethod==='mixed'&&!window.NAVARRO_PAGO_MIXTO_V3316.equalPayment(job,window.NAVARRO_CAJA_EXPRES_V3?.pagoMixtoConfirmado?.(job),job.subtotal+job.flete))throw Error('Cambió el desglose mixto. Conserva el folio y recupera el pago original.');
   timeout=setTimeout(()=>ctrl.abort(),20000);
