@@ -7,7 +7,7 @@ const money=c=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).
 const exact=p=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',minimumFractionDigits:2,maximumFractionDigits:4}).format(p/10000);
 const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}')||{}}catch{return {}}};
 const eligibleMethods=new Set(['cash','card','transfer','mixed','credit']);
-let pendingAllowed=false,pendingKey='',pendingButton=null;let selected=null,owner=null,policy=null,quote=null,quoteKey='',lastKey='',missing=[],generation=0,busy=false,notice='',node=null,refresh=null,clearAmounts=null,body=null,timer=0;
+let pendingAllowed=false,pendingKey='';let selected=null,owner=null,policy=null,quote=null,quoteKey='',lastKey='',missing=[],generation=0,busy=false,notice='',node=null,refresh=null,clearAmounts=null,body=null,timer=0;
 function ctx(){try{
  const box=window.NAVARRO_INVENTARIO_V22?.estado?.()?.caja;
  if(!box||window.NAVARRO_INVENTARIO_V22?.estado?.()?.reconocido!==true||window.NAVARRO_PRINT_SILENCIOSA?.vinculado?.()!==true)return null;
@@ -26,7 +26,7 @@ function mount(){
  if(node?.isConnected)return;
  node=document.createElement('div');node.id='nv-cost-checkout-status';node.style.cssText='border-radius:8px;background:#fff6db;padding:8px;margin:8px 0;color:#65431a';node.hidden=true;
  body=document.createElement('div');body.setAttribute('role','status');node.append(body);
- refresh=document.createElement('button');refresh.type='button';refresh.textContent='Comprobar precio de compra';refresh.style.cssText='min-height:42px;margin-top:5px;background:white;color:#71440a';refresh.onclick=()=>{void retry()};node.append(refresh);pendingButton=document.createElement('button');pendingButton.type='button';pendingButton.textContent='Continuar a crédito con costo pendiente';pendingButton.style.cssText='min-height:44px;margin-top:5px;background:#176640;color:white';pendingButton.onclick=()=>{if(pendingAllowed&&missing.length&&creditSelected()&&confirm('El importe del catálogo será PROVISIONAL. No es el costo de compra ni saldo definitivo. Corrige los costos en el expediente del Panel. No se registra pago. ¿Continuar?')){pendingKey=basketKey(basket());announce();}};node.append(pendingButton);
+ refresh=document.createElement('button');refresh.type='button';refresh.textContent='Comprobar precio de compra';refresh.style.cssText='min-height:42px;margin-top:5px;background:white;color:#71440a';refresh.onclick=()=>{void retry()};node.append(refresh);
  clearAmounts=document.createElement('button');clearAmounts.type='button';clearAmounts.textContent='Quitar descuentos e importes personalizados';clearAmounts.style.cssText='min-height:42px;margin-top:5px;background:white;color:#71440a';clearAmounts.onclick=()=>{if(confirm('¿Conservar cantidades y quitar descuentos, precios especiales e importes personalizados SOLO de este carrito?')){window.NAVARRO_COST_CART_V1?.clearAdjustments?.();announce();}};node.append(clearAmounts);wrap.append(node);
 }
 function creditSelected(){return $('nv-ce-v2-method')?.value==='credit';}
@@ -36,7 +36,7 @@ function paint(){
  if(node.hidden){body.textContent='';return;}
  body.textContent=notice||(policy===true?'Precio de compra: esperando cotización.':'Comprobando política de este expediente…');
  if(quote&&quoteKey===basketKey(basket()))body.textContent='Precio de compra confirmado por Windows · '+money(quote.subtotal)+' · '+quote.rows.length+' producto(s). El precio de venta del catálogo no cambió.';
- if(missing.length){body.textContent='Falta costo confirmado: '+missing.map(x=>x.id+' ('+x.reason+')').join(' · ')+(pendingAllowed?(pending()?'. Crédito provisional autorizado: los importes de catálogo se corregirán en Panel, sin cobrar.':'. Puedes continuar a crédito y corregir los costos luego en el Panel.'):'. Corrige el costo desde la ficha antes de finalizar.');}pendingButton.hidden=!pendingAllowed||!missing.length||!creditSelected()||pending();
+ if(missing.length){body.textContent='Falta costo confirmado: '+missing.map(x=>x.id+' ('+x.reason+')').join(' · ')+(pendingAllowed?(pending()?'. Crédito con costo pendiente automático. Importe provisional de catálogo; corrige los costos en el Panel. Finaliza normalmente, sin cobrar.':'. Selecciona Crédito para registrar los costos pendientes automáticamente.'):'. Corrige el costo desde la ficha antes de finalizar.');}
  refresh.disabled=busy;clearAmounts.hidden=policy!==true||!hasAdjustments(basket());
 }
 async function request(o,input){
@@ -66,7 +66,7 @@ async function retry(force=true){
   if(rows.some(r=>['00000','7777000010'].includes(r.id)))throw Error('El precio de compra requiere productos físicos, no productos varios ni flete.');
   const result=await request(o,{action:'costQuote',rows});if(g!==generation||key!==basketKey(basket()))return;
   lastKey=key;
-  if(!result.quote){if(!Array.isArray(result.missing)||!result.missing.length||result.missing.some(r=>!rows.some(x=>x.id===r.id)||typeof r.reason!=='string'))throw Error('Windows no confirmó los costos.');missing=result.missing;pendingAllowed=result.pendingCredit===true;notice='';return;}
+  if(!result.quote){if(!Array.isArray(result.missing)||!result.missing.length||result.missing.some(r=>!rows.some(x=>x.id===r.id)||typeof r.reason!=='string'))throw Error('Windows no confirmó los costos.');missing=result.missing;pendingAllowed=result.pendingCredit===true;pendingKey=pendingAllowed?key:'';notice='';return;}
   if(!verifyQuote(result.quote,rows,selected.id))throw Error('La cotización no coincide con los productos del carrito.');
   quote=result.quote;quoteKey=key;notice='';
  }catch(e){if(g===generation){invalidate();notice=e.message||'No se confirmó el costo. Conserva el carrito.';lastKey=key;}}

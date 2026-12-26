@@ -1394,8 +1394,7 @@ async function autoPrint(event){
  try{
   const hash=await saleHash(job,confirmedMethod||'unknown','imprimir'),previous=acceptedPrint();
   if(previous){if(previous.printed===false||previous.version!==version||previous.hash!==hash)throw Error('Hay una venta pendiente de cierre. Consulta el aviso de cierre y no repitas el cobro.');await closeAccepted(previous);return;}
-   if(job.costPending&&!confirm('Crédito con costo pendiente. ¿Imprimir comprobante PROVISIONAL sin cobrar?'))return;
-   await allocateFolio(job,confirmedMethod||'unknown','imprimir');
+      await allocateFolio(job,confirmedMethod||'unknown','imprimir');
   if(version!==saleVersion())throw Error('El carrito cambió. Revisa los productos antes de imprimir.');
   if(confirmedMethod==='mixed'&&!window.NAVARRO_PAGO_MIXTO_V3316.equalPayment(job,window.NAVARRO_CAJA_EXPRES_V3?.pagoMixtoConfirmado?.(job),job.subtotal+job.flete))throw Error('Cambió el desglose mixto. Conserva el folio y recupera el pago original.');
   timeout=setTimeout(()=>ctrl.abort(),20000);
