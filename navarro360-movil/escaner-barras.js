@@ -18,11 +18,19 @@ let lensChoice='',lensList=[],controlQueue=Promise.resolve(),zoomTimer=0,returnT
 const isiPhone=()=>/iPhone|iPod/i.test(navigator.userAgent);
 
 /* V3327: piloto exclusivo del iPhone activado localmente. */
-const IP_KEY='navarro-iphone-piloto-v3327',IP_CODE='746219';
+const IP_KEY='navarro-iphone-piloto-v3327',IP_OFF_KEY='navarro-iphone-clasico-v3328',IP_CODE='746219';
 let ipHold=false,ipProduct=null,ipAdjusting=false,ipTaps=0,ipTapAt=0,ipNotice='';
 function ipDevice(){try{return JSON.parse(localStorage.getItem('navarro-inventario-device-v22')||'null')?.deviceId||'local-iphone'}catch{return 'local-iphone'}}
-function ipEnabled(){try{return isiPhone()&&localStorage.getItem(IP_KEY)===ipDevice()}catch{return false}}
-function ipSet(on){if(!isiPhone())return false;try{if(on)localStorage.setItem(IP_KEY,ipDevice());else localStorage.removeItem(IP_KEY);return on?ipEnabled():!ipEnabled()}catch{return false}}
+function ipPabloLinked(){
+ if(!isiPhone())return false;
+ try{
+  const read=k=>JSON.parse(localStorage.getItem(k)||'null'),device=read('navarro-inventario-device-v22'),done=read('navarro-v3070-caja-confirmada'),sales=read('navarro-ventas-equipo'),pair=read('navarro360_print_bridge_pair_v1');
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,token=v=>typeof v==='string'&&/^[a-f0-9]{64}$/i.test(v);
+  return localStorage.getItem('navarro360_codigo_caja_v1')==='PABLO'&&sales?.caja==='PABLO'&&uuid.test(device?.deviceId||'')&&token(device?.deviceToken)&&token(sales?.token)&&token(pair?.token)&&typeof pair?.url==='string'&&pair.url===sales.url&&(!done||(done.box==='PABLO'&&done.deviceId===device.deviceId&&done.url===pair.url));
+ }catch{return false}
+}
+function ipEnabled(){if(!isiPhone())return false;try{const id=ipDevice();if(localStorage.getItem(IP_OFF_KEY)===id)return false;return ipPabloLinked()||localStorage.getItem(IP_KEY)===id}catch{return false}}
+function ipSet(on){if(!isiPhone())return false;try{const id=ipDevice();if(on){localStorage.setItem(IP_KEY,id);localStorage.removeItem(IP_OFF_KEY)}else{localStorage.removeItem(IP_KEY);localStorage.setItem(IP_OFF_KEY,id)}return on?ipEnabled():!ipEnabled()}catch{return false}}
 function ipMode(){return ipEnabled()&&!inventoryMode&&!faltantesInput}
 function ipLink(){if(!isiPhone())return;try{const u=new URL(location.href),v=u.searchParams.get('nvip14');if(v!==IP_CODE&&v!=='off')return;if(ipSet(v===IP_CODE))ipNotice=v==='off'?'Escáner clásico restaurado.':'Escáner iPhone activado únicamente aquí.';u.searchParams.delete('nvip14');history.replaceState(history.state,'',u.pathname+u.search+u.hash)}catch{}}
 function ipGuide(state=''){overlay?.classList.toggle('nv-ip-detect',ipMode()&&state==='detect');overlay?.classList.toggle('nv-ip-confirm',ipMode()&&state==='confirm')}
