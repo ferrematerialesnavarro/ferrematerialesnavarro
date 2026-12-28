@@ -86,6 +86,100 @@ function ipLocatePixels(rgba,w,h){
 }
 
 
+
+/* Reconocimiento directo EAN-13/UPC-A con checksum, sin JPEG ni red.
+   Solo optimización: los motores originales siguen siendo el respaldo. */
+const IP_EAN_L=[[3,2,1,1],[2,2,2,1],[2,1,2,2],[1,4,1,1],[1,1,3,2],[1,2,3,1],[1,1,1,4],[1,3,1,2],[1,2,1,3],[3,1,1,2]];
+const IP_EAN_G=IP_EAN_L.map(x=>x.slice().reverse());
+const IP_EAN_PARITY=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+function ipEANChecksum(value){
+ if(!/^\d{13}$/.test(value))return false;
+ let sum=0;for(let i=0;i<12;i++)sum+=Number(value[i])*(i%2?3:1);
+ return (sum+Number(value[12]))%10===0;
+}
+function ipEANDigit(runs,start,tables){
+ const v=runs.slice(start,start+4).map(x=>x.n),total=v.reduce((a,b)=>a+b,0);if(v.length!==4||total<=0)return null;
+ const p=v.map(x=>x*7/total);let best=null,second=Infinity;
+ for(const [parity,patterns] of tables)for(let digit=0;digit<10;digit++){
+  const pat=patterns[digit],error=p.reduce((a,x,i)=>a+Math.abs(x-pat[i]),0);
+  if(!best||error<best.error){if(best)second=best.error;best={digit,parity,error}}else if(error<second)second=error;
+ }
+ return best&&best.error<=1.65&&second-best.error>=.06?best:null;
+}
+function ipEANLine(values){
+ let lo=255,hi=0;for(const a of values){if(a<lo)lo=a;if(a>hi)hi=a}
+ if(hi-lo<42)return null;
+ for(const fraction of [.50,.42,.58]){
+  const threshold=lo+(hi-lo)*fraction,runs=[];
+  for(const v of values){const dark=v<threshold,old=runs[runs.length-1];if(old?.dark===dark)old.n++;else runs.push({dark,n:1})}
+  for(let k=0;k+59<=runs.length;k++){
+   if(!runs[k].dark)continue;
+   const seq=runs.slice(k,k+59),span=seq.reduce((a,r)=>a+r.n,0),module=span/95;
+   if(module<.8||module>20)continue;
+   const guards=[0,1,2,27,28,29,30,31,56,57,58];
+   if(guards.some(i=>Math.abs(seq[i].n-module)>Math.max(.9,module*.72)))continue;
+   let left='',right='',parity='',err=0,ok=true;
+   for(let i=0;i<6&&ok;i++){const d=ipEANDigit(seq,3+i*4,[['L',IP_EAN_L],['G',IP_EAN_G]]);if(!d){ok=false;break}left+=d.digit;parity+=d.parity;err+=d.error}
+   if(!ok)continue;const prefix=IP_EAN_PARITY.indexOf(parity);if(prefix<0)continue;
+   for(let i=0;i<6&&ok;i++){const d=ipEANDigit(seq,32+i*4,[['R',IP_EAN_L]]);if(!d){ok=false;break}right+=d.digit;err+=d.error}
+   if(!ok||err>12)continue;
+   const value=String(prefix)+left+right;if(ipEANChecksum(value))return value;
+  }
+ }
+ return null;
+}
+function ipFastEAN(rgba,w,h,box){
+ if(!rgba||!box||w<70||h<25)return null;
+ const vertical=box.h*h>box.w*w*1.35;
+ const x0=Math.max(0,Math.floor((box.x-box.w*.18)*w)),x1=Math.min(w,Math.ceil((box.x+box.w*1.18)*w)),y0=Math.max(0,Math.floor((box.y-box.h*.18)*h)),y1=Math.min(h,Math.ceil((box.y+box.h*1.18)*h));
+ const lum=(x,y)=>{const i=(y*w+x)*4;return (rgba[i]*77+rgba[i+1]*150+rgba[i+2]*29)>>8};
+ for(const f of [.5,.30,.70,.16,.84]){
+  const line=[];
+  if(vertical){const x=Math.max(x0,Math.min(x1-1,Math.round((box.x+f*box.w)*w)));for(let y=y0;y<y1;y++)line.push(lum(x,y))}
+  else{const y=Math.max(y0,Math.min(y1-1,Math.round((box.y+f*box.h)*h)));for(let x=x0;x<x1;x++)line.push(lum(x,y))}
+  if(line.length<90)continue;
+  const hit=ipEANLine(line)||ipEANLine(line.reverse());if(hit)return hit;
+ }
+ return null;
+}
+
+
+let ipFastCandidate='',ipFastAt=0,ipFastFrame=NaN,ipFastReadCanvas=null,ipFastReadCtx=null;
+function ipFastReset(){ipFastCandidate='';ipFastAt=0;ipFastFrame=NaN}
+function ipFastRead(video,data,w,h,box){
+ if(!ipMode()||closed||busy||opening||ipHold||photoBusy||photoPicking||!video||!Number.isFinite(video.currentTime)||video.currentTime===ipFastFrame)return;
+ const now=Date.now(),frame=video.currentTime;ipFastFrame=frame;
+ let code=ipFastEAN(data,w,h,box);
+ if(!code&&box.score>=600){
+  try{
+   // El recorte usa píxeles originales, no zoom digital ni compresión JPEG.
+   const vw=video.videoWidth,vh=video.videoHeight;
+   const left=Math.max(0,(box.x-box.w*.19)*vw),top=Math.max(0,(box.y-box.h*.2)*vh);
+   const right=Math.min(vw,(box.x+box.w*1.19)*vw),bottom=Math.min(vh,(box.y+box.h*1.2)*vh);
+   const cw=right-left,ch=bottom-top,ratio=Math.min(1,840/Math.max(cw,ch));
+   const rw=Math.round(cw*ratio),rh=Math.round(ch*ratio);
+   if(rw>=70&&rh>=25&&Math.max(rw,rh)>Math.max(w*box.w,h*box.h)*1.3){
+    if(!ipFastReadCanvas){ipFastReadCanvas=document.createElement('canvas');ipFastReadCtx=ipFastReadCanvas.getContext('2d',{willReadFrequently:true})}
+    if(ipFastReadCtx){
+     if(ipFastReadCanvas.width!==rw)ipFastReadCanvas.width=rw;if(ipFastReadCanvas.height!==rh)ipFastReadCanvas.height=rh;
+     ipFastReadCtx.drawImage(video,left,top,cw,ch,0,0,rw,rh);
+     const mapped={x:(box.x*vw-left)/cw,y:(box.y*vh-top)/ch,w:box.w*vw/cw,h:box.h*vh/ch};
+     code=ipFastEAN(ipFastReadCtx.getImageData(0,0,rw,rh).data,rw,rh,mapped);
+    }
+   }
+  }catch{}
+ }
+ if(!code||!ipEANChecksum(code)){if(now-ipFastAt>650){ipFastCandidate='';ipFastAt=0}return}
+ const product=productFor(code);
+ if(!product||product.code===lastCode){ipFastCandidate='';ipFastAt=0;return}
+ // Exigir coincidencia de dos capturas distintas y producto presente en catálogo.
+ if(ipFastCandidate===product.code&&now-ipFastAt<=650){
+  ipFastCandidate='';ipFastAt=0;lastPrimaryKnown=now;altCandidate='';altConfirmations=0;
+  void decoded(code,'alternative');return;
+ }
+ ipFastCandidate=product.code;ipFastAt=now;
+}
+
 let ipTrackTimer=0,ipTrackEpoch=0,ipCanvas=null,ipCtx=null,ipCandidate=null,ipCandidateAt=0,ipVisualState='';
 function ipLayer(){
  const host=overlay?.querySelector('#nav-scan-camera'),video=host?.querySelector('video');
@@ -115,14 +209,15 @@ function ipSample(){
   if(!ipCtx)return;
   const ratio=Math.min(1,400/video.videoWidth,520/video.videoHeight),w=Math.max(80,Math.round(video.videoWidth*ratio)),h=Math.max(60,Math.round(video.videoHeight*ratio));
   if(ipCanvas.width!==w)ipCanvas.width=w;if(ipCanvas.height!==h)ipCanvas.height=h;
-  ipCtx.drawImage(video,0,0,w,h);const box=ipLocatePixels(ipCtx.getImageData(0,0,w,h).data,w,h);
+  ipCtx.drawImage(video,0,0,w,h);const pixels=ipCtx.getImageData(0,0,w,h).data,box=ipLocatePixels(pixels,w,h);
   if(box&&box.score>=450){ipCandidate=box;ipCandidateAt=Date.now()}
   else if(Date.now()-ipCandidateAt>350)ipCandidate=null;
   ipDraw();
+  if(box&&box.score>=450)ipFastRead(video,pixels,w,h,box);
  }catch{}
 }
 function ipStopTrack(){
- ipTrackEpoch++;clearTimeout(ipTrackTimer);ipTrackTimer=0;ipCandidate=null;ipCandidateAt=0;ipVisualState='';
+ ipTrackEpoch++;clearTimeout(ipTrackTimer);ipTrackTimer=0;ipCandidate=null;ipCandidateAt=0;ipVisualState='';ipFastReset();
  const layer=overlay?.querySelector('#nv-ip-localizer');if(layer)layer.remove();
 }
 function ipStartTrack(token){
@@ -130,7 +225,7 @@ function ipStartTrack(token){
  const frame=()=>{
   if(epoch!==ipTrackEpoch||closed||token!==session||!ipMode())return;
   if(!opening&&!busy&&!ipHold&&!photoBusy&&!photoPicking&&!pendingAlta&&!document.hidden)ipSample();
-  ipTrackTimer=setTimeout(frame,document.hidden||ipHold?250:120);
+  ipTrackTimer=setTimeout(frame,document.hidden||ipHold?250:ipCandidate?90:120);
  };
  ipTrackTimer=setTimeout(frame,90);
 }
@@ -149,8 +244,8 @@ function ipCrop(w,h){
  return right-left>=60&&bottom-top>=45?{x:left,y:top,w:right-left,h:bottom-top}:null;
 }
 
-function ipReset(){ipHold=false;ipProduct=null;ipAdjusting=false;ipGuide();const s=overlay?.querySelector('#nv-ip-sheet');if(s)s.hidden=true}
-function ipResume(){if(closed||ipAdjusting)return;ipReset();setStatus('Escanea el siguiente código dentro del recuadro.')}
+function ipReset(){ipHold=false;ipProduct=null;ipAdjusting=false;ipFastReset();ipGuide();const s=overlay?.querySelector('#nv-ip-sheet');if(s)s.hidden=true}
+function ipResume(){if(closed||ipAdjusting)return;ipReset();lastPrimaryKnown=0;nextAllowedAt=0;altCandidate='';altConfirmations=0;altCandidateAt=0;setStatus('Escanea el siguiente código dentro del recuadro.')}
 function ipQty(p){try{return Number(window.NAVARRO_CARRITO_EN_VIVO_V66?.snapshot?.()[p.code]||0)}catch{return 0}}
 function ipShow(p){
  if(!ipMode()||!overlay)return;ipHold=true;ipProduct=p;ipGuide('confirm');
@@ -808,16 +903,16 @@ async function alternativeFrame(token,epoch){
   }
   altState='activo';showDiagnostic();
  }catch(_){altState='error de imagen';showDiagnostic();}
- scheduleAlternative(token,epoch,fastConfirm?(ipMode()?120:180):ipMode()?250:isiPhone()?580:800);
+ scheduleAlternative(token,epoch,fastConfirm?(ipMode()?100:180):ipMode()?220:isiPhone()?580:800);
 }
 async function startAlternative(token){
  const epoch=++altEpoch;
- await pause(ipMode()?200:isiPhone()?460:1100);
+ await pause(ipMode()?100:isiPhone()?460:1100);
  if(closed||token!==session||epoch!==altEpoch)return;
  try{
   await loadAlternative();
   if(closed||token!==session||epoch!==altEpoch)return;
-  altState='activo';showDiagnostic();scheduleAlternative(token,epoch,250);
+  altState='activo';showDiagnostic();scheduleAlternative(token,epoch,ipMode()?150:250);
  }catch(_){
   if(!closed&&token===session&&epoch===altEpoch){
    altState='no disponible (motor 1 y foto continúan)';showDiagnostic();
