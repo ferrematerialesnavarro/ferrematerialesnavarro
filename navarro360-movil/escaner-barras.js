@@ -33,7 +33,122 @@ function ipEnabled(){if(!isiPhone())return false;try{const id=ipDevice();if(loca
 function ipSet(on){if(!isiPhone())return false;try{const id=ipDevice();if(on){localStorage.setItem(IP_KEY,id);localStorage.removeItem(IP_OFF_KEY)}else{localStorage.removeItem(IP_KEY);localStorage.setItem(IP_OFF_KEY,id)}return on?ipEnabled():!ipEnabled()}catch{return false}}
 function ipMode(){return ipEnabled()&&!inventoryMode&&!faltantesInput}
 function ipLink(){if(!isiPhone())return;try{const u=new URL(location.href),v=u.searchParams.get('nvip14');if(v!==IP_CODE&&v!=='off')return;if(ipSet(v===IP_CODE))ipNotice=v==='off'?'Escáner clásico restaurado.':'Escáner iPhone activado únicamente aquí.';u.searchParams.delete('nvip14');history.replaceState(history.state,'',u.pathname+u.search+u.hash)}catch{}}
-function ipGuide(state=''){overlay?.classList.toggle('nv-ip-detect',ipMode()&&state==='detect');overlay?.classList.toggle('nv-ip-confirm',ipMode()&&state==='confirm')}
+
+// Localizador visual de franjas, independiente del decodificador de datos.
+// Devuelve únicamente geometría: jamás un código ni una autorización de venta.
+function ipLocatePixels(rgba,w,h){
+ if(!rgba||w<80||h<60||rgba.length<w*h*4)return null;
+ const gray=new Uint8Array(w*h);
+ for(let i=0,j=0;i<gray.length;i++,j+=4)gray[i]=(rgba[j]*77+rgba[j+1]*150+rgba[j+2]*29)>>8;
+ function scan(vertical){
+  const W=vertical?h:w,H=vertical?w:h;
+  const pix=vertical?(x,y)=>gray[x*w+y]:(x,y)=>gray[y*w+x];
+  const x0=Math.max(3,Math.floor(W*.07)),x1=Math.min(W-3,Math.ceil(W*.93));
+  const y0=Math.floor(H*.10),y1=Math.ceil(H*.90),step=3,gap=Math.max(5,Math.round(W*.025));
+  const groups=[];let best=null;
+  for(let y=y0;y<y1;y+=step){
+   let sign=0,last=0,left=0,n=0,strength=0,previous=0;const segments=[];
+   const finish=()=>{const span=last-left;
+    if(n>=16&&span>=Math.max(38,W*.09)&&span<=W*.82&&n/span>=.15&&n/span<=.95&&strength/n>=22)segments.push({l:left,r:last,n,s:strength/n});
+    sign=0;last=0;left=0;n=0;strength=0;previous=0;
+   };
+   for(let x=x0;x<x1;x++){
+    const v=pix(x+1,y)-pix(x-1,y),mag=Math.abs(v);if(mag<18)continue;
+    const sg=v>0?1:-1;
+    if(n&&x-last>gap)finish();
+    if(!n){left=x;last=x;n=1;sign=sg;strength=mag;previous=mag;continue}
+    if(sg===sign){if(mag>previous){last=x;strength+=mag-previous;previous=mag}continue}
+    n++;last=x;sign=sg;strength+=mag;previous=mag;
+   }
+   finish();
+   for(const row of segments){
+    let match=null,over=0;
+    for(const g of groups){
+     if(y-g.last>step*2||y===g.last)continue;
+     const width=row.r-row.l,pwidth=g.pr-g.pl;const ratio=Math.min(width,pwidth)/Math.max(width,pwidth);
+     const overlap=Math.max(0,Math.min(row.r,g.pr)-Math.max(row.l,g.pl))/Math.min(width,pwidth);
+     if(ratio>.68&&overlap>.72&&overlap>over){match=g;over=overlap}
+    }
+    if(!match){match={x0:row.l,x1:row.r,y0:y,y1:y,last:y,pl:row.l,pr:row.r,rows:0,score:0};groups.push(match)}
+    match.x0=Math.min(match.x0,row.l);match.x1=Math.max(match.x1,row.r);match.y1=y;match.last=y;match.pl=row.l;match.pr=row.r;match.rows++;match.score+=row.n*Math.min(2,row.s/38);
+   }
+  }
+  for(const g of groups){
+   const width=g.x1-g.x0,height=g.y1-g.y0+step,aspect=width/height;
+   if(g.rows<5||height<12||aspect<1.25||aspect>11||width>W*.88)continue;
+   const score=g.score*Math.min(1.25,aspect/1.8);
+   if(!best||score>best.score){const pad=3;best=vertical?{x0:Math.max(0,g.y0-pad),x1:Math.min(w,g.y1+pad),y0:Math.max(0,g.x0-pad),y1:Math.min(h,g.x1+pad),score}:{x0:Math.max(0,g.x0-pad),x1:Math.min(w,g.x1+pad),y0:Math.max(0,g.y0-pad),y1:Math.min(h,g.y1+pad),score}}
+  }
+  return best;
+ }
+ const a=scan(false),b=scan(true),best=!a?b:!b?a:a.score>=b.score?a:b;
+ return best?{x:best.x0/w,y:best.y0/h,w:(best.x1-best.x0)/w,h:(best.y1-best.y0)/h,score:best.score}:null;
+}
+
+
+let ipTrackTimer=0,ipTrackEpoch=0,ipCanvas=null,ipCtx=null,ipCandidate=null,ipCandidateAt=0,ipVisualState='';
+function ipLayer(){
+ const host=overlay?.querySelector('#nav-scan-camera'),video=host?.querySelector('video');
+ if(!host||!video)return null;
+ let layer=host.querySelector('#nv-ip-localizer');
+ if(!layer){
+  layer=document.createElementNS('http://www.w3.org/2000/svg','svg');layer.id='nv-ip-localizer';layer.setAttribute('viewBox','0 0 1000 1000');layer.setAttribute('preserveAspectRatio','none');layer.setAttribute('aria-hidden','true');layer.setAttribute('focusable','false');
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('fill','none');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');path.setAttribute('stroke-width','3');path.setAttribute('vector-effect','non-scaling-stroke');layer.appendChild(path);host.appendChild(layer);
+ }
+ const hr=host.getBoundingClientRect(),vr=video.getBoundingClientRect();if(vr.width<1||vr.height<1)return null;
+ layer.style.left=(vr.left-hr.left)+'px';layer.style.top=(vr.top-hr.top)+'px';layer.style.width=vr.width+'px';layer.style.height=vr.height+'px';
+ return layer;
+}
+function ipDraw(){
+ if(!ipMode()||!overlay)return;
+ const prior=overlay.querySelector('#nv-ip-localizer');
+ if(!ipCandidate||(!ipHold&&Date.now()-ipCandidateAt>550)){if(prior)prior.style.display='none';return}
+ const layer=ipLayer();if(!layer)return;
+ const b=ipCandidate,x=Math.max(0,b.x*1000-9),y=Math.max(0,b.y*1000-9),r=Math.min(1000,(b.x+b.w)*1000+9),bottom=Math.min(1000,(b.y+b.h)*1000+9),dx=Math.min(70,(r-x)*.28),dy=Math.min(70,(bottom-y)*.4);
+ layer.querySelector('path').setAttribute('d','M '+(x+dx)+' '+y+' H '+x+' V '+(y+dy)+' M '+(r-dx)+' '+y+' H '+r+' V '+(y+dy)+' M '+x+' '+(bottom-dy)+' V '+bottom+' H '+(x+dx)+' M '+r+' '+(bottom-dy)+' V '+bottom+' H '+(r-dx));
+ layer.querySelector('path').setAttribute('stroke',ipVisualState==='confirm'?'#55ffab':'#ffde56');layer.style.display='block';
+}
+function ipSample(){
+ const video=overlay?.querySelector('#nav-scan-camera video');if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight||document.hidden)return;
+ try{
+  if(!ipCanvas){ipCanvas=document.createElement('canvas');ipCtx=ipCanvas.getContext('2d',{willReadFrequently:true})}
+  if(!ipCtx)return;
+  const ratio=Math.min(1,400/video.videoWidth,520/video.videoHeight),w=Math.max(80,Math.round(video.videoWidth*ratio)),h=Math.max(60,Math.round(video.videoHeight*ratio));
+  if(ipCanvas.width!==w)ipCanvas.width=w;if(ipCanvas.height!==h)ipCanvas.height=h;
+  ipCtx.drawImage(video,0,0,w,h);const box=ipLocatePixels(ipCtx.getImageData(0,0,w,h).data,w,h);
+  if(box&&box.score>=450){ipCandidate=box;ipCandidateAt=Date.now()}
+  else if(Date.now()-ipCandidateAt>350)ipCandidate=null;
+  ipDraw();
+ }catch{}
+}
+function ipStopTrack(){
+ ipTrackEpoch++;clearTimeout(ipTrackTimer);ipTrackTimer=0;ipCandidate=null;ipCandidateAt=0;ipVisualState='';
+ const layer=overlay?.querySelector('#nv-ip-localizer');if(layer)layer.remove();
+}
+function ipStartTrack(token){
+ ipStopTrack();if(!ipMode())return;const epoch=ipTrackEpoch;
+ const frame=()=>{
+  if(epoch!==ipTrackEpoch||closed||token!==session||!ipMode())return;
+  if(!opening&&!busy&&!ipHold&&!photoBusy&&!photoPicking&&!pendingAlta&&!document.hidden)ipSample();
+  ipTrackTimer=setTimeout(frame,document.hidden||ipHold?250:120);
+ };
+ ipTrackTimer=setTimeout(frame,90);
+}
+function ipSearching(on){if(!ipMode()||!overlay)return;const el=overlay.querySelector('#nv-ip-searching');if(el)el.hidden=!on}
+function ipGuide(state=''){
+ if(!ipMode()||!overlay)return;
+ ipVisualState=state;ipSearching(state==='detect');
+ if(!state){ipCandidate=null;ipCandidateAt=0}
+ if(state==='detect'&&(!ipCandidate||Date.now()-ipCandidateAt>500))ipSample();
+ ipDraw();
+}
+function ipCrop(w,h){
+ const b=ipCandidate;if(!ipMode()||!b||Date.now()-ipCandidateAt>550)return null;
+ const px=Math.max(.028,b.w*.25),py=Math.max(.035,b.h*.45);
+ const left=Math.max(0,(b.x-px)*w),top=Math.max(0,(b.y-py)*h),right=Math.min(w,(b.x+b.w+px)*w),bottom=Math.min(h,(b.y+b.h+py)*h);
+ return right-left>=60&&bottom-top>=45?{x:left,y:top,w:right-left,h:bottom-top}:null;
+}
+
 function ipReset(){ipHold=false;ipProduct=null;ipAdjusting=false;ipGuide();const s=overlay?.querySelector('#nv-ip-sheet');if(s)s.hidden=true}
 function ipResume(){if(closed||ipAdjusting)return;ipReset();setStatus('Escanea el siguiente código dentro del recuadro.')}
 function ipQty(p){try{return Number(window.NAVARRO_CARRITO_EN_VIVO_V66?.snapshot?.()[p.code]||0)}catch{return 0}}
@@ -68,6 +183,7 @@ function ipSetup(){
  const panel=overlay.querySelector('.nav-scan-panel'),sheet=document.createElement('section');sheet.id='nv-ip-sheet';sheet.hidden=true;sheet.setAttribute('aria-label','Producto escaneado');
  sheet.innerHTML='<div class="nv-ip-sheet-head"><strong id="nv-ip-title">✓ Agregado al carrito</strong><button type="button" id="nv-ip-cart">Ver carrito</button></div><div class="nv-ip-item"><div id="nv-ip-photo">📦</div><div><strong id="nv-ip-name"></strong><small id="nv-ip-code"></small><b id="nv-ip-price"></b><div class="nv-ip-quantity"><button type="button" id="nv-ip-minus" aria-label="Restar unidad">−</button><span id="nv-ip-qty"></span><button type="button" id="nv-ip-plus" aria-label="Sumar unidad">+</button></div></div></div><button type="button" id="nv-ip-continue">Seguir escaneando</button>';
  panel.appendChild(sheet);
+ const searching=document.createElement('div');searching.id='nv-ip-searching';searching.hidden=true;searching.setAttribute('role','status');searching.innerHTML='<span aria-hidden="true"></span> Buscando artículo…';panel.appendChild(searching);
  sheet.querySelector('#nv-ip-minus').addEventListener('click',()=>void ipAdjust(-1));sheet.querySelector('#nv-ip-plus').addEventListener('click',()=>void ipAdjust(1));sheet.querySelector('#nv-ip-continue').addEventListener('click',ipResume);
  sheet.querySelector('#nv-ip-cart').addEventListener('click',async()=>{if(ipAdjusting||busy)return;await close();if(closed&&!closing&&!document.getElementById('drawer')?.classList.contains('open'))document.getElementById('cart-top')?.click()});
  overlay.querySelector('.nav-scan-head strong').addEventListener('click',()=>{
@@ -78,7 +194,7 @@ function ipSetup(){
  });
  const opt=document.createElement('button');opt.type='button';opt.id='nv-ip-classic';opt.textContent='Escáner clásico';opt.addEventListener('click',async()=>{if(ipAdjusting||busy||!confirm('¿Usar el lector clásico en este iPhone?'))return;if(ipSet(false)){await close();alert('Escáner clásico restaurado. Abre Escanear nuevamente.')}});panel.querySelector('.nav-scan-tools').appendChild(opt);
 }
-function ipQrbox(w,h){return {width:Math.floor(w*.84),height:Math.floor(h*.55)}}
+function ipQrbox(w,h){const width=Math.floor(w*.84),height=Math.floor(Math.min(width,h*.72));const host=overlay?.querySelector('#nav-scan-camera');if(host){host.style.setProperty('--ip-guide-x',((w-width)/2/w*100)+'%');host.style.setProperty('--ip-guide-y',((h-height)/2/h*100)+'%');host.style.setProperty('--ip-guide-h',(height/h*100)+'%')}return {width,height}}
 function ipOptions(options){return ipMode()?{...options,fps:16,disableFlip:false,qrbox:ipQrbox}:options}
 ipLink();
 
@@ -98,7 +214,7 @@ function scheduleAutoAssist(track){
   if(!activeSession(token)||track!==activeTrack||assistRead||assistManual||assistDone||scanRevision!==rev||busy||opening||photoBusy||photoPicking||pendingAlta||countSelection||document.hidden)return;
   assistDone=true;
   const caps=zoomCaps?.zoom,settings=track.getSettings?.()||{};
-  if(caps&&Number.isFinite(settings.zoom)&&settings.zoom<1.45&&caps.max>=1.5&&!secondaryLens.test(track.label||'')){
+  if(!ipMode()&&caps&&Number.isFinite(settings.zoom)&&settings.zoom<1.45&&caps.max>=1.5&&!secondaryLens.test(track.label||'')){
    const target=zoomTarget(caps,1.55);
    try{if(target!==null&&await applyControl(track,{zoom:target},()=>!assistManual&&!assistRead&&scanRevision===rev&&!busy&&!photoPicking&&!photoBusy&&!document.hidden)){
     const range=overlay?.querySelector('#nav-scan-zoom');
@@ -131,6 +247,7 @@ function createBarcodeReader(host,formats){
 function setStatus(msg,error){
  var node=document.getElementById('nav-scan-status');
  if(node){node.textContent=msg;node.classList.toggle('error',!!error);}
+ if(ipMode())ipSearching(!error&&/^(Encontrado:|Comprobando código|Sumando otra unidad)/.test(msg));
 }
 function productFor(value){
  var code=String(value||'').trim().replace(/[\s-]/g,'');
@@ -257,6 +374,7 @@ function ensureOverlay(){
  overlay.addEventListener('click',e=>{if(e.target===overlay)void close()});
 }
 async function stop(){
+ ipStopTrack();
  altEpoch++;if(altTimer){clearTimeout(altTimer);altTimer=null;}
  clearTimeout(zoomTimer);clearTimeout(returnTimer);clearTimeout(assistTimer);activeTrack=null;zoomCaps=null;torchOn=false;controlQueue=Promise.resolve();updateCameraControls();
  var prev=reader;reader=null;if(!prev)return;
@@ -537,7 +655,7 @@ function setupCameraControls(){
     const settings=track.getSettings?.()||{};
     range.value=String(Math.min(caps.zoom.max,Math.max(caps.zoom.min,settings.zoom||caps.zoom.min)));
     // Solo en iPhone con zoom real expuesto; evita acercar físicamente el lente.
-    if(isiPhone()&&!assistManual&&!assistRead&&!secondaryLens.test(track.label||'')&&Number.isFinite(settings.zoom)&&settings.zoom<=1.05&&caps.zoom.min<=1&&caps.zoom.max>=1.25){const target=zoomTarget(caps.zoom,smallCode?1.5:1.25);if(target!==null)void applyControl(track,{zoom:target},()=>!assistManual&&!assistRead&&!photoPicking&&!photoBusy&&!document.hidden).then(ok=>{const actual=track.getSettings?.().zoom;if(ok&&track===activeTrack&&Number.isFinite(actual))range.value=String(actual)}).catch(()=>{});}
+    if(isiPhone()&&!ipMode()&&!assistManual&&!assistRead&&!secondaryLens.test(track.label||'')&&Number.isFinite(settings.zoom)&&settings.zoom<=1.05&&caps.zoom.min<=1&&caps.zoom.max>=1.25){const target=zoomTarget(caps.zoom,smallCode?1.5:1.25);if(target!==null)void applyControl(track,{zoom:target},()=>!assistManual&&!assistRead&&!photoPicking&&!photoBusy&&!document.hidden).then(ok=>{const actual=track.getSettings?.().zoom;if(ok&&track===activeTrack&&Number.isFinite(actual))range.value=String(actual)}).catch(()=>{});}
    }
   }
  }catch(_){}
@@ -643,14 +761,16 @@ function cameraSnapshot(preferredPhase=null){
  const w=video.videoWidth,h=video.videoHeight,phase=preferredPhase??(++altFrames%3);
  const crop=isiPhone()?phase!==0:phase===0;
  const tight=isiPhone()&&phase===2;
- const cw=crop?w*(tight?(smallCode?.58:.68):(smallCode?.76:.9)):w;
- const ch=crop?h*(isiPhone()?(tight?.38:.58):.78):h;
+ let cw=crop?w*(tight?(smallCode?.58:.68):(smallCode?.76:.9)):w;
+ let ch=crop?h*(isiPhone()?(tight?.38:.58):.78):h;
+ let sx=(w-cw)/2,sy=(h-ch)/2;
+ if(ipMode()&&phase!==0){const target=ipCrop(w,h);if(target){sx=target.x;sy=target.y;cw=target.w;ch=target.h}}
  const scale=Math.min(tight?1.35:1,(ipMode()?1200:isiPhone()?1600:1280)/cw);
  const canvas=snapshotCanvas||(snapshotCanvas=document.createElement('canvas'));
  canvas.width=Math.max(1,Math.round(cw*scale));canvas.height=Math.max(1,Math.round(ch*scale));
  const ctx=canvas.getContext('2d');if(!ctx)return '';
  ctx.save();if(tight&&'filter' in ctx)ctx.filter='grayscale(1) contrast(1.28)';
- ctx.drawImage(video,(w-cw)/2,(h-ch)/2,cw,ch,0,0,canvas.width,canvas.height);ctx.restore();
+ ctx.drawImage(video,sx,sy,cw,ch,0,0,canvas.width,canvas.height);ctx.restore();
  return {src:canvas.toDataURL('image/jpeg',.94),phase,dense:tight,time:video.currentTime};
 }
 function scheduleAlternative(token,epoch,ms){
@@ -688,7 +808,7 @@ async function alternativeFrame(token,epoch){
   }
   altState='activo';showDiagnostic();
  }catch(_){altState='error de imagen';showDiagnostic();}
- scheduleAlternative(token,epoch,fastConfirm?(ipMode()?120:180):ipMode()?300:isiPhone()?580:800);
+ scheduleAlternative(token,epoch,fastConfirm?(ipMode()?120:180):ipMode()?250:isiPhone()?580:800);
 }
 async function startAlternative(token){
  const epoch=++altEpoch;
@@ -825,8 +945,8 @@ async function startCamera(token,preserveStatus=false){
    }
   }
   if(!activeSession(token)){await disposeReader(instance);return}
-  setupCameraControls();showDiagnostic();void startAlternative(token);
-  if(!preserveStatus&&!countSelection)setStatus(continuousMode()?'Escanea un producto para capturar su existencia física.':inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':isiPhone()?'Centra todas las barras a unos 15–25 cm. Si se ven borrosas, aléjate un poco.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
+  setupCameraControls();showDiagnostic();ipStartTrack(token);void startAlternative(token);
+  if(!preserveStatus&&!countSelection)setStatus(ipMode()?'Centra las barras. El recuadro amarillo seguirá el código.':continuousMode()?'Escanea un producto para capturar su existencia física.':inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':isiPhone()?'Centra todas las barras a unos 15–25 cm. Si se ven borrosas, aléjate un poco.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
  }catch(err){
   if(!activeSession(token)){await disposeReader(instance);return}
   const msg=String(err?.message||err||'');
@@ -865,6 +985,7 @@ function install(){
  style.textContent+=' #nv3153-count[hidden]{display:none!important}#nv3153-count{padding:12px;background:#f4faf6;border:1px solid #b7d9c8;border-radius:12px;color:#173c29;margin:8px 0}#nv3153-count strong{display:block;font-size:18px;overflow-wrap:anywhere}#nv3153-count p{font-size:14px;margin:8px 0}#nv3153-qty{display:block;box-sizing:border-box;width:100%;min-height:54px;font-size:26px;border:1px solid #a8cdb7;border-radius:9px;padding:8px 12px;margin:6px 0}#nv3153-count button{display:block;width:100%;min-height:46px;font:700 15px system-ui;border:1px solid #b7d9c8;border-radius:9px;margin:7px 0;background:white;color:#205e40}#nv3153-count button[hidden]{display:none!important}#nv3153-count button:disabled{opacity:.55}#nv3153-count #nv3153-confirm{background:#205e40;color:white;border:0}#nv3153-difference{font-weight:800;margin:7px 0}.nv3153-capturing #nav-scan-camera{max-height:96px;min-height:0}.nv3153-capturing #nav-scan-camera video{min-height:0;max-height:96px}.nv3153-capturing .nav-scan-pro-tools,.nv3153-capturing .nav-scan-tools,.nv3153-capturing #nav-scan-manual,.nv3153-capturing .nav-scan-help{display:none!important}';
  style.textContent+=' #nv3218-scan-layer{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:hidden}#nv3218-scan-layer::backdrop{background:transparent}';
  if(isiPhone())style.textContent+="#nv-ip-sheet[hidden],#nv-ip-classic{display:none!important}\n#nav-scan-overlay.nv-ip-pilot{padding:0;align-items:stretch;background:#102b36}\n.nv-ip-pilot .nav-scan-panel{width:100%;max-width:none;max-height:none;height:100dvh;position:relative;display:flex;flex-direction:column;background:#102b36;color:white;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));overflow-y:auto;gap:4px}\n.nv-ip-pilot .nav-scan-head{color:white;margin:0;min-height:54px}.nv-ip-pilot .nav-scan-head strong{font-size:20px}.nv-ip-pilot .nav-scan-head p,.nv-ip-pilot .nav-scan-help{color:#dcece6}\n.nv-ip-pilot #nav-scan-camera{width:100%;flex:0 0 auto;border-radius:0;overflow:hidden;margin:auto 0;min-height:180px;background:#071d25}\n.nv-ip-pilot #nav-scan-camera video{width:100%;height:auto;min-height:0;display:block;object-fit:contain}\n.nv-ip-pilot #nav-scan-camera:after{left:8%;right:8%;top:22.5%;height:55%;border:3px solid white;border-radius:10px;z-index:5;box-shadow:0 0 0 2px #0003}\n.nv-ip-pilot.nv-ip-detect #nav-scan-camera:after{border-color:#ffd866}.nv-ip-pilot.nv-ip-confirm #nav-scan-camera:after{border-color:#66e2a1}\n.nv-ip-pilot #nav-scan-status{color:#fff;font-size:16px;margin:8px 0}.nv-ip-pilot #nav-scan-status.error{color:#ffd0cd}.nv-ip-pilot #nav-scan-summary{background:#1e5946;border:0;color:white;margin:2px 0;padding:8px}\n.nv-ip-pilot #nav-scan-repeat{display:none!important}.nv-ip-pilot #nv-ip-classic{display:block!important;background:#edf3f0;color:#12352d}.nv-ip-pilot .nav-scan-tools{flex-wrap:wrap;margin:3px 0}.nv-ip-pilot .nav-scan-pro-tools{margin:3px 0}.nv-ip-pilot .nav-scan-pro-tools label{color:white}\n#nv-ip-sheet{position:fixed;left:0;right:0;bottom:0;background:white;color:#153d34;border-radius:24px 24px 0 0;padding:16px 16px max(18px,env(safe-area-inset-bottom));z-index:12;box-shadow:0 -12px 40px #0007}\n.nv-ip-sheet-head{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:17px}\n#nv-ip-cart{border:0;background:#eef5f3;color:#175b43;padding:11px;border-radius:10px;font-weight:800}\n.nv-ip-item{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;align-items:center;margin:14px 0}\n#nv-ip-photo{width:90px;height:90px;display:grid;place-items:center;overflow:hidden;border-radius:9px;background:#f1f5f2;font-size:35px}\n#nv-ip-photo img{width:100%;height:100%;object-fit:contain}#nv-ip-photo .product-sprite{transform:scale(.68);transform-origin:center}\n#nv-ip-name,#nv-ip-price,#nv-ip-code{display:block;overflow-wrap:anywhere}#nv-ip-name{font-size:19px}#nv-ip-code{font-size:12px;color:#668179;margin:4px 0}#nv-ip-price{font-size:18px}\n.nv-ip-quantity{display:flex;align-items:center;gap:14px;margin-top:7px;font-weight:800}.nv-ip-quantity button{width:43px;height:43px;border:1px solid #bdd4c6;background:#edf4ef;border-radius:10px;font-size:25px;color:#154639}.nv-ip-quantity button:disabled{opacity:.4}\n#nv-ip-continue{width:100%;min-height:54px;border:0;border-radius:14px;background:#176442;color:white;font-weight:850;font-size:17px}\n";
+ if(isiPhone())style.textContent+="\n.nv-ip-pilot #nav-scan-camera:after{left:var(--ip-guide-x,8%);right:var(--ip-guide-x,8%);top:var(--ip-guide-y,22.5%);height:var(--ip-guide-h,55%);border:2px solid #fff;box-shadow:none;border-radius:9px}\n#nv-ip-localizer{position:absolute;display:none;z-index:8;pointer-events:none;overflow:visible}\n#nv-ip-localizer path{filter:drop-shadow(0 1px 2px #000c)}\n#nv-ip-searching[hidden]{display:none!important}\n#nv-ip-searching{position:fixed;z-index:10;left:50%;top:45%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:12px;white-space:nowrap;background:#fff;color:#123e34;font-weight:800;font-size:16px;border-radius:16px;padding:14px 18px;box-shadow:0 3px 24px #0008}\n#nv-ip-searching span{width:22px;height:22px;border:3px solid #bbd5c8;border-top-color:#176442;border-radius:50%;animation:nvIpWait .8s linear infinite}\n@keyframes nvIpWait{to{transform:rotate(360deg)}}\n";
  document.head.appendChild(style);attach();
  if(ipEnabled()){if(ipNotice)toast(ipNotice);setTimeout(()=>{void loadLibrary().catch(()=>{});void loadAlternative().catch(()=>{})},700)}
  // Solo buscar barras nuevas: las mutaciones de fichas, totales y avisos no son entradas de escaneo.
