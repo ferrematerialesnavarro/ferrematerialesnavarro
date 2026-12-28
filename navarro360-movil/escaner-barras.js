@@ -87,6 +87,7 @@ function ipLocatePixels(rgba,w,h){
 
 
 
+
 /* Reconocimiento directo EAN-13/UPC-A con checksum, sin JPEG ni red.
    Solo optimización: los motores originales siguen siendo el respaldo. */
 const IP_EAN_L=[[3,2,1,1],[2,2,2,1],[2,1,2,2],[1,4,1,1],[1,1,3,2],[1,2,3,1],[1,1,1,4],[1,3,1,2],[1,2,1,3],[3,1,1,2]];
@@ -97,16 +98,16 @@ function ipEANChecksum(value){
  let sum=0;for(let i=0;i<12;i++)sum+=Number(value[i])*(i%2?3:1);
  return (sum+Number(value[12]))%10===0;
 }
-function ipEANDigit(runs,start,tables){
+function ipEANDigit(runs,start,tables,flex=false){
  const v=runs.slice(start,start+4).map(x=>x.n),total=v.reduce((a,b)=>a+b,0);if(v.length!==4||total<=0)return null;
  const p=v.map(x=>x*7/total);let best=null,second=Infinity;
  for(const [parity,patterns] of tables)for(let digit=0;digit<10;digit++){
   const pat=patterns[digit],error=p.reduce((a,x,i)=>a+Math.abs(x-pat[i]),0);
   if(!best||error<best.error){if(best)second=best.error;best={digit,parity,error}}else if(error<second)second=error;
  }
- return best&&best.error<=1.65&&second-best.error>=.06?best:null;
+ return best&&best.error<=(flex?1.86:1.65)&&second-best.error>=(flex?.10:.06)?best:null;
 }
-function ipEANLine(values){
+function ipEANLine(values,flex=false){
  let lo=255,hi=0;for(const a of values){if(a<lo)lo=a;if(a>hi)hi=a}
  if(hi-lo<42)return null;
  for(const fraction of [.50,.42,.58]){
@@ -117,12 +118,12 @@ function ipEANLine(values){
    const seq=runs.slice(k,k+59),span=seq.reduce((a,r)=>a+r.n,0),module=span/95;
    if(module<.8||module>20)continue;
    const guards=[0,1,2,27,28,29,30,31,56,57,58];
-   if(guards.some(i=>Math.abs(seq[i].n-module)>Math.max(.9,module*.72)))continue;
+   if(flex){if([[0,1,2],[27,28,29,30,31],[56,57,58]].some(group=>{const u=group.reduce((sum,i)=>sum+seq[i].n,0)/group.length;return u<module*.38||u>module*2.1||group.some(i=>Math.abs(seq[i].n-u)>Math.max(.95,u*.75))}))continue;}else if(guards.some(i=>Math.abs(seq[i].n-module)>Math.max(.9,module*.72)))continue;
    let left='',right='',parity='',err=0,ok=true;
-   for(let i=0;i<6&&ok;i++){const d=ipEANDigit(seq,3+i*4,[['L',IP_EAN_L],['G',IP_EAN_G]]);if(!d){ok=false;break}left+=d.digit;parity+=d.parity;err+=d.error}
+   for(let i=0;i<6&&ok;i++){const d=ipEANDigit(seq,3+i*4,[['L',IP_EAN_L],['G',IP_EAN_G]],flex);if(!d){ok=false;break}left+=d.digit;parity+=d.parity;err+=d.error}
    if(!ok)continue;const prefix=IP_EAN_PARITY.indexOf(parity);if(prefix<0)continue;
-   for(let i=0;i<6&&ok;i++){const d=ipEANDigit(seq,32+i*4,[['R',IP_EAN_L]]);if(!d){ok=false;break}right+=d.digit;err+=d.error}
-   if(!ok||err>12)continue;
+   for(let i=0;i<6&&ok;i++){const d=ipEANDigit(seq,32+i*4,[['R',IP_EAN_L]],flex);if(!d){ok=false;break}right+=d.digit;err+=d.error}
+   if(!ok||err>(flex?14:12))continue;
    const value=String(prefix)+left+right;if(ipEANChecksum(value))return value;
   }
  }
@@ -144,18 +145,85 @@ function ipFastEAN(rgba,w,h,box){
 }
 
 
+function ipGradAngle(rgba,w,h,box){
+ const lum=(x,y)=>{const i=(y*w+x)*4;return (rgba[i]*77+rgba[i+1]*150+rgba[i+2]*29)>>8};
+ const x0=Math.max(2,Math.floor(box.x*w)),x1=Math.min(w-2,Math.ceil((box.x+box.w)*w)),y0=Math.max(2,Math.floor(box.y*h)),y1=Math.min(h-2,Math.ceil((box.y+box.h)*h));
+ let xx=0,yy=0,xy=0,n=0;
+ const step=Math.max(2,Math.round(Math.min(x1-x0,y1-y0)/65));
+ for(let y=y0;y<y1;y+=step)for(let x=x0;x<x1;x+=step){
+  const dx=lum(x+1,y)-lum(x-1,y),dy=lum(x,y+1)-lum(x,y-1);
+  if(Math.abs(dx)+Math.abs(dy)<30)continue;
+  xx+=dx*dx;yy+=dy*dy;xy+=dx*dy;n++;
+ }
+ const trace=xx+yy,quality=trace?Math.hypot(xx-yy,2*xy)/trace:0;
+ return n>20&&quality>=.25?{angle:.5*Math.atan2(2*xy,xx-yy),quality}:null;
+}
+function ipLocalContrast(line){
+ const radius=Math.max(9,Math.round(line.length/14)),out=[];
+ for(let i=0;i<line.length;i++){
+  let lo=255,hi=0;for(let j=Math.max(0,i-radius);j<=Math.min(line.length-1,i+radius);j++){lo=Math.min(lo,line[j]);hi=Math.max(hi,line[j])}
+  out.push(hi-lo>=34?(line[i]-lo)*255/(hi-lo):line[i]);
+ }
+ return out;
+}
+function ipFlexEAN(rgba,w,h,box){
+ if(!rgba||!box||w<70||h<25)return null;
+ const centerX=(box.x+box.w/2)*w,centerY=(box.y+box.h/2)*h,bw=box.w*w,bh=box.h*h;
+ const base=bh>bw*1.35?Math.PI/2:0,estimate=ipGradAngle(rgba,w,h,box),main=estimate?.angle??base;
+ const clamp=(x,n)=>Math.max(0,Math.min(n-1,x));
+ function lum(x,y){
+  x=clamp(x,w);y=clamp(y,h);const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+  const pix=(px,py)=>{const at=(clamp(py,h)*w+clamp(px,w))*4;return (rgba[at]*77+rgba[at+1]*150+rgba[at+2]*29)>>8};
+  return pix(ix,iy)*(1-fx)*(1-fy)+pix(ix+1,iy)*fx*(1-fy)+pix(ix,iy+1)*(1-fx)*fy+pix(ix+1,iy+1)*fx*fy;
+ }
+ const deg=Math.PI/180;
+ const angles=[main,main+7*deg,main-7*deg,main+16*deg,main-16*deg,base+25*deg,base-25*deg];
+ const unique=[];for(const v of angles){if(!unique.some(a=>Math.abs(Math.sin(a-v))<.055))unique.push(v)}
+ let rays=0;
+ function attempt(angle,offset,curve,normalize,expand=1.17){
+  if(++rays>36)return null;
+  const c=Math.cos(angle),s=Math.sin(angle);
+  const length=Math.min(Math.hypot(w,h),Math.abs(c)*bw+Math.abs(s)*bh)*expand,minor=Math.abs(s)*bw+Math.abs(c)*bh;
+  if(length<85)return null;
+  const half=length/2,px=-s,py=c,values=[];
+  // Muestreo inclinado o curvo: las barras siguen intactas, solo se cambia la trayectoria.
+  const step=length<260?.75:1;
+  for(let t=-half;t<=half;t+=step){
+   const bow=(offset+curve*(t/half)**2)*minor;
+   const x=centerX+c*t+px*bow,y=centerY+s*t+py*bow;
+   if(x<0||y<0||x>w-1||y>h-1)continue;
+   values.push(lum(x,y));
+  }
+  if(values.length<95)return null;
+  const read=v=>ipEANLine(v,true)||ipEANLine(v.slice().reverse(),true);
+  const hit=read(values);if(hit)return hit;
+  return normalize?read(ipLocalContrast(values)):null;
+ }
+ for(let i=0;i<unique.length;i++){
+  const angle=unique[i];
+  for(const offset of i<2?[0,-.12,.12]:[0]){const result=attempt(angle,offset,0,i<2);if(result)return result;}
+ }
+ for(const curve of [-.15,.15,-.28,.28]){
+  for(const offset of [0,-.10,.10]){const result=attempt(main,offset,curve,true);if(result)return result;}
+ }
+ for(const angle of [main,main+7*deg,main-7*deg])for(const off of [0,-.3,.3,-.45,.45]){const result=attempt(angle,off,0,true,1.38);if(result)return result;}
+ return null;
+}
+
 let ipFastCandidate='',ipFastAt=0,ipFastFrame=NaN,ipFastReadCanvas=null,ipFastReadCtx=null;
 function ipFastReset(){ipFastCandidate='';ipFastAt=0;ipFastFrame=NaN}
 function ipFastRead(video,data,w,h,box){
  if(!ipMode()||closed||busy||opening||ipHold||photoBusy||photoPicking||!video||!Number.isFinite(video.currentTime)||video.currentTime===ipFastFrame)return;
  const now=Date.now(),frame=video.currentTime;ipFastFrame=frame;
- let code=ipFastEAN(data,w,h,box);
+ let code=ipFastEAN(data,w,h,box),flexFrame=null;
  if(!code&&box.score>=600){
   try{
    // El recorte usa píxeles originales, no zoom digital ni compresión JPEG.
    const vw=video.videoWidth,vh=video.videoHeight;
-   const left=Math.max(0,(box.x-box.w*.19)*vw),top=Math.max(0,(box.y-box.h*.2)*vh);
-   const right=Math.min(vw,(box.x+box.w*1.19)*vw),bottom=Math.min(vh,(box.y+box.h*1.2)*vh);
+   const orientation=ipGradAngle(data,w,h,box),skew=orientation&&Math.abs(Math.sin(2*orientation.angle))>.31;
+   const vertical=box.h*h>box.w*w*1.35,mx=skew?(vertical?.55:.28):.19,my=skew?(vertical?.28:.55):.2;
+   const left=Math.max(0,(box.x-box.w*mx)*vw),top=Math.max(0,(box.y-box.h*my)*vh);
+   const right=Math.min(vw,(box.x+box.w*(1+mx))*vw),bottom=Math.min(vh,(box.y+box.h*(1+my))*vh);
    const cw=right-left,ch=bottom-top,ratio=Math.min(1,840/Math.max(cw,ch));
    const rw=Math.round(cw*ratio),rh=Math.round(ch*ratio);
    if(rw>=70&&rh>=25&&Math.max(rw,rh)>Math.max(w*box.w,h*box.h)*1.3){
@@ -164,11 +232,13 @@ function ipFastRead(video,data,w,h,box){
      if(ipFastReadCanvas.width!==rw)ipFastReadCanvas.width=rw;if(ipFastReadCanvas.height!==rh)ipFastReadCanvas.height=rh;
      ipFastReadCtx.drawImage(video,left,top,cw,ch,0,0,rw,rh);
      const mapped={x:(box.x*vw-left)/cw,y:(box.y*vh-top)/ch,w:box.w*vw/cw,h:box.h*vh/ch};
-     code=ipFastEAN(ipFastReadCtx.getImageData(0,0,rw,rh).data,rw,rh,mapped);
+     const detailed=ipFastReadCtx.getImageData(0,0,rw,rh).data;code=ipFastEAN(detailed,rw,rh,mapped);
+     if(!code)flexFrame={data:detailed,w:rw,h:rh,box:mapped};
     }
    }
   }catch{}
  }
+ if(!code){box.flex=true;code=ipFlexEAN(data,w,h,box);if(!code&&flexFrame)code=ipFlexEAN(flexFrame.data,flexFrame.w,flexFrame.h,flexFrame.box)}
  if(!code||!ipEANChecksum(code)){if(now-ipFastAt>650){ipFastCandidate='';ipFastAt=0}return}
  const product=productFor(code);
  if(!product||product.code===lastCode){ipFastCandidate='';ipFastAt=0;return}
@@ -239,7 +309,7 @@ function ipGuide(state=''){
 }
 function ipCrop(w,h){
  const b=ipCandidate;if(!ipMode()||!b||Date.now()-ipCandidateAt>550)return null;
- const px=Math.max(.028,b.w*.25),py=Math.max(.035,b.h*.45);
+ const px=Math.max(.028,b.w*(b.flex?.42:.25)),py=Math.max(.035,b.h*(b.flex?.7:.45));
  const left=Math.max(0,(b.x-px)*w),top=Math.max(0,(b.y-py)*h),right=Math.min(w,(b.x+b.w+px)*w),bottom=Math.min(h,(b.y+b.h+py)*h);
  return right-left>=60&&bottom-top>=45?{x:left,y:top,w:right-left,h:bottom-top}:null;
 }
