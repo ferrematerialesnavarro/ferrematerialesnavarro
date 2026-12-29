@@ -577,9 +577,11 @@
  nv28NameLink.insertAdjacentElement('afterend',nv28GoogleNote);
  function nv28UpdateGoogle(){
   const p=nv28Current();
-  nv28ExternalLink.hidden=nv28GoogleNote.hidden=nv28ExactQuery(p).length<3;
+  const ready=nv28ExactQuery(p).length>=3;
+  nv28ExternalLink.hidden=false;nv28GoogleNote.hidden=!ready;
   nv28NameLink.hidden=!p.barcode||nv28ExactQuery(p,false).length<3;
-  nv28ExternalLink.href=nv28GoogleUrl(p);
+  nv28ExternalLink.setAttribute('aria-disabled',String(!ready));
+  if(ready)nv28ExternalLink.href=nv28GoogleUrl(p);else nv28ExternalLink.removeAttribute('href');
   nv28NameLink.href=nv28GoogleUrl(p,false);
  }
  function nv28Sort(list,p,key=nv28Key()) {
@@ -642,7 +644,7 @@
  }
  nv28UpdateGoogle();
  for(const link of [nv28ExternalLink,nv28NameLink])link.addEventListener('click',event=>{
-  nv28UpdateGoogle();if(link.hidden){event.preventDefault();return;}
+  nv28UpdateGoogle();if(link.hidden||!link.hasAttribute('href')){event.preventDefault();status('Escribe el nombre o código comercial antes de buscar la foto.');return;}
   if(!smart.persist()){event.preventDefault();nv28Notice('No se pudo conservar el borrador. Vuelve a intentar antes de abrir Google.');}
  });
 

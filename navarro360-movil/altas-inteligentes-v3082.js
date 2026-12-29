@@ -47,15 +47,8 @@ function mount(o){
  const codeInfo=wide('div');o.codeField.closest('label').after(codeInfo);
  const matches=wide('div');f.elements.name.closest('label').after(matches);
  const cat=wide('div');f.elements.unit.closest('label').after(cat);
- const priv=wide('details');priv.id='nv3082-private-cost';cat.after(priv);el('summary','Precio de compra y proveedor (privado)',priv);
+ const priv=wide('details');cat.after(priv);el('summary','Costo y proveedor (privado de esta caja)',priv);
  const cost=el('input',null,el('label','Precio de compra unitario ($, opcional)',priv));cost.type='number';cost.min='0';cost.max='999999.99';cost.step='.0001';cost.inputMode='decimal';cost.placeholder='Ej. 0.506';
- // PC: el costo forma parte visible del alta, no de un menú cerrado.
- const desktopAlta=()=>!matchMedia('(max-width:760px), (pointer:coarse)').matches;
- function placePrivate(){
-  if(desktopAlta()){f.elements.price.closest('label').before(priv);priv.open=true;}
-  else cat.after(priv);
- }
- placePrivate();
  const supplier=el('select',null,el('label','Proveedor',priv));
  const newSupplier=el('input',null,el('label','O nuevo proveedor',priv));newSupplier.maxLength=100;
  const margin=el('p','',priv);
@@ -83,7 +76,7 @@ function mount(o){
  history.addEventListener('toggle',()=>{if(history.open&&valid()&&!o.busy())renderHistory()});
  const keyboard=el('small','Enter: avanzar entre campos · Ctrl + Enter: guardar y duplicar nombre · Ctrl + Shift + Enter: guardar y registrar otro');keyboard.className='nv23-wide';hint.after(keyboard);
  const discard=btn('Descartar borrador',f,()=>{if(o.busy()||!valid()||!confirm('¿Descartar borrador? No elimina productos guardados.'))return;try{localStorage.removeItem(active+':draft')}catch{}o.resetForm();clear();refresh();o.state.textContent='Borrador descartado.'});discard.className='nv23-wide';
- const css=el('style',null,document.head);css.textContent='#nv23-panel{max-height:calc(100dvh - 24px);overscroll-behavior:contain}#nv23-form input,#nv23-form select,#nv23-form textarea{font-size:16px!important}#nv23-actions{flex-wrap:wrap}#nv23-actions button{min-height:48px;flex:1 1 135px}#nv23-actions button[type=submit]{background:#206443;color:#fff}#nv23-panel .nv3082-block{border:1px solid #b9d4c2;padding:10px;border-radius:10px;background:#f5faf6;color:#205e40}#nv23-panel .nv3082-block:empty{display:none}#nv23-panel .nv3082-block label{margin-top:8px}#nv23-panel .nv3082-block textarea{box-sizing:border-box;width:100%;padding:8px;border:1px solid #b9d4c2;border-radius:8px}#nv23-panel .nv3082-block button{background:white;border:1px solid #b5cfbd;color:#205e40;border-radius:8px;padding:8px;margin:3px;min-height:40px;font:700 12px system-ui}#nv23-panel .nv3082-block small{display:block;margin:5px 0}#nv23-panel .nv3082-row{padding:8px;border-bottom:1px solid #dbe8df;overflow-wrap:anywhere}#nv23-panel summary{font-weight:800;cursor:pointer}@media(min-width:761px) and (pointer:fine){#nv23-form>#nv3082-private-cost>summary{display:none}#nv23-form>#nv3082-private-cost label:first-of-type{margin-top:0;font-size:14px}#nv3082-private-cost input[type=number]{border:2px solid #8bba9c}}';
+ const css=el('style',null,document.head);css.textContent='#nv23-panel{max-height:calc(100dvh - 24px);overscroll-behavior:contain}#nv23-form input,#nv23-form select,#nv23-form textarea{font-size:16px!important}#nv23-actions{flex-wrap:wrap}#nv23-actions button{min-height:48px;flex:1 1 135px}#nv23-actions button[type=submit]{background:#206443;color:#fff}#nv23-panel .nv3082-block{border:1px solid #b9d4c2;padding:10px;border-radius:10px;background:#f5faf6;color:#205e40}#nv23-panel .nv3082-block:empty{display:none}#nv23-panel .nv3082-block label{margin-top:8px}#nv23-panel .nv3082-block textarea{box-sizing:border-box;width:100%;padding:8px;border:1px solid #b9d4c2;border-radius:8px}#nv23-panel .nv3082-block button{background:white;border:1px solid #b5cfbd;color:#205e40;border-radius:8px;padding:8px;margin:3px;min-height:40px;font:700 12px system-ui}#nv23-panel .nv3082-block small{display:block;margin:5px 0}#nv23-panel .nv3082-row{padding:8px;border-bottom:1px solid #dbe8df;overflow-wrap:anywhere}#nv23-panel summary{font-weight:800;cursor:pointer}';
  let active=null,queue=[],timer=0,lastSaved=null,searchKey=null,codeKey=null,categoryKey=null,pausedUntil=0,similarName=null,similarRows=[],lastDraftRaw=null,sessionCodes=new Set();
  function resetChecks(){searchKey=codeKey=categoryKey=similarName=null;similarRows=[];}
  function paintCounter(){counter.textContent='Altas de esta sesión: '+sessionCodes.size+' · '+queue.length+' variantes pendientes';}
@@ -112,7 +105,7 @@ function mount(o){
   const ok=put(active+':draft',draft);if(ok)lastDraftRaw=raw;
   if(!ok)o.state.textContent='No se pudo guardar el borrador local.';return ok;
  }
- function open(){active=o.key();clear();if(!valid())return;placePrivate();readSession();family.value='';measures.value='';const d=read(active+':draft',null);
+ function open(){active=o.key();clear();if(!valid())return;if(!matchMedia('(max-width:760px), (pointer:coarse)').matches)priv.open=true;readSession();family.value='';measures.value='';const d=read(active+':draft',null);
   if(d?.v===1&&d.values){for(const k of fields)if(typeof d.values[k]==='string')f.elements[k].value=d.values[k];cost.value=String(d.cost||'');supplier.value=String(d.supplier||'');newSupplier.value=String(d.newSupplier||'').slice(0,100);queue=Array.isArray(d.queue)?parseVariants(d.queue.join('\n'),f.elements.name.value.trim()):[];
    const photo=d.photo||{};o.restorePhoto({data:typeof photo.data==='string'&&photo.data.length<=70000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo.data)?photo.data:'',source:String(photo.source||'').slice(0,180),generated:photo.generated,localGenerated:photo.localGenerated===true});o.state.textContent='Borrador recuperado. Windows verificará el código.'}
   showQueue();refresh();paintRecent();if(history.open)renderHistory();
@@ -196,13 +189,13 @@ function mount(o){
  }
  f.addEventListener('keydown',e=>{
   if(e.key!=='Enter'||e.isComposing||e.repeat||!valid()||o.busy()||o.mask.hidden||e.altKey||e.metaKey)return;
-  const order=[f.elements.code,f.elements.name,...(desktopAlta()?[cost]:[]),f.elements.price,f.elements.stock,f.elements.cat,f.elements.unit],index=order.indexOf(e.target);
+  const order=['code','name','price','stock','cat','unit'],index=order.findIndex(k=>f.elements[k]===e.target);
   if(index<0)return;
   if(e.ctrlKey){e.preventDefault();e.stopPropagation();const target=e.shiftKey?next:duplicate;if(!target.disabled)f.requestSubmit(target);return;}
   if(e.shiftKey)return;
   // El lector de altas conserva su propio Enter en código; aquí solo avanzar en los demás campos.
   e.preventDefault();e.stopPropagation();if(!e.target.reportValidity())return;
-  if(index<order.length-1)order[index+1].focus();else if(queue.length&&!next.disabled)next.focus();else if(!duplicate.disabled)duplicate.focus();
+  if(index<order.length-1)f.elements[order[index+1]].focus();else if(queue.length&&!next.disabled)next.focus();else if(!duplicate.disabled)duplicate.focus();
  });
  f.addEventListener('input',e=>{if(o.busy()||!valid())return;pausedUntil=Date.now()+1000;if(e.target===f.elements.name)o.invalidatePhoto();clearTimeout(timer);timer=setTimeout(()=>{refresh();persist()},350)});
  f.addEventListener('change',()=>{if(valid()&&!o.busy()){clearTimeout(timer);refresh();persist()}});
