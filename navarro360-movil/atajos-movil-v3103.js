@@ -37,7 +37,15 @@ const desktopSearch=document.querySelector('#catalogo .search-wrap')||document.q
 style.textContent+='\n#nv3191-devoluciones-pc[hidden]{display:none!important}#nv3191-devoluciones-pc{display:inline-flex;align-items:center;min-height:44px;margin:8px 0 11px;padding:9px 14px;border:1px solid #205e40;border-radius:10px;background:#205e40;color:#fff;font:750 15px system-ui;cursor:pointer}#nv3191-devoluciones-pc:focus-visible{outline:2px solid #17673f;outline-offset:3px}';
 desktopReturns.addEventListener('click',()=>{
  if(phone()||!linked())return;
- if(locked()||$('drawer')?.classList.contains('open')){alert('Cierra el carrito o espera a que termine la operación de caja.');return}
+ // El mostrador fijo ya no es un carrito modal. No lo cierres ni vacíes.
+ const drawer=$('drawer'),dock=window.NAVARRO_CARRITO_MOSTRADOR_V3084;
+ if(locked()){alert('Cierra la ventana abierta o espera a que termine la operación de caja.');return}
+ if(drawer?.classList.contains('open')){
+  if(dock?.activo?.()!==true){alert('Cierra el carrito o espera a que termine la operación de caja.');return}
+  // Restablecer el rol no modal si otro módulo lo dejó desactualizado.
+  dock.activar(true);
+  if(drawer.getAttribute('aria-modal')==='true'){alert('Cierra la ventana abierta o espera a que termine la operación de caja.');return}
+ }
  returnsPreview();
 });
 // Linked teller access also exists when the mobile toolbar is out of view.
