@@ -783,7 +783,7 @@ function validLocalDependencies(x){
  }
  return true;
 }
-async function resolveOfflineAlta(x){
+async function resolveOfflineAlta(x,expectedRaw){
  if(!x.dependencies?.length)return true;
  if(x.syncJob)return validLocalDependencies(x)&&x.syncHash===await saleHash(x.syncJob,'cash','offline-cash');
  const api=window.NAVARRO_ALTAS_LOCALES_V3310;if(!api)return false;
@@ -794,7 +794,7 @@ async function resolveOfflineAlta(x){
  // Persist the authoritative rows AND their hash BEFORE requesting the only folio.
  x.syncJob={...x.job,rows:x.job.rows.map(r=>({...r,id:map.get(r.id)||r.id}))};
  x.syncHash=await saleHash(x.syncJob,'cash','offline-cash');
- persistOffline(x);return true;
+ persistOffline(x,expectedRaw);return true;
 }
 function offlineIdentity(){
  const ctx=folioContext();
@@ -823,9 +823,23 @@ function validateOfflineDelivery(job, delivery){
  if(!delivery&&(address||phone||job.flete))throw Error('Confirma el domicilio antes de guardar la venta con flete.');
  if(job.rows.some(r=>r.id==='7777000010'))throw Error('Para guardar sin Internet, configura el flete en Domicilio en lugar de agregarlo como producto.');
 }
+// V3345: huella adicional del diario, incluye UUID/fecha sin cambiar contrato de folios.
+async function offlineJournalHash(x){
+ const {folio,...job}=x.job;
+ const data=[x.v,x.box,x.deviceId,x.version,x.hash,job,x.delivery===true,x.dependencies||[]];
+ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(data)));
+ return Array.from(new Uint8Array(b),n=>n.toString(16).padStart(2,'0')).join('');
+}
+async function verifyOfflineJournal(x){
+ if(x.hash!==await saleHash(x.job,'cash','offline-cash')||
+    (x.journalHash!==undefined&&x.journalHash!==await offlineJournalHash(x))||
+    (x.syncJob&&x.syncHash!==await saleHash(x.syncJob,'cash','offline-cash')))
+  throw Error('La venta local no coincide con su registro original. Se conservó para revisión; no repitas el cobro.');
+}
 function offlineRecord(key,x){
  if(!x||x.v!==1||key!==OFF_PREFIX+x.job?.jobId||!['closing','ready'].includes(x.phase)||typeof x.version!=='string'||typeof x.hash!=='string'||!FOLIO_BOXES.includes(x.box)||typeof x.deviceId!=='string'||x.job.state!=='pagado'||x.job.creditClientId||!Array.isArray(x.job.rows)||(x.delivery!==undefined&&x.delivery!==true)||x.job.folio&&!/^[0-9]{4,12}$/.test(x.job.folio))throw Error('Registro offline inválido: '+key);
  validateOfflineDelivery(x.job,x.delivery===true);
+ if(!/^[a-f0-9]{64}$/.test(x.hash)||x.journalHash!==undefined&&!/^[a-f0-9]{64}$/.test(x.journalHash)||x.reportAck!==undefined&&typeof x.reportAck!=='boolean'||x.reportAck&&!x.job.folio)throw Error('Huella o acuse local inválido: '+key);
  if(!validLocalDependencies(x))throw Error('Relación de alta local inválida: '+key);
  const sale=offlineSale(x);if(!validQueuedSale(sale,REPORT_PREFIX+sale.id,REPORT_PREFIX))throw Error('Importes offline inválidos: '+key);
  return x;
@@ -833,8 +847,18 @@ function offlineRecord(key,x){
 function offlineSale(x){
  const j=x.job;return {id:j.jobId,...(j.folio?{folio:j.folio}:{}),at:j.at,caja:x.box,vendedor:x.box,estado:'pagado',metodo:'cash',subtotal:j.subtotal,flete:j.flete,rows:j.rows.map(({id,name,qty,unit,total})=>({id,name,qty,unit,total}))};
 }
+function inspectOfflineEntries(){
+ const good=[],bad=[];
+ for(const key of Object.keys(localStorage).filter(k=>k.startsWith(OFF_PREFIX))){
+  const raw=localStorage.getItem(key);if(raw===null)continue;
+  try{good.push({key,raw,x:offlineRecord(key,JSON.parse(raw))})}catch{bad.push(key)}
+ }
+ good.sort((a,b)=>Date.parse(a.x.job.at)-Date.parse(b.x.job.at)||a.key.localeCompare(b.key));return {good,bad};
+}
 function offlineEntries(){
- return Object.keys(localStorage).filter(k=>k.startsWith(OFF_PREFIX)).map(k=>({key:k,x:offlineRecord(k,JSON.parse(localStorage.getItem(k)))})).sort((a,b)=>Date.parse(a.x.job.at)-Date.parse(b.x.job.at)||a.key.localeCompare(b.key));
+ const q=inspectOfflineEntries();
+ if(q.bad.length)throw Error(q.bad.length+' registro(s) local(es) requiere(n) revisión. No se eliminaron.');
+ return q.good;
 }
 function checkOfflineCapacity(x){
  const key='navarro-v3266-reserva-offline:'+x.job.jobId;
@@ -848,11 +872,11 @@ function checkOfflineCapacity(x){
   try{localStorage.removeItem(key)}catch{}
  }
 }
-function persistOffline(x){const k=OFF_PREFIX+x.job.jobId,raw=JSON.stringify(x);offlineRecord(k,x);localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se pudo conservar la venta en este equipo. No se vació el carrito.');}
-function offlineItems(){const out=Object.create(null);try{for(const {x} of offlineEntries()){if(x.reportAck)continue;for(const row of (x.syncJob||x.job).rows){const dep=x.dependencies?.find(d=>d.originalCode===row.id);const id=dep?window.NAVARRO_ALTAS_LOCALES_V3310?.resolver?.(dep)||row.id:row.id;if(id==='00000'||id==='7777000010')continue;out[id]=Math.round(((out[id]||0)+row.qty)*1000)/1000}}}catch{}return out}
+function persistOffline(x,expectedRaw){const k=OFF_PREFIX+x.job.jobId,raw=JSON.stringify(x);offlineRecord(k,x);if(expectedRaw!==undefined&&localStorage.getItem(k)!==expectedRaw)throw Error('El diario local cambió; se conservó el registro existente.');localStorage.setItem(k,raw);if(localStorage.getItem(k)!==raw)throw Error('No se pudo conservar la venta en este equipo. No se vació el carrito.');}
+function offlineItems(){const out=Object.create(null);try{for(const {x} of inspectOfflineEntries().good){if(x.reportAck)continue;for(const row of (x.syncJob||x.job).rows){const dep=x.dependencies?.find(d=>d.originalCode===row.id);const id=dep?window.NAVARRO_ALTAS_LOCALES_V3310?.resolver?.(dep)||row.id:row.id;if(id==='00000'||id==='7777000010')continue;out[id]=Math.round(((out[id]||0)+row.qty)*1000)/1000}}}catch{}return out}
 function pendingOfflineClose(){return offlineEntries().find(e=>e.x.phase==='closing')?.x||null}
 function requireNoOfflineClose(){if(pendingOfflineClose())throw Error('Hay un cierre de efectivo local pendiente. Utiliza Recuperar cierre sin Internet antes de realizar otra venta.')}
-function offlineStatus(){try{const rows=offlineEntries();return {count:rows.length,total:rows.reduce((n,e)=>n+e.x.job.subtotal+e.x.job.flete,0),closing:rows.some(e=>e.x.phase==='closing'),enviadas:rows.filter(e=>e.x.reportAck).length,ultimoError:offLastError,ultimoAcuse:offLastAck||null}}catch(e){return {count:0,total:0,error:e.message,closing:true}}}
+function offlineStatus(){try{const q=inspectOfflineEntries(),rows=q.good,total=rows.reduce((n,e)=>n+e.x.job.subtotal+e.x.job.flete,0);return {count:rows.length,total,closing:rows.some(e=>e.x.phase==='closing')||q.bad.length>0,enviadas:rows.filter(e=>e.x.reportAck).length,ilegibles:q.bad.length,...(q.bad.length?{error:q.bad.length+' registro(s) ilegible(s), conservado(s) · '+rows.length+' legibles · '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format(total/100)}:{}),ultimoError:offLastError,ultimoAcuse:offLastAck||null}}catch(e){return {count:0,total:0,error:e.message,closing:true}}}
 // V3315: resumen de colas de solo lectura; únicamente esta caja.
 function saleSyncState(){
  const own=window.NAVARRO_FOTOS_COMPARTIDAS_V3141?.cajaFoto?.();
@@ -886,12 +910,15 @@ function paintOfflineQueue(){
  if(f)f.textContent=offlineMode()?'Guardar venta en efectivo sin Internet':'Finalizar venta sin imprimir';
  const p=$('nv-print-ticket-button');if(p&&!busy)p.textContent=(offlineMode()||localBridge())?'🖨 Guardar e imprimir sin Internet':'🖨 Imprimir';
  if(localBridge())s.textContent+=' · RED LOCAL CONFIRMADA';
- if(q.enviadas)s.textContent+=' · '+q.enviadas+' recibidas en Windows, falta confirmar folio';
+ if(q.enviadas)s.textContent+=' · '+q.enviadas+' recibidas en Windows; folio pendiente (Panel e inventario aún por comprobar)';
  if(q.ultimoError)s.textContent+=' · '+q.ultimoError;
 }
 async function recoverOfflineClose(x,manual=false){
  const job=x.job,ctx=offlineIdentity();
  if(ctx.box!==x.box||ctx.deviceId!==x.deviceId)throw Error('Recupera la venta desde su caja original.');
+ const raw=JSON.stringify(x);await verifyOfflineJournal(x);
+ const unchanged=()=>{const now=offlineIdentity();return now.box===ctx.box&&now.deviceId===ctx.deviceId&&now.deviceToken===ctx.deviceToken&&now.token===ctx.token&&localStorage.getItem(OFF_PREFIX+job.jobId)===raw};
+ if(!unchanged())throw Error('Cambió el diario o la caja. No repitas el cobro.');
  if(!window.NAVARRO_HISTORIAL?.record?.(job,'cash'))throw Error('No se guardó el historial local. Conserva la venta y utiliza Recuperar cierre sin Internet.');
  const cart=read('navarro_cart_v1');
  if(Object.keys(cart).length){
@@ -899,11 +926,13 @@ async function recoverOfflineClose(x,manual=false){
   if(!same){
    if(!manual||!confirm('La venta local ya está guardada, pero el carrito actual es diferente. ¿Conservar el carrito y cerrar únicamente el registro anterior?'))throw Error('La venta local está guardada. No repitas el cobro; revisa el cierre pendiente.');
   }else{
+   if(!unchanged())throw Error('Cambió el diario o la caja. No repitas el cobro.');
    resetPrintedSale(job,x.version,false);
    if(Object.keys(read('navarro_cart_v1')).length||window.NAVARRO_CART_STORAGE_V3057?.ok?.()===false)throw Error('Venta local guardada; falta vaciar el carrito. No repitas el cobro.');
   }
  }
- x.phase='ready';persistOffline(x);offlineChanged();
+ if(!unchanged())throw Error('Cambió el diario o la caja. No repitas el cobro.');
+ x.phase='ready';persistOffline(x,raw);offlineChanged();
  status('✓ Efectivo guardado localmente. Referencia '+job.jobId.slice(0,8)+' · Pendiente de sincronizar.',false);
 }
 async function saveOfflineCash(print=false){
@@ -925,10 +954,11 @@ async function saveOfflineCash(print=false){
   const hash=await saleHash(job,'cash','offline-cash');
   const deps=localDependencies(job);
   const x={v:1,phase:'closing',box:ctx.box,deviceId:ctx.deviceId,version,hash,job,...(deps.length?{dependencies:deps}:{}),...(delivery?{delivery:true}:{}),reportAck:false};
+  x.journalHash=await offlineJournalHash(x);
   checkOfflineCapacity(x);
   if(!confirm('¿Confirmas que recibiste '+new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'}).format((job.subtotal+job.flete)/100)+' de esta venta en efectivo'+(delivery?' a domicilio':'')+'? Se guardará localmente '+(print?'y se preparará el comprobante provisional':'sin imprimir')+'. Recibirá folio al reconectar.'))return;
   if(version!==saleVersion()||hash!==await saleHash(buildTicket(),'cash','offline-cash')||(!offlineMode()&&!(print&&localBridge())))throw Error('Cambió la venta o la conexión. Revisa el carrito.');
-  try{persistOffline(x)}catch{throw Error('No se guardó el cierre local. El carrito se conserva. Si ya recibiste efectivo, no lo cobres de nuevo: reconecta y revisa la venta.');}
+  try{persistOffline(x,null)}catch{throw Error('No se guardó el cierre local. El carrito se conserva. Si ya recibiste efectivo, no lo cobres de nuevo: reconecta y revisa la venta.');}
   offlineChanged();
   await recoverOfflineClose(x);
   return x.job.jobId;
@@ -942,31 +972,43 @@ async function autoRecoverOffline(){
 }
 function scheduleOfflineSync(delay=1000){clearTimeout(offRetryTimer);offRetryTimer=setTimeout(()=>{void flushOfflineCash()},delay)}
 async function flushOfflineCash(){
- if(offSync||busy||!bridgeConnected()||document.hidden||!navigator.locks?.request)return;
- let ctx;try{ctx=offlineIdentity();if(window.NAVARRO_INVENTARIO_V22?.estado?.()?.reconocido!==true)return;if(!offlineEntries().some(e=>e.x.phase==='ready'&&e.x.box===ctx.box&&e.x.deviceId===ctx.deviceId))return}catch{return}
+ // LAN para impresión/lectura no demuestra que Panel/inventario hayan aplicado la venta.
+ if(offSync||busy||!bridgeConnected()||localBridge()||document.hidden||!navigator.locks?.request)return;
+ let ctx,auto;try{ctx=offlineIdentity();auto={...automatic};if(window.NAVARRO_INVENTARIO_V22?.estado?.()?.reconocido!==true)return;if(!inspectOfflineEntries().good.some(e=>e.x.phase==='ready'&&e.x.box===ctx.box&&e.x.deviceId===ctx.deviceId))return}catch{return}
+ const verifyContext=()=>{
+  const current=offlineIdentity();
+  if(current.box!==ctx.box||current.deviceId!==ctx.deviceId||current.token!==ctx.token||current.deviceToken!==ctx.deviceToken||automatic?.token!==auto.token||automatic?.url!==auto.url||automatic?.caja!==auto.caja||!bridgeConnected()||localBridge())throw Error('Cambió la caja o la conexión; se conservó la venta local.');
+ };
  offSync=true;let advanced=false;paintOfflineQueue();
  try{await navigator.locks.request('navarro-offline-cierre:'+ctx.box,async()=>{
-  const all=offlineEntries().filter(e=>e.x.phase==='ready'&&e.x.box===ctx.box&&e.x.deviceId===ctx.deviceId);const last=all.findIndex(e=>e.key===offCursor),start=last<0?0:(last+1)%all.length;
-  for(const {key,x} of all.slice(start).concat(all.slice(0,start)).slice(0,1)){
+  const all=inspectOfflineEntries().good.filter(e=>e.x.phase==='ready'&&e.x.box===ctx.box&&e.x.deviceId===ctx.deviceId);const last=all.findIndex(e=>e.key===offCursor),start=last<0?0:(last+1)%all.length;
+  for(const {key,x,raw} of all.slice(start).concat(all.slice(0,start)).slice(0,1)){
+   let expectedRaw=raw;
    offCursor=key;
    if(busy||!bridgeConnected())break;
-   const current=offlineIdentity();if(current.box!==ctx.box||current.deviceId!==ctx.deviceId||current.token!==ctx.token)break;
-   if(!await resolveOfflineAlta(x)){offLastError='Esperando confirmación del producto nuevo. La venta está guardada; no la cobres de nuevo.';continue;}
-   if(!x.job.folio){
-    const r=await folioRequest(ctx,{action:'reserve',job:x.job.jobId,hash:x.syncHash||x.hash,cents:x.job.subtotal+x.job.flete});
-    if(r?.job!==x.job.jobId||!/^[0-9]{4,12}$/.test(r.folio)||Number(r.folio)<1)throw Error('Folio offline no confirmado.');
-    x.job.folio=r.folio;if(x.syncJob)x.syncJob.folio=r.folio;persistOffline(x);
-   }
+   verifyContext();await verifyOfflineJournal(x);verifyContext();
+   if(localStorage.getItem(key)!==expectedRaw)throw Error('El diario local cambió; se conservó el registro.');
+   if(!await resolveOfflineAlta(x,expectedRaw)){offLastError='Esperando confirmación del producto nuevo. La venta está guardada; no la cobres de nuevo.';continue;}
+   expectedRaw=JSON.stringify(x);await verifyOfflineJournal(x);verifyContext();
+   if(localStorage.getItem(key)!==expectedRaw)throw Error('El diario local cambió; se conservó el registro.');
+   // Reserva idempotente: UUID, caja, huella y centavos comprobados también tras reinicio.
+   const r=await folioRequest(ctx,{action:'reserve',job:x.job.jobId,hash:x.syncHash||x.hash,cents:x.job.subtotal+x.job.flete});
+   verifyContext();
+   if(r?.job!==x.job.jobId||r.box!==ctx.box||!/^[0-9]{4,12}$/.test(r.folio)||Number(r.folio)<1||x.job.folio&&r.folio!==x.job.folio)throw Error('Folio offline no coincide con la reserva original.');
+   if(!x.job.folio){x.job.folio=r.folio;if(x.syncJob)x.syncJob.folio=r.folio;persistOffline(x,expectedRaw);expectedRaw=JSON.stringify(x);}
+   if(localStorage.getItem(key)!==expectedRaw)throw Error('El diario local cambió; se conservó el registro.');
    if(!x.reportAck){
     const sale=offlineSale(x.syncJob?{...x,job:x.syncJob}:x),ack=await bridgePost(sale);
-    if(!ack?.ok||ack.id!==sale.id)throw Error('No se confirmó la venta local en Windows.');
-    x.reportAck=true;persistOffline(x);offlineChanged();
+    verifyContext();if(ack?.ok!==true||ack.id!==sale.id)throw Error('No se confirmó la recepción de la venta en Windows.');
+    x.reportAck=true;persistOffline(x,expectedRaw);expectedRaw=JSON.stringify(x);offlineChanged();
     try{rememberSale(sale)}catch{}
    }
    const done=await folioRequest(ctx,{action:'complete',job:x.job.jobId});
-   if(!done?.confirmed||done.job!==x.job.jobId)throw Error('Folio pendiente de confirmar.');
+   verifyContext();if(done?.confirmed!==true||done.job!==x.job.jobId||done.folio!==x.job.folio||done.box!==ctx.box)throw Error('El folio confirmado no coincide. Se conservó la venta.');
    const saved=x.syncJob?window.NAVARRO_HISTORIAL?.confirmarFolioLocalRemapeado?.(x.job,x.syncJob):window.NAVARRO_HISTORIAL?.confirmarFolioLocal?.(x.job);
    if(saved!==true)throw Error('No se actualizó el historial del folio local.');
+   // No eliminar una versión que otra pestaña haya alterado tras el acuse.
+   if(localStorage.getItem(key)!==JSON.stringify(x))throw Error('El diario cambió antes de cerrar la sincronización. Se conservó.');
    localStorage.removeItem(key);try{localStorage.removeItem('navarro-pcprint-v3323:'+x.job.jobId)}catch{}advanced=true;offLastError='';offLastAck=Date.now();
   }
  })}catch(e){offLastError='Sincronización pendiente: '+e.message;}finally{offSync=false;offlineChanged();if(advanced&&offlineStatus().count&&bridgeConnected())scheduleOfflineSync(1200)}
