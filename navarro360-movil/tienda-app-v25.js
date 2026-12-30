@@ -14,6 +14,8 @@ const isInactive=id=>inactive.has(id)||rejectedInactive.has(id);
 function canonicalCode(raw){const code=String(raw??'').trim();if(dictionary.has(code))return code;const id=fichaAliases.get(code);return id&&dictionary.has(id)?id:code}
 function shownName(name){return window.NAVARRO_FORMAT_MEDIDA?.(name)??name}
 function fichaName(id,original){return shownName(fichaRows.get(id)?.name||original)}
+// Label used by catalogue cards, cart and new tickets; raw dictionary names remain unchanged.
+function cartName(id){const p=dictionary.get(id);if(!p)return 'Producto '+id;return localAltaCatalog.has(id)?p.name:fichaName(id,displayNames[id]||p.name)}
 function fichaBarcode(id){return fichaRows.get(id)?.barcode||id}
 function applyFichaNames(){
  for(const [id,r] of fichaRows){const item=dictionary.get(id);if(!item)continue;
@@ -727,7 +729,7 @@ function showCatalogSearchStatus(show){
  const elActive=category==='Electricidad'&&!search.trim()&&!preview;
  if(plomeria)plomeria.render(plActive);
  if(electricidad)electricidad.render(elActive);
- const confirmed=(preview?[preview]:productResults()).filter(p=>!isInactive(p.id)&&!localAltaCatalog.has(p.id)).map(p=>({...p,name:fichaName(p.id,p.name),display:fichaName(p.id,p.display||p.name),price:dictionary.get(p.id)?.price??p.price}));
+ const confirmed=(preview?[preview]:productResults()).filter(p=>!isInactive(p.id)&&!localAltaCatalog.has(p.id)).map(p=>({...p,name:fichaName(p.id,p.name),display:cartName(p.id),price:dictionary.get(p.id)?.price??p.price}));
  const pending=preview?[]:localAltaRows(search||((activePreview&&localAltaCatalog.has(activePreview.id))?activePreview.id:''),category==='Todos'&&!search.trim());
  const results=[...pending,...confirmed];nameMatches+=pending.length;
  q('#listing-title').textContent=elActive&&electricidad?electricidad.title():plActive&&plomeria?plomeria.title():search?'Resultados de búsqueda':category==='Todos'?'Productos destacados':category==='Construcción'?(subcat==='Todos'?'Materiales para construcción':subcat):category==='Herramientas'&&subcat!=='Todos'?subcat:category;
@@ -938,9 +940,9 @@ function renderCart(){
  const entries=Object.entries(cart),prices=salePrices(),costMode=window.NAVARRO_COST_CHECKOUT_V1?.active?.()===true,canEdit=assignedRegister()&&!costMode;
  q('#cart-items').innerHTML=entries.length?entries.map(([id,num])=>{
  const p=dictionary.get(id),imp=importeFinal(id),total=lineAmount(id,num,prices),confirmedCost=costMode?window.NAVARRO_COST_CHECKOUT_V1?.preview?.(id,num):null;
- if(isInactive(id))return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>Producto inhabilitado. Quítalo para continuar.</small><div class="cart-controls"><button type="button" data-remove="${esc(id)}">Eliminar</button></div></div>`;
- if(id==='00000')return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>00 · Cantidad: 1</small><div class="cart-controls"><button type="button" data-varios-edit>✎ Importe</button><button type="button" data-remove="00000">Eliminar</button><span class="line-total">${costMode&&!confirmedCost?'Por confirmar':money(total)}</span></div></div>`;
- return `<div class="cart-line"><strong>${esc(p.name)}</strong><small>${esc(id)} · ${costMode?confirmedCost?'Costo unitario '+window.NAVARRO_COST_CHECKOUT_V1.exact(confirmedCost.precision):'Costo unitario por confirmar':'Precio unitario '+money(unitCents(id,prices)/100)}${!costMode&&imp>0?' · Importe solicitado: '+money(imp):''}</small><div class="cart-controls"><div class="quant"><button type="button" data-dec="${esc(id)}" aria-label="Restar una unidad">−</button><span>${formatearCantidad(num)}</span><button type="button" data-inc="${esc(id)}" aria-label="Sumar una unidad">+</button></div>${canEdit?`<button type="button" data-price-edit="${esc(id)}">✎ Precio</button>`:""}<button type="button" data-qty-edit="${esc(id)}" aria-label="Escribir cantidad">Cantidad</button>${!costMode&&permiteImporte(id)?`<button type="button" data-importe-edit="${esc(id)}" aria-label="Ingresar importe total en pesos">✎ Importe</button>`:''}<button type="button" data-remove="${esc(id)}">Eliminar</button><span class="line-total">${costMode&&!confirmedCost?'Por confirmar':money(total)}</span></div></div>`;
+ if(isInactive(id))return `<div class="cart-line"><strong>${esc(cartName(id))}</strong><small>Producto inhabilitado. Quítalo para continuar.</small><div class="cart-controls"><button type="button" data-remove="${esc(id)}">Eliminar</button></div></div>`;
+ if(id==='00000')return `<div class="cart-line"><strong>${esc(cartName(id))}</strong><small>00 · Cantidad: 1</small><div class="cart-controls"><button type="button" data-varios-edit>✎ Importe</button><button type="button" data-remove="00000">Eliminar</button><span class="line-total">${costMode&&!confirmedCost?'Por confirmar':money(total)}</span></div></div>`;
+ return `<div class="cart-line"><strong>${esc(cartName(id))}</strong><small>${esc(id)} · ${costMode?confirmedCost?'Costo unitario '+window.NAVARRO_COST_CHECKOUT_V1.exact(confirmedCost.precision):'Costo unitario por confirmar':'Precio unitario '+money(unitCents(id,prices)/100)}${!costMode&&imp>0?' · Importe solicitado: '+money(imp):''}</small><div class="cart-controls"><div class="quant"><button type="button" data-dec="${esc(id)}" aria-label="Restar una unidad">−</button><span>${formatearCantidad(num)}</span><button type="button" data-inc="${esc(id)}" aria-label="Sumar una unidad">+</button></div>${canEdit?`<button type="button" data-price-edit="${esc(id)}">✎ Precio</button>`:""}<button type="button" data-qty-edit="${esc(id)}" aria-label="Escribir cantidad">Cantidad</button>${!costMode&&permiteImporte(id)?`<button type="button" data-importe-edit="${esc(id)}" aria-label="Ingresar importe total en pesos">✎ Importe</button>`:''}<button type="button" data-remove="${esc(id)}">Eliminar</button><span class="line-total">${costMode&&!confirmedCost?'Por confirmar':money(total)}</span></div></div>`;
  }).join(''):'<div class="empty-cart"><span style="font-size:50px">🛒</span><b>Tu carrito está vacío</b><p>Busca materiales y agrega lo que necesitas.</p></div>';
  q('#cart-total').textContent=cartTotalLabel();renderOrderPreview();q('#send-whatsapp').disabled=!entries.length;q('#clear-cart').hidden=!entries.length;
 }
@@ -965,7 +967,7 @@ function editarImporte(id,rawOverride){
  const p=dictionary.get(id);
  if(!Number.isFinite(p.price)||p.price<=0){window.alert('No es posible convertir importes porque este artículo no tiene precio base positivo.');return false;}
  const previo=cart[id]?lineAmount(id,cart[id],salePrices()):0;
- const mensaje='Importe TOTAL en pesos de '+p.name+'\nPrecio unitario: '+money(unitCents(id,salePrices())/100)+'\nLa cantidad se ajustará automáticamente.';
+ const mensaje='Importe TOTAL en pesos de '+cartName(id)+'\nPrecio unitario: '+money(unitCents(id,salePrices())/100)+'\nLa cantidad se ajustará automáticamente.';
  const entrada=rawOverride!==undefined?rawOverride:window.prompt(mensaje,previo?previo.toFixed(2):'');
  if(entrada===null)return false;
  const val=String(entrada).trim().replace(/\s/g,'').replace(/^\$/,'').replace(',','.');
@@ -987,7 +989,7 @@ function editarCantidad(id,stay=false){
  
  const p=dictionary.get(id);
  const actual=formatearCantidad(cart[id]||1);
- const entrada=window.prompt('Cantidad de '+p.name+(permiteFraccion(id)?' (ejemplos: 0.66, 0.12, 1.25):':' (solo unidades enteras):'),actual);
+ const entrada=window.prompt('Cantidad de '+cartName(id)+(permiteFraccion(id)?' (ejemplos: 0.66, 0.12, 1.25):':' (solo unidades enteras):'),actual);
  if(entrada===null)return false;
  const n=leerCantidad(entrada);
  if(n===null||(!permiteFraccion(id)&&!Number.isInteger(n))){window.alert(permiteFraccion(id)?'Cantidad inválida. Escribe entre 0.001 y 9999, con hasta 3 decimales.':'Este artículo se vende por unidad completa. Escribe una cantidad entera entre 1 y 9999.');return false;}
@@ -1114,7 +1116,7 @@ function openAmount(id,replace=false,onSuccess){
  const keypad=window.NAVARRO_TECLADO_V3079;
  if(!keypad){const ok=id==='00000'?agregarVarios(replace):editarImporte(id);if(ok)onSuccess?.();return ok}
  const initial=cart[id]&&(id!=='00000'||replace)?lineAmount(id,cart[id],salePrices()).toFixed(2):'';
- keypad.open({title:id==='00000'?(replace?'Nuevo importe total':'Importe a agregar'):'Importe total en pesos',name:p.name,initial,decimal:2,max:999999.99,apply:raw=>id==='00000'?agregarVarios(replace,raw):editarImporte(id,raw),onSuccess});
+ keypad.open({title:id==='00000'?(replace?'Nuevo importe total':'Importe a agregar'):'Importe total en pesos',name:cartName(id),initial,decimal:2,max:999999.99,apply:raw=>id==='00000'?agregarVarios(replace,raw):editarImporte(id,raw),onSuccess});
  return true;
 }
 function canBulk(id){const p=dictionary.get(id);return !!p&&!isInactive(id)&&Number.isFinite(p.price)&&p.price>0&&id!=='00000'&&!esClavo(id)&&!importeFinal(id);}
@@ -1333,6 +1335,7 @@ window.NAVARRO_ALTAS_CONSULTA_V3082=Object.freeze({
   return out.sort((a,b)=>Number(b.exact)-Number(a.exact)||a.name.length-b.name.length||a.name.localeCompare(b.name,'es')).slice(0,8);
  }
 });
+window.NAVARRO_NOMBRE_VISIBLE_V3343=id=>cartName(canonicalCode(id));
 window.NAVARRO_PRECIOS_CATALOGO=Object.freeze({
  get:id=>{const p=dictionary.get(canonicalCode(id));return p?{id:p.id,name:p.name,cents:Math.round(p.price*100)}:null},
  apply(rows){

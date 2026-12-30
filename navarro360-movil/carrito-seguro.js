@@ -29,7 +29,7 @@ const validQty=n=>Number.isFinite(n)&&n>0&&n<=MAX;
 const roundQty=n=>Math.round((n+Number.EPSILON)*1000000)/1000000;
 let nav70NameRef=null,nav70NameIndex=null;
 const nameFor=id=>{
- const actual=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);if(actual?.name)return actual.name;
+ const actual=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);if(actual?.name)return window.NAVARRO_NOMBRE_VISIBLE_V3343?.(id)||actual.name;
  const data=Array.isArray(window.NAVARRO_DB)?window.NAVARRO_DB:[];
  if(nav70NameRef!==data){
   nav70NameRef=data;
@@ -212,15 +212,16 @@ function insertCartButtons(){
   if(!validId(id))continue;
   if(!line.querySelector('[data-nav-remove]')){
    const name=line.querySelector('strong')?.textContent?.trim()||'producto';
-   const b=document.createElement('button');
-   b.type='button';b.className='nav-cart-remove';b.dataset.navRemove=id;
+   const original=line.querySelector('button[data-remove]');
+   const b=original||document.createElement('button');
+   b.type='button';b.classList.add('nav-cart-remove');b.dataset.navRemove=id;
    b.title='Eliminar producto completo';
    b.setAttribute('aria-label','Eliminar todas las unidades de '+name);
    b.textContent='×';line.appendChild(b);
   }
   if(!line.querySelector('[data-nav-edit]')){
-   const b=document.createElement('button');
-   b.type='button';b.className='nav-cart-edit';b.dataset.navEdit=id;
+   const b=line.querySelector('button[data-qty-edit]')||document.createElement('button');
+   b.type='button';b.classList.add('nav-cart-edit');b.dataset.navEdit=id;
    b.textContent='✎ Cantidad';b.title='Escribir cantidad exacta';
    b.setAttribute('aria-label','Editar cantidad total de '+id);
    const controls=line.querySelector('.cart-controls')||line;
