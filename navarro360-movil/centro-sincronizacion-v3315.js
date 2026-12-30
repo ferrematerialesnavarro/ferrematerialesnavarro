@@ -63,6 +63,8 @@ function issueCount(data){return n(data,'revision')+n(data,'cierres')+n(data,'il
 function readConnection(){
  const transport=window.NAVARRO_PUENTE_TRANSPORTE_V3104?.estado?.();
  if(transport?.confirmado===true)return {tone:'good',text:transport.modo==='local'?'Windows confirmado por red local.':'Conexión con Windows confirmada.'};
+ const lan=window.NAVARRO_INVENTARIO_LAN_V3346?.estado?.();
+ if(lan?.activo===true)return {tone:'amber',text:'Inventario consultado por red local ('+lan.filas+' productos con registro). Las ventas y ajustes requieren confirmación por Internet.'};
  if(navigator.onLine===false)return {tone:'amber',text:'Sin Internet ni conexión confirmada con Windows. Se conservan los registros locales.'};
  return {tone:'amber',text:'Windows no confirmado. Los registros guardados aquí siguen pendientes de sus acuses.'};
 }
@@ -77,7 +79,7 @@ function render(force=false){
   lastBox=null;lastSig='';return;
  }
  const changedBox=box!==lastBox;
- if(changedBox){opened=false;body.hidden=true;summary.setAttribute('aria-expanded','false');other.open=false}
+ if(changedBox){opened=false;body.hidden=true;summary.setAttribute('aria-expanded','false');other.open=false;$('nv3346-lan-result')?.replaceChildren()}
  lastBox=box;root.hidden=false;
  const records=descriptors.map(d=>normalize(safeRead(d.api()))),state=readConnection();
  const visible=records.map((x,i)=>i!==4||!!x);
@@ -127,12 +129,22 @@ function init(){
  othersList=el('ul');other.append(otherTitle,otherText,othersList);
  refresh=el('button','','Actualizar conteos');refresh.id='nv3315-sync-refresh';refresh.type='button';refresh.onclick=()=>render(true);
  foot=el('p');foot.id='nv3315-sync-foot';
- body.append(connection,grid,other,refresh,foot);root.append(summary,body);
+ const lanButton=el('button','','Comprobar red local');lanButton.type='button';lanButton.id='nv3346-lan-check';
+ const lanResult=el('p','','');lanResult.id='nv3346-lan-result';lanResult.setAttribute('role','status');
+ lanButton.onclick=async()=>{
+  const box=myBox(),api=window.NAVARRO_INVENTARIO_LAN_V3346;
+  if(!box||!api||lanButton.disabled)return;
+  lanButton.disabled=true;lanResult.textContent='Consultando inventario de Windows por Wi-Fi (solo lectura)…';
+  try{const x=await api.diagnosticar();if(myBox()!==box){lanResult.textContent='';return}
+   lanResult.textContent=x?.ok?'✓ Lectura local comprobada: '+x.filas+' productos con registro. No se modificó inventario ni se activaron ventas por LAN.':x?.ocupado?'Consulta en curso; espera unos segundos.':'No se confirmó la lectura local. Revisa Wi-Fi y permiso de red local del navegador.';
+  }catch{lanResult.textContent='No se confirmó lectura local.'}finally{lanButton.disabled=false}
+ };
+ body.append(connection,lanButton,lanResult,grid,other,refresh,foot);root.append(summary,body);
  summary.onclick=()=>{if(!myBox())return;opened=!opened;body.hidden=!opened;summary.setAttribute('aria-expanded',String(opened));render(true)};
  ($('nv3106-diagnostico')||$('filters')||document.body.firstElementChild)?.after(root);
  render(true);
  // Pure in-memory/locally persisted reads only. Poll while the page is visible; no transport, retries or writes.
- for(const event of ['navarro:puente-estado','navarro:ventas-locales-cambio','navarro:altas-locales-v3310','navarro:fotos-compartidas-v3141','navarro:stock-refresh','storage','pageshow','online','offline'])window.addEventListener(event,()=>render());
+ for(const event of ['navarro:puente-estado','navarro:ventas-locales-cambio','navarro:altas-locales-v3310','navarro:fotos-compartidas-v3141','navarro:stock-refresh','navarro:lan-stock-lectura','storage','pageshow','online','offline'])window.addEventListener(event,()=>render());
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)render(true)});
  setInterval(()=>{if(!document.hidden)render()},2200);
 }

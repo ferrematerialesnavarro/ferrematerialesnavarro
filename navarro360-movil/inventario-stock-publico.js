@@ -204,7 +204,10 @@
    const editable=eligible&&el.dataset.inventoryCode!=='00000'&&el.dataset.inventoryCode!=='7777000010';
    if(editable){if(el.dataset.nv3136Editable!=='1'||el.getAttribute('aria-label')!=='Ajustar existencia del producto '+el.dataset.inventoryCode){el.dataset.nv3136Editable='1';el.setAttribute('role','button');el.tabIndex=0;el.title='Toca para ajustar existencia';el.setAttribute('aria-label','Ajustar existencia del producto '+el.dataset.inventoryCode)}}
    else if(el.dataset.nv3136Editable){delete el.dataset.nv3136Editable;el.removeAttribute('role');el.removeAttribute('tabindex');el.removeAttribute('title');el.removeAttribute('aria-label')}
-   const p=read(el.dataset.inventoryCode);
+   const lan=eligible?window.NAVARRO_INVENTARIO_LAN_V3346?.leer?.(el.dataset.inventoryCode):null;
+   // Lectura de la ficha únicamente; el lector de referencias CAS y los ajustes siguen intactos.
+   const original=read(el.dataset.inventoryCode);
+   const p=lan?{...original,stock:lan.stock,negative:lan.negative,at:lan.at,confirmed:false,source:'windows-lan-lectura'}:original;
    const localQty=Number(pending[el.dataset.inventoryCode]||0);
    const estimated=p.stock!==null&&localQty>0&&(navigator.onLine===false||transport?.estado==='sin-respuesta'||!transport?.confirmado);
    // Display only: the private reference used by the CAS stock adjustment remains unchanged.
@@ -212,9 +215,9 @@
    const value=shown===null?'Por confirmar':nv3322StockNumber.format(shown);
    const date=p.stock===null?'':p.at&&Number.isFinite(Date.parse(p.at))?nv3322StockDate.format(new Date(p.at)):STOCK_DATE;
    let draft=null;try{draft=eligible?getDraft(el.dataset.inventoryCode):null}catch{}
-   const label=draft?(estimated?'Disponible estimado · ajuste local pendiente':'Existencia registrada · ajuste local pendiente'):p.stock===null?'Existencia':estimated?'Disponible estimado en esta caja':localQty>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
+   const label=lan?(estimated?'Disponible estimado aquí · red local':'Windows por red local · solo consulta')+(draft?' · ajuste pendiente':''):draft?(estimated?'Disponible estimado · ajuste local pendiente':'Existencia registrada · ajuste local pendiente'):p.stock===null?'Existencia':estimated?'Disponible estimado en esta caja':localQty>0?'Existencia registrada (provisional)':p.confirmed?'Disponible':'Última existencia registrada';
    const state=draft||p.stock===null||!p.confirmed||p.negative||Number(pending[el.dataset.inventoryCode]||0)>0?'verify':p.stock===0?'empty':'available';
-   const detail=date+(draft?' · '+({set:'Total físico',add:'Entrada',subtract:'Salida'}[draft.mode])+' '+stockFmt(draft.qty)+' guardado en este teléfono'+(draftPreview(draft)!==null?' · estimado: '+stockFmt(draftPreview(draft)):''):'')+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows'+(estimated?' · base registrada: '+stockFmt(p.stock):''):'');
+   const detail=date+(lan?' · Consulta local '+new Date(lan.consultedAt).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'})+'; no incluye ventas pendientes de otras cajas.':'')+(draft?' · '+({set:'Total físico',add:'Entrada',subtract:'Salida'}[draft.mode])+' '+stockFmt(draft.qty)+' guardado en este teléfono'+(draftPreview(draft)!==null?' · estimado: '+stockFmt(draftPreview(draft)):''):'')+(p.negative?' · verificar':'')+(localQty>0?' · '+localQty.toLocaleString('es-MX',{maximumFractionDigits:3})+' vendidas aquí, pendientes de recepción en Windows'+(estimated?' · base registrada: '+stockFmt(p.stock):''):'');
    const signature=JSON.stringify([label,value,detail,state]);
    if(el.dataset.nvStockSignature===signature&&el.querySelector('.nv-stock-quantity'))return;
    const heading=document.createElement('span');heading.className='nv-stock-heading';heading.textContent=label+':';
@@ -555,6 +558,7 @@
   if(changed)schedulePaint();
  }).observe(products,{childList:true,subtree:true});
  window.addEventListener('navarro:visual-products',schedulePaint);
+ window.addEventListener('navarro:lan-stock-lectura',schedulePaint);
  window.addEventListener('storage',e=>{if(!e.key||e.key===PAIR_KEY||e.key===DEVICE_KEY)schedulePaint()});
  // Consultas automáticas espaciadas; los ajustes y recepciones siguen consultando sin esperar.
  let nextPublic=0,nextPrivate=0,publicDelay=60000,privateDelay=60000,autoPublic=false,autoPrivate=false;
