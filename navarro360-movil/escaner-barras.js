@@ -21,17 +21,32 @@ const isiPhone=()=>/iPhone|iPod/i.test(navigator.userAgent);
 const IP_KEY='navarro-iphone-piloto-v3327',IP_OFF_KEY='navarro-iphone-clasico-v3328',IP_CODE='746219';
 let ipHold=false,ipProduct=null,ipAdjusting=false,ipTaps=0,ipTapAt=0,ipNotice='';
 function ipDevice(){try{return JSON.parse(localStorage.getItem('navarro-inventario-device-v22')||'null')?.deviceId||'local-iphone'}catch{return 'local-iphone'}}
-function ipPabloLinked(){
- if(!isiPhone())return false;
+function advancedLinked(){
  try{
   const read=k=>JSON.parse(localStorage.getItem(k)||'null'),device=read('navarro-inventario-device-v22'),done=read('navarro-v3070-caja-confirmada'),sales=read('navarro-ventas-equipo'),pair=read('navarro360_print_bridge_pair_v1');
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,token=v=>typeof v==='string'&&/^[a-f0-9]{64}$/i.test(v);
-  return localStorage.getItem('navarro360_codigo_caja_v1')==='PABLO'&&sales?.caja==='PABLO'&&uuid.test(device?.deviceId||'')&&token(device?.deviceToken)&&token(sales?.token)&&token(pair?.token)&&typeof pair?.url==='string'&&pair.url===sales.url&&(!done||(done.box==='PABLO'&&done.deviceId===device.deviceId&&done.url===pair.url));
+  const box=localStorage.getItem('navarro360_codigo_caja_v1');
+  const confirmed=done&&done.box===box&&done.deviceId===device?.deviceId&&done.url===pair?.url;
+  // Una caja nueva podrá recibir la mejora si el enlace local confirmado coincide.
+  // Sin comprobante de vínculo, aceptar únicamente los perfiles históricos válidos.
+  const linkedBox=typeof box==='string'&&/^[A-Z0-9][A-Z0-9 _-]{1,49}$/.test(box)&&!['INVITADO','VISITANTE','ADMIN','ADMINISTRADOR'].includes(box)&&(confirmed||(!done&&['COMPUTADORA','PABLO','DIANA','GOLI','CARLOS'].includes(box)));
+  return !!(linkedBox&&sales?.caja===box&&uuid.test(device?.deviceId||'')&&token(device?.deviceToken)&&token(sales?.token)&&token(pair?.token)&&typeof pair?.url==='string'&&pair.url===sales.url);
  }catch{return false}
 }
+function ipPabloLinked(){return isiPhone()&&localStorage.getItem('navarro360_codigo_caja_v1')==='PABLO'&&advancedLinked()}
 function ipEnabled(){if(!isiPhone())return false;try{const id=ipDevice();if(localStorage.getItem(IP_OFF_KEY)===id)return false;return ipPabloLinked()||localStorage.getItem(IP_KEY)===id}catch{return false}}
 function ipSet(on){if(!isiPhone())return false;try{const id=ipDevice();if(on){localStorage.setItem(IP_KEY,id);localStorage.removeItem(IP_OFF_KEY)}else{localStorage.removeItem(IP_KEY);localStorage.setItem(IP_OFF_KEY,id)}return on?ipEnabled():!ipEnabled()}catch{return false}}
 function ipMode(){return ipEnabled()&&!inventoryMode&&!faltantesInput}
+// V3342: misma lectura flexible para cajas vinculadas; conservar la hoja exclusiva del piloto.
+// No habilita privilegios, permisos de cámara ni acciones comerciales. El lector HID no cambia.
+// Si una cámara no admite las capacidades avanzadas, los motores primario/alternativo siguen activos.
+function advancedCamera(){
+ if(inventoryMode||faltantesInput||!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)return false;
+ if(ipMode())return true;
+ if(isiPhone())try{if(localStorage.getItem(IP_OFF_KEY)===ipDevice())return false}catch{return false}
+ return advancedLinked();
+}
+function phoneCamera(){return isiPhone()||advancedCamera()}
 function ipLink(){if(!isiPhone())return;try{const u=new URL(location.href),v=u.searchParams.get('nvip14');if(v!==IP_CODE&&v!=='off')return;if(ipSet(v===IP_CODE))ipNotice=v==='off'?'Escáner clásico restaurado.':'Escáner iPhone activado únicamente aquí.';u.searchParams.delete('nvip14');history.replaceState(history.state,'',u.pathname+u.search+u.hash)}catch{}}
 
 // Localizador visual de franjas, independiente del decodificador de datos.
@@ -213,7 +228,7 @@ function ipFlexEAN(rgba,w,h,box){
 let ipFastCandidate='',ipFastAt=0,ipFastFrame=NaN,ipFastReadCanvas=null,ipFastReadCtx=null;
 function ipFastReset(){ipFastCandidate='';ipFastAt=0;ipFastFrame=NaN}
 function ipFastRead(video,data,w,h,box){
- if(!ipMode()||closed||busy||opening||ipHold||photoBusy||photoPicking||!video||!Number.isFinite(video.currentTime)||video.currentTime===ipFastFrame)return;
+ if(!advancedCamera()||closed||busy||opening||ipHold||photoBusy||photoPicking||!video||!Number.isFinite(video.currentTime)||video.currentTime===ipFastFrame)return;
  const now=Date.now(),frame=video.currentTime;ipFastFrame=frame;
  let code=ipFastEAN(data,w,h,box),flexFrame=null;
  if(!code&&box.score>=600){
@@ -264,7 +279,7 @@ function ipLayer(){
  return layer;
 }
 function ipDraw(){
- if(!ipMode()||!overlay)return;
+ if(!advancedCamera()||!overlay)return;
  const prior=overlay.querySelector('#nv-ip-localizer');
  if(!ipCandidate||(!ipHold&&Date.now()-ipCandidateAt>550)){if(prior)prior.style.display='none';return}
  const layer=ipLayer();if(!layer)return;
@@ -280,7 +295,7 @@ function ipSample(){
   const ratio=Math.min(1,400/video.videoWidth,520/video.videoHeight),w=Math.max(80,Math.round(video.videoWidth*ratio)),h=Math.max(60,Math.round(video.videoHeight*ratio));
   if(ipCanvas.width!==w)ipCanvas.width=w;if(ipCanvas.height!==h)ipCanvas.height=h;
   ipCtx.drawImage(video,0,0,w,h);const pixels=ipCtx.getImageData(0,0,w,h).data,box=ipLocatePixels(pixels,w,h);
-  if(box&&box.score>=450){ipCandidate=box;ipCandidateAt=Date.now()}
+  if(box&&box.score>=450){ipCandidate=box;ipCandidateAt=Date.now();if(!ipHold&&ipVisualState==='confirm'&&Date.now()>=nextAllowedAt)ipVisualState='';}
   else if(Date.now()-ipCandidateAt>350)ipCandidate=null;
   ipDraw();
   if(box&&box.score>=450)ipFastRead(video,pixels,w,h,box);
@@ -291,24 +306,25 @@ function ipStopTrack(){
  const layer=overlay?.querySelector('#nv-ip-localizer');if(layer)layer.remove();
 }
 function ipStartTrack(token){
- ipStopTrack();if(!ipMode())return;const epoch=ipTrackEpoch;
+ ipStopTrack();if(!advancedCamera())return;const epoch=ipTrackEpoch;
  const frame=()=>{
-  if(epoch!==ipTrackEpoch||closed||token!==session||!ipMode())return;
+  if(epoch!==ipTrackEpoch||closed||token!==session||!advancedCamera())return;
   if(!opening&&!busy&&!ipHold&&!photoBusy&&!photoPicking&&!pendingAlta&&!document.hidden)ipSample();
-  ipTrackTimer=setTimeout(frame,document.hidden||ipHold?250:ipCandidate?90:120);
+  const modest=!isiPhone()&&Number.isFinite(navigator.hardwareConcurrency)&&navigator.hardwareConcurrency<=4;
+  ipTrackTimer=setTimeout(frame,document.hidden||ipHold?250:modest?(ipCandidate?125:170):ipCandidate?90:120);
  };
  ipTrackTimer=setTimeout(frame,90);
 }
 function ipSearching(on){if(!ipMode()||!overlay)return;const el=overlay.querySelector('#nv-ip-searching');if(el)el.hidden=!on}
 function ipGuide(state=''){
- if(!ipMode()||!overlay)return;
+ if(!advancedCamera()||!overlay)return;
  ipVisualState=state;ipSearching(state==='detect');
  if(!state){ipCandidate=null;ipCandidateAt=0}
  if(state==='detect'&&(!ipCandidate||Date.now()-ipCandidateAt>500))ipSample();
  ipDraw();
 }
 function ipCrop(w,h){
- const b=ipCandidate;if(!ipMode()||!b||Date.now()-ipCandidateAt>550)return null;
+ const b=ipCandidate;if(!advancedCamera()||!b||Date.now()-ipCandidateAt>550)return null;
  const px=Math.max(.028,b.w*(b.flex?.42:.25)),py=Math.max(.035,b.h*(b.flex?.7:.45));
  const left=Math.max(0,(b.x-px)*w),top=Math.max(0,(b.y-py)*h),right=Math.min(w,(b.x+b.w+px)*w),bottom=Math.min(h,(b.y+b.h+py)*h);
  return right-left>=60&&bottom-top>=45?{x:left,y:top,w:right-left,h:bottom-top}:null;
@@ -360,7 +376,12 @@ function ipSetup(){
  const opt=document.createElement('button');opt.type='button';opt.id='nv-ip-classic';opt.textContent='Escáner clásico';opt.addEventListener('click',async()=>{if(ipAdjusting||busy||!confirm('¿Usar el lector clásico en este iPhone?'))return;if(ipSet(false)){await close();alert('Escáner clásico restaurado. Abre Escanear nuevamente.')}});panel.querySelector('.nav-scan-tools').appendChild(opt);
 }
 function ipQrbox(w,h){const width=Math.floor(w*.84),height=Math.floor(Math.min(width,h*.72));const host=overlay?.querySelector('#nav-scan-camera');if(host){host.style.setProperty('--ip-guide-x',((w-width)/2/w*100)+'%');host.style.setProperty('--ip-guide-y',((h-height)/2/h*100)+'%');host.style.setProperty('--ip-guide-h',(height/h*100)+'%')}return {width,height}}
-function ipOptions(options){return ipMode()?{...options,fps:16,disableFlip:false,qrbox:ipQrbox}:options}
+function ipOptions(options){
+ if(!advancedCamera())return options;
+ // En equipos modestos conserva la carga del motor primario; lectura flexible sigue.
+ const modest=Number.isFinite(navigator.hardwareConcurrency)&&navigator.hardwareConcurrency<=4;
+ return {...options,fps:modest&&!isiPhone()?12:16,disableFlip:false,qrbox:ipQrbox};
+}
 ipLink();
 
 let assistTimer=0,assistManual=false,assistDone=false,assistRead=false,tapFocusAt=0;
@@ -379,7 +400,7 @@ function scheduleAutoAssist(track){
   if(!activeSession(token)||track!==activeTrack||assistRead||assistManual||assistDone||scanRevision!==rev||busy||opening||photoBusy||photoPicking||pendingAlta||countSelection||document.hidden)return;
   assistDone=true;
   const caps=zoomCaps?.zoom,settings=track.getSettings?.()||{};
-  if(!ipMode()&&caps&&Number.isFinite(settings.zoom)&&settings.zoom<1.45&&caps.max>=1.5&&!secondaryLens.test(track.label||'')){
+  if(!advancedCamera()&&caps&&Number.isFinite(settings.zoom)&&settings.zoom<1.45&&caps.max>=1.5&&!secondaryLens.test(track.label||'')){
    const target=zoomTarget(caps,1.55);
    try{if(target!==null&&await applyControl(track,{zoom:target},()=>!assistManual&&!assistRead&&scanRevision===rev&&!busy&&!photoPicking&&!photoBusy&&!document.hidden)){
     const range=overlay?.querySelector('#nav-scan-zoom');
@@ -566,7 +587,7 @@ async function close(){
  if(closing||countWorking)return;
  if(countSelection&&countEl('qty')?.value.trim()&&!countSelection.persisted&&!confirm('¿Cerrar sin guardar la cantidad que estás capturando? Los conteos anteriores se conservan.'))return;
  countSelection=null;countLookup++;if(countEl('count'))countEl('count').hidden=true;overlay?.classList.remove('nv3153-capturing');
- ipReset();overlay?.classList.remove('nv-ip-pilot','nv-ip-detect','nv-ip-confirm');
+ ipReset();overlay?.classList.remove('nv-ip-pilot','nv-ip-advanced','nv-ip-detect','nv-ip-confirm');
  closing=true;closed=true;session++;opening=false;busy=false;photoPicking=false;clearTimeout(photoReturnTimer);clearAlta();ignoredAlta='';
  await stop();
  if(photoReader){try{await photoReader.clear()}catch(_){}photoReader=null;}
@@ -614,6 +635,7 @@ function confirmedAdd(p){
  if(navigator.vibrate)try{navigator.vibrate(60)}catch(_){}
  playSuccessSound();
  if(ipMode())ipShow(p);
+ else if(advancedCamera())ipGuide('confirm');
 }
 async function repeatLast(){
  if(continuousMode()||closed||busy||pendingAlta||!lastProduct)return;
@@ -672,7 +694,7 @@ async function decoded(value,source='camera'){
  if(continuousMode()){lastCode=p.code;scanRevision++;nextAllowedAt=Date.now()+MIN_BETWEEN_PRODUCTS_MS;selectCount(p);return;}
  var token=session;
  busy=true;lastCode=p.code;scanRevision++;nextAllowedAt=Date.now()+MIN_BETWEEN_PRODUCTS_MS;
- if(ipMode())ipGuide('detect');updateProgress();setStatus('Encontrado: '+p.name+'. Añadiendo una unidad…');
+ if(advancedCamera())ipGuide('detect');updateProgress();setStatus('Encontrado: '+p.name+'. Añadiendo una unidad…');
  var result;
  try{result=await addFound(p,token)}catch(e){result={ok:false,reason:'No se pudo confirmar el producto'};}
  if(closed||token!==session)return;
@@ -685,7 +707,7 @@ async function decoded(value,source='camera'){
    const input=overlay?.querySelector('#nav-scan-manual-code');
    if(input){input.value='';try{input.focus({preventScroll:true})}catch(_){input.focus()}}
   }
- }else{if(ipMode())ipGuide();setStatus(result.reason+'. Código: '+p.code+(inventoryMode?'. Revisa el conteo.':'. Comprueba el carrito.'),true);}
+ }else{if(advancedCamera())ipGuide();setStatus(result.reason+'. Código: '+p.code+(inventoryMode?'. Revisa el conteo.':'. Comprueba el carrito.'),true);}
  updateProgress();
 }
 function countQuantity(raw){
@@ -820,7 +842,7 @@ function setupCameraControls(){
     const settings=track.getSettings?.()||{};
     range.value=String(Math.min(caps.zoom.max,Math.max(caps.zoom.min,settings.zoom||caps.zoom.min)));
     // Solo en iPhone con zoom real expuesto; evita acercar físicamente el lente.
-    if(isiPhone()&&!ipMode()&&!assistManual&&!assistRead&&!secondaryLens.test(track.label||'')&&Number.isFinite(settings.zoom)&&settings.zoom<=1.05&&caps.zoom.min<=1&&caps.zoom.max>=1.25){const target=zoomTarget(caps.zoom,smallCode?1.5:1.25);if(target!==null)void applyControl(track,{zoom:target},()=>!assistManual&&!assistRead&&!photoPicking&&!photoBusy&&!document.hidden).then(ok=>{const actual=track.getSettings?.().zoom;if(ok&&track===activeTrack&&Number.isFinite(actual))range.value=String(actual)}).catch(()=>{});}
+    if(isiPhone()&&!advancedCamera()&&!assistManual&&!assistRead&&!secondaryLens.test(track.label||'')&&Number.isFinite(settings.zoom)&&settings.zoom<=1.05&&caps.zoom.min<=1&&caps.zoom.max>=1.25){const target=zoomTarget(caps.zoom,smallCode?1.5:1.25);if(target!==null)void applyControl(track,{zoom:target},()=>!assistManual&&!assistRead&&!photoPicking&&!photoBusy&&!document.hidden).then(ok=>{const actual=track.getSettings?.().zoom;if(ok&&track===activeTrack&&Number.isFinite(actual))range.value=String(actual)}).catch(()=>{});}
    }
   }
  }catch(_){}
@@ -856,7 +878,7 @@ async function toggleSmallCode(){
  if(!activeSession(token))return;await refocus(false);if(!activeSession(token))return;setStatus(smallCode?'Código pequeño: alinea las barras completas, sin acercar demasiado el iPhone.':'Modo normal. Escanea el siguiente código.');
 }
 async function recoverCamera(){
- if(!isiPhone()||closed||closing||busy||opening||photoBusy||photoPicking||pendingAlta||countSelection||document.hidden||cameraStarting)return;
+ if(!phoneCamera()||closed||closing||busy||opening||photoBusy||photoPicking||pendingAlta||countSelection||document.hidden||cameraStarting)return;
  const token=session,video=overlay?.querySelector('#nav-scan-camera video'),track=activeTrack;
  if(!track||track.readyState!=='live'){await restartCamera();return}
  if(video?.paused)try{await video.play()}catch{}
@@ -924,13 +946,13 @@ function cameraSnapshot(preferredPhase=null){
  const video=overlay?.querySelector('#nav-scan-camera video');
  if(!video||video.readyState<2||!video.videoWidth||!video.videoHeight)return '';
  const w=video.videoWidth,h=video.videoHeight,phase=preferredPhase??(++altFrames%3);
- const crop=isiPhone()?phase!==0:phase===0;
- const tight=isiPhone()&&phase===2;
+ const crop=phoneCamera()?phase!==0:phase===0;
+ const tight=phoneCamera()&&phase===2;
  let cw=crop?w*(tight?(smallCode?.58:.68):(smallCode?.76:.9)):w;
- let ch=crop?h*(isiPhone()?(tight?.38:.58):.78):h;
+ let ch=crop?h*(phoneCamera()?(tight?.38:.58):.78):h;
  let sx=(w-cw)/2,sy=(h-ch)/2;
- if(ipMode()&&phase!==0){const target=ipCrop(w,h);if(target){sx=target.x;sy=target.y;cw=target.w;ch=target.h}}
- const scale=Math.min(tight?1.35:1,(ipMode()?1200:isiPhone()?1600:1280)/cw);
+ if(advancedCamera()&&phase!==0){const target=ipCrop(w,h);if(target){sx=target.x;sy=target.y;cw=target.w;ch=target.h}}
+ const scale=Math.min(tight?1.35:1,(advancedCamera()?1200:isiPhone()?1600:1280)/cw);
  const canvas=snapshotCanvas||(snapshotCanvas=document.createElement('canvas'));
  canvas.width=Math.max(1,Math.round(cw*scale));canvas.height=Math.max(1,Math.round(ch*scale));
  const ctx=canvas.getContext('2d');if(!ctx)return '';
@@ -947,23 +969,23 @@ async function alternativeFrame(token,epoch){
  if(quaggaTimedOut){altState='en pausa por tiempo de lectura';showDiagnostic();return;}
  if(opening||busy||pendingAlta||countSelection||photoBusy||photoPicking||(ipMode()&&ipHold)||document.hidden||!reader||Date.now()-lastPrimaryKnown<1500){scheduleAlternative(token,epoch,700);return;}
  const revision=scanRevision;
- const retryPhase=isiPhone()&&altCandidate&&altConfirmations===1&&Date.now()-altCandidateAt<1500?altCandidatePhase:null;
+ const retryPhase=phoneCamera()&&altCandidate&&altConfirmations===1&&Date.now()-altCandidateAt<1500?altCandidatePhase:null;
  let fastConfirm=false;
  try{
   const frame=cameraSnapshot(retryPhase);
   if(frame){
-   if(isiPhone()&&altCandidate&&altConfirmations===1&&frame.time===altCandidateFrame){
+   if(phoneCamera()&&altCandidate&&altConfirmations===1&&frame.time===altCandidateFrame){
     if(Date.now()-altCandidateAt<1500){scheduleAlternative(token,epoch,160);return;}
     altCandidate='';altConfirmations=0;
    }
-   const code=await decodeAlternative(frame.src,ipMode()?1200:isiPhone()?1600:1200,frame.dense);
+   const code=await decodeAlternative(frame.src,advancedCamera()?1200:isiPhone()?1600:1200,frame.dense);
    if(closed||token!==session||epoch!==altEpoch)return;
    if(revision!==scanRevision||countSelection||photoBusy||photoPicking||Date.now()-lastPrimaryKnown<1500){altCandidate='';altConfirmations=0;scheduleAlternative(token,epoch,700);return;}
    if(code){
     altHits++;showDiagnostic();
     const now=Date.now();
     if(code===altCandidate&&now-altCandidateAt<4000)altConfirmations++;
-    else if(retryPhase===null){altCandidate=code;altConfirmations=1;altCandidatePhase=frame.phase;altCandidateFrame=frame.time;fastConfirm=isiPhone();}
+    else if(retryPhase===null){altCandidate=code;altConfirmations=1;altCandidatePhase=frame.phase;altCandidateFrame=frame.time;fastConfirm=phoneCamera();}
     else{altCandidate='';altConfirmations=0;}
     altCandidateAt=now;
     // Aceptar solamente 2 lecturas coincidentes para evitar falsos positivos.
@@ -973,16 +995,16 @@ async function alternativeFrame(token,epoch){
   }
   altState='activo';showDiagnostic();
  }catch(_){altState='error de imagen';showDiagnostic();}
- scheduleAlternative(token,epoch,fastConfirm?(ipMode()?100:180):ipMode()?220:isiPhone()?580:800);
+ scheduleAlternative(token,epoch,fastConfirm?(advancedCamera()?100:180):advancedCamera()?220:isiPhone()?580:800);
 }
 async function startAlternative(token){
  const epoch=++altEpoch;
- await pause(ipMode()?100:isiPhone()?460:1100);
+ await pause(advancedCamera()?100:isiPhone()?460:1100);
  if(closed||token!==session||epoch!==altEpoch)return;
  try{
   await loadAlternative();
   if(closed||token!==session||epoch!==altEpoch)return;
-  altState='activo';showDiagnostic();scheduleAlternative(token,epoch,ipMode()?150:250);
+  altState='activo';showDiagnostic();scheduleAlternative(token,epoch,advancedCamera()?150:250);
  }catch(_){
   if(!closed&&token===session&&epoch===altEpoch){
    altState='no disponible (motor 1 y foto continúan)';showDiagnostic();
@@ -1055,10 +1077,10 @@ async function open(mode=false,target=null){
   faltantesInput=target;
  }
  inventoryMode=mode==='receipt'?'receipt':mode==='continuous'?'continuous':mode===true;
- ipReset();overlay.classList.toggle('nv-ip-pilot',ipMode());
+ ipReset();overlay.classList.toggle('nv-ip-pilot',ipMode());overlay.classList.toggle('nv-ip-advanced',advancedCamera());
  countSelection=null;countWorking=false;countLookup++;countConfirmed=0;countDrafts=0;countEl('count').hidden=true;overlay.classList.remove('nv3153-capturing');
  overlay.style.zIndex=inventoryMode?'2147483646':'';
- overlay.querySelector('.nav-scan-head strong').textContent=faltantesInput?'📷 Escanear para Faltantes':continuousMode()?'📷 INVENTARIO CONTINUO':inventoryMode==='receipt'?'📷 Recibir mercancía · Solo borrador':inventoryMode?'📷 Inventario físico · Solo conteo':ipMode()?'📷 Escáner iPhone · Piloto':'📷 Escáner rápido V3151';
+ overlay.querySelector('.nav-scan-head strong').textContent=faltantesInput?'📷 Escanear para Faltantes':continuousMode()?'📷 INVENTARIO CONTINUO':inventoryMode==='receipt'?'📷 Recibir mercancía · Solo borrador':inventoryMode?'📷 Inventario físico · Solo conteo':ipMode()?'📷 Escáner iPhone · Avanzado':advancedCamera()?'📷 Escáner avanzado':'📷 Escáner rápido V3151';
  overlay.querySelector('#nav-scan-manual button').textContent=faltantesInput||continuousMode()?'Buscar código':'Agregar y seguir';
  overlay.querySelector('.nav-scan-help').textContent=faltantesInput?'Escanea o escribe un código para buscar en Faltantes. No se agrega al carrito.':continuousMode()?'Escanea, captura el total físico, confirma en Windows o guarda borrador. Continúa sin cerrar la cámara.':inventoryMode==='receipt'?'Escanea para sumar unidades recibidas. Pulsa +1 para repetir el mismo código. No se actualiza el stock hasta confirmar.':inventoryMode?'Cada código distinto suma una unidad al borrador. Para repetir el mismo producto, pulsa +1. No se modifica el carrito ni las existencias.':'Si la cámara no reconoce las barras, usa una foto o escribe el código. Cada código válido suma una unidad. La cámara permanece abierta para el siguiente producto.';
  var token=++session;
@@ -1111,7 +1133,7 @@ async function startCamera(token,preserveStatus=false){
   }
   if(!activeSession(token)){await disposeReader(instance);return}
   setupCameraControls();showDiagnostic();ipStartTrack(token);void startAlternative(token);
-  if(!preserveStatus&&!countSelection)setStatus(ipMode()?'Centra las barras. El recuadro amarillo seguirá el código.':continuousMode()?'Escanea un producto para capturar su existencia física.':inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':isiPhone()?'Centra todas las barras a unos 15–25 cm. Si se ven borrosas, aléjate un poco.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
+  if(!preserveStatus&&!countSelection)setStatus(advancedCamera()?'Centra las barras. El recuadro amarillo seguirá el código.':continuousMode()?'Escanea un producto para capturar su existencia física.':inventoryMode==='receipt'?'Recepción activa. Solo borrador.':inventoryMode?'Conteo activo. Solo borrador.':isiPhone()?'Centra todas las barras a unos 15–25 cm. Si se ven borrosas, aléjate un poco.':'Escáner listo. Centra el código completo. +1 para repetir el mismo producto.');
  }catch(err){
   if(!activeSession(token)){await disposeReader(instance);return}
   const msg=String(err?.message||err||'');
@@ -1150,9 +1172,9 @@ function install(){
  style.textContent+=' #nv3153-count[hidden]{display:none!important}#nv3153-count{padding:12px;background:#f4faf6;border:1px solid #b7d9c8;border-radius:12px;color:#173c29;margin:8px 0}#nv3153-count strong{display:block;font-size:18px;overflow-wrap:anywhere}#nv3153-count p{font-size:14px;margin:8px 0}#nv3153-qty{display:block;box-sizing:border-box;width:100%;min-height:54px;font-size:26px;border:1px solid #a8cdb7;border-radius:9px;padding:8px 12px;margin:6px 0}#nv3153-count button{display:block;width:100%;min-height:46px;font:700 15px system-ui;border:1px solid #b7d9c8;border-radius:9px;margin:7px 0;background:white;color:#205e40}#nv3153-count button[hidden]{display:none!important}#nv3153-count button:disabled{opacity:.55}#nv3153-count #nv3153-confirm{background:#205e40;color:white;border:0}#nv3153-difference{font-weight:800;margin:7px 0}.nv3153-capturing #nav-scan-camera{max-height:96px;min-height:0}.nv3153-capturing #nav-scan-camera video{min-height:0;max-height:96px}.nv3153-capturing .nav-scan-pro-tools,.nv3153-capturing .nav-scan-tools,.nv3153-capturing #nav-scan-manual,.nv3153-capturing .nav-scan-help{display:none!important}';
  style.textContent+=' #nv3218-scan-layer{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:hidden}#nv3218-scan-layer::backdrop{background:transparent}';
  if(isiPhone())style.textContent+="#nv-ip-sheet[hidden],#nv-ip-classic{display:none!important}\n#nav-scan-overlay.nv-ip-pilot{padding:0;align-items:stretch;background:#102b36}\n.nv-ip-pilot .nav-scan-panel{width:100%;max-width:none;max-height:none;height:100dvh;position:relative;display:flex;flex-direction:column;background:#102b36;color:white;border-radius:0;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));overflow-y:auto;gap:4px}\n.nv-ip-pilot .nav-scan-head{color:white;margin:0;min-height:54px}.nv-ip-pilot .nav-scan-head strong{font-size:20px}.nv-ip-pilot .nav-scan-head p,.nv-ip-pilot .nav-scan-help{color:#dcece6}\n.nv-ip-pilot #nav-scan-camera{width:100%;flex:0 0 auto;border-radius:0;overflow:hidden;margin:auto 0;min-height:180px;background:#071d25}\n.nv-ip-pilot #nav-scan-camera video{width:100%;height:auto;min-height:0;display:block;object-fit:contain}\n.nv-ip-pilot #nav-scan-camera:after{left:8%;right:8%;top:22.5%;height:55%;border:3px solid white;border-radius:10px;z-index:5;box-shadow:0 0 0 2px #0003}\n.nv-ip-pilot.nv-ip-detect #nav-scan-camera:after{border-color:#ffd866}.nv-ip-pilot.nv-ip-confirm #nav-scan-camera:after{border-color:#66e2a1}\n.nv-ip-pilot #nav-scan-status{color:#fff;font-size:16px;margin:8px 0}.nv-ip-pilot #nav-scan-status.error{color:#ffd0cd}.nv-ip-pilot #nav-scan-summary{background:#1e5946;border:0;color:white;margin:2px 0;padding:8px}\n.nv-ip-pilot #nav-scan-repeat{display:none!important}.nv-ip-pilot #nv-ip-classic{display:block!important;background:#edf3f0;color:#12352d}.nv-ip-pilot .nav-scan-tools{flex-wrap:wrap;margin:3px 0}.nv-ip-pilot .nav-scan-pro-tools{margin:3px 0}.nv-ip-pilot .nav-scan-pro-tools label{color:white}\n#nv-ip-sheet{position:fixed;left:0;right:0;bottom:0;background:white;color:#153d34;border-radius:24px 24px 0 0;padding:16px 16px max(18px,env(safe-area-inset-bottom));z-index:12;box-shadow:0 -12px 40px #0007}\n.nv-ip-sheet-head{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:17px}\n#nv-ip-cart{border:0;background:#eef5f3;color:#175b43;padding:11px;border-radius:10px;font-weight:800}\n.nv-ip-item{display:grid;grid-template-columns:90px minmax(0,1fr);gap:12px;align-items:center;margin:14px 0}\n#nv-ip-photo{width:90px;height:90px;display:grid;place-items:center;overflow:hidden;border-radius:9px;background:#f1f5f2;font-size:35px}\n#nv-ip-photo img{width:100%;height:100%;object-fit:contain}#nv-ip-photo .product-sprite{transform:scale(.68);transform-origin:center}\n#nv-ip-name,#nv-ip-price,#nv-ip-code{display:block;overflow-wrap:anywhere}#nv-ip-name{font-size:19px}#nv-ip-code{font-size:12px;color:#668179;margin:4px 0}#nv-ip-price{font-size:18px}\n.nv-ip-quantity{display:flex;align-items:center;gap:14px;margin-top:7px;font-weight:800}.nv-ip-quantity button{width:43px;height:43px;border:1px solid #bdd4c6;background:#edf4ef;border-radius:10px;font-size:25px;color:#154639}.nv-ip-quantity button:disabled{opacity:.4}\n#nv-ip-continue{width:100%;min-height:54px;border:0;border-radius:14px;background:#176442;color:white;font-weight:850;font-size:17px}\n";
- if(isiPhone())style.textContent+="\n.nv-ip-pilot #nav-scan-camera:after{left:var(--ip-guide-x,8%);right:var(--ip-guide-x,8%);top:var(--ip-guide-y,22.5%);height:var(--ip-guide-h,55%);border:2px solid #fff;box-shadow:none;border-radius:9px}\n#nv-ip-localizer{position:absolute;display:none;z-index:8;pointer-events:none;overflow:visible}\n#nv-ip-localizer path{filter:drop-shadow(0 1px 2px #000c)}\n#nv-ip-searching[hidden]{display:none!important}\n#nv-ip-searching{position:fixed;z-index:10;left:50%;top:45%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:12px;white-space:nowrap;background:#fff;color:#123e34;font-weight:800;font-size:16px;border-radius:16px;padding:14px 18px;box-shadow:0 3px 24px #0008}\n#nv-ip-searching span{width:22px;height:22px;border:3px solid #bbd5c8;border-top-color:#176442;border-radius:50%;animation:nvIpWait .8s linear infinite}\n@keyframes nvIpWait{to{transform:rotate(360deg)}}\n";
+ style.textContent+="\n.nv-ip-advanced #nav-scan-camera:after{left:var(--ip-guide-x,8%);right:var(--ip-guide-x,8%);top:var(--ip-guide-y,22.5%);height:var(--ip-guide-h,55%);border:2px solid #fff;box-shadow:none;border-radius:9px}\n#nv-ip-localizer{position:absolute;display:none;z-index:8;pointer-events:none;overflow:visible}\n#nv-ip-localizer path{filter:drop-shadow(0 1px 2px #000c)}\n#nv-ip-searching[hidden]{display:none!important}\n#nv-ip-searching{position:fixed;z-index:10;left:50%;top:45%;transform:translate(-50%,-50%);display:flex;align-items:center;gap:12px;white-space:nowrap;background:#fff;color:#123e34;font-weight:800;font-size:16px;border-radius:16px;padding:14px 18px;box-shadow:0 3px 24px #0008}\n#nv-ip-searching span{width:22px;height:22px;border:3px solid #bbd5c8;border-top-color:#176442;border-radius:50%;animation:nvIpWait .8s linear infinite}\n@keyframes nvIpWait{to{transform:rotate(360deg)}}\n";
  document.head.appendChild(style);attach();
- if(ipEnabled()){if(ipNotice)toast(ipNotice);setTimeout(()=>{void loadLibrary().catch(()=>{});void loadAlternative().catch(()=>{})},700)}
+ if(ipEnabled()||advancedCamera()){if(ipNotice)toast(ipNotice);setTimeout(()=>{void loadLibrary().catch(()=>{});void loadAlternative().catch(()=>{})},700)}
  // Solo buscar barras nuevas: las mutaciones de fichas, totales y avisos no son entradas de escaneo.
  const selector='#search,#search-mobile,input[type="search"]';
  let attachPending=false;

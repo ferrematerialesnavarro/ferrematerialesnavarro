@@ -200,6 +200,8 @@ function navarroTeeQuery(raw){
   // Pega piso y pega azulejo son familias distintas; no se fusionan sus códigos.
   function commercialTerms(s){
     return s
+      // Variantes ortográficas inequívocas de una misma familia, incluso separadas.
+      .replace(/\bPI(?:C|K)A\s*PORT(?:E(?:S)?)?\b/g,'PICAPORTE')
       .replace(/\b(?:PEGA\s*(?:DE\s+|PARA\s+)?|PEGAMENTO\s+(?:DE\s+|PARA\s+)?|ADHESIVO\s+(?:DE\s+|PARA\s+)?)(?:AZULEJOS?|ZULEJOS?)\b/g,'PEGAZULEJO')
       .replace(/\bPEGAZULEJOS?\b/g,'PEGAZULEJO')
       .replace(/\b(?:PEGA\s*(?:DE\s+|PARA\s+)?|PEGAMENTO\s+(?:DE\s+|PARA\s+)?|ADHESIVO\s+(?:DE\s+|PARA\s+)?)(?:PISOS?)\b/g,'PEGAPISO')
@@ -251,7 +253,7 @@ function navarroTeeQuery(raw){
     return found;
   }
   // Corrección ortográfica contextual V3115: no aproximar códigos, medidas, siglas ni marcas.
-  const protectedTerms=new Set(['PVC','CPVC','PPR','PEX','ABS','HDPE','PEAD','POLIMEX','TRUPER','PRETUL','FOSET','FOSSET','HERMEX','VOLTECK','FIERO','KLINTEK','EXPERT','ULTRACRAFT','CEMEX','TOLTECA','CALIDRA','PERDURA','VIVIENDERO','CALI','NPT','PSI','AWG','MDF','MCA','ACERO','COBRE','LATON','GALVANIZADO']);
+  const protectedTerms=new Set(['PVC','CPVC','PPR','PEX','ABS','HDPE','PEAD','POLIMEX','TRUPER','PRETUL','FOSET','FOSSET','HERMEX','VOLTECK','FIERO','KLINTEK','EXPERT','ULTRACRAFT','CEMEX','DICA','URREA','COFLEX','SURTEK','FERMANY','BOSCH','DEWALT','MAKITA','IUSA','BTICINO','TOLTECA','CALIDRA','PERDURA','VIVIENDERO','CALI','NPT','PSI','AWG','MDF','MCA','ACERO','COBRE','LATON','GALVANIZADO']);
   const fuzzyCache=new Map(),fuzzyBuckets=new Map();
   const eligible=w=>/^[A-Z]{4,24}$/.test(w)&&!protectedTerms.has(w);
   for(const word of vocabulary){
@@ -308,7 +310,7 @@ function navarroTeeQuery(raw){
   // unidades, ángulos, tipo de conexión y familias inequívocas de producto.
   const mandatoryWords=new Set([...protectedTerms,...'HIDRAULICO SANITARIO CEDULA ROSCADO LISO MACHO HEMBRA CENTRO LATERAL INTERIOR EXTERIOR BLANCO NEGRO ROJO AMARILLO MORADO NARANJA AZUL VERDE GRIS CAFE ROSA TRANSPARENTE KILO KG G GR GRAMO L LT LITRO ML M METRO MT CM MM PZ PIEZA SACO BULTO TRAMO X CODO TEE COPLE TAPON TUBO VALVULA REDUCCION NIPLE ADAPTADOR CEMENTO ESMALTE PINTURA PEGAMENTO PEGAPISO PEGAZULEJO BROCA TORNILLO CLAVO VARILLA CABLE CONTACTO INTERRUPTOR'.split(' ')]);
   const filler=new Set('QUIERO NECESITO BUSCO BUSCAR TIENE TIENEN TIENES HAY PRECIO CUANTO CUESTA COSTO FAVOR PORFA PORFAVOR ALGUN ALGUNA ALGUNO ARTICULO PRODUCTO MATERIAL MOSTRAR DAME VENDEN DISPONIBLE EXTRA MAS'.split(' '));
-  const mustKeep=t=>mandatoryWords.has(t)||!/^[A-Z]+$/.test(t)||[...protectedTerms].some(w=>w!==t&&oneEdit(w,t));
+  const mustKeep=t=>mandatoryWords.has(t)||!/^[A-Z]+$/.test(t)||[...mandatoryWords].some(w=>w!==t&&oneEdit(w,t));
   function partialMatches(tk,groups,fresh,dictionary){
     if(tk.length<2||tk.length>12)return [];
     const required=tk.map((t,i)=>mustKeep(t)?i:-1).filter(i=>i>=0);
@@ -328,7 +330,7 @@ function navarroTeeQuery(raw){
       if(!anchors.length)return;
       // Con una sola palabra útil, aceptar ruido inequívoco o un término desconocido;
       // no convertir una búsqueda de dos productos distintos en una coincidencia arbitraria.
-      if(matched===1&&missed.some(i=>!filler.has(tk[i])&&groups[i].size>0))return;
+      if(matched===1&&missed.some(i=>!filler.has(tk[i])))return;
       if(matched<coverage)return;
       if(matched>coverage){coverage=matched;best.length=0;}
       best.push({...row,partialMissing:missed.map(i=>tk[i]),partialTokens:tk.filter((_,i)=>!missed.includes(i))});
@@ -541,6 +543,62 @@ function navarroTeeQuery(raw){
     if(cacheable)nav3296FreshCache={dictionary,revision,rows:fresh};
     return fresh;
   }
+  // Recuperación conservadora: unir/separar términos sólo si las palabras existen en el catálogo;
+  // admitir hasta dos correcciones de texto, conservando todos los números y atributos explícitos.
+  function recoverFlexible(tk,dictionary,fresh){
+    if(tk.length>10||tk.length===0||tk.some(t=>!t))return null;
+    const freshWords=new Set(fresh.flatMap(r=>r.tk));
+    const exists=w=>tokenIndex.has(w)||freshWords.has(w);
+    const strict=w=>mandatoryWords.has(w)||!eligible(w);
+    const politeness=new Set('QUIERO NECESITO BUSCO BUSCAR TIENE TIENEN TIENES HAY PRECIO CUANTO CUESTA COSTO FAVOR PORFA PORFAVOR ALGUN ALGUNA ALGUNO MOSTRAR DAME VENDEN DISPONIBLE'.split(' '));
+    const variants=[];
+    const add=(words,cost,description)=>{if(words.length&&words.some(x=>/^[A-Z]{3,}$/.test(x)&&!protectedTerms.has(x)&&!politeness.has(x)))variants.push({words,cost,description});};
+    const filtered=tk.filter(w=>!politeness.has(w));
+    if(filtered.length!==tk.length)add(filtered,1,'Sin palabras de solicitud');
+    for(let i=0;i<tk.length-1;i++){
+      const a=tk[i],b=tk[i+1];if(!/^[A-Z]{3,}$/.test(a)||!(/^[A-Z]{3,}$/.test(b))||protectedTerms.has(a)||protectedTerms.has(b))continue;
+      const joined=a+b;if(exists(joined))add([...tk.slice(0,i),joined,...tk.slice(i+2)],1,a+' '+b+' → '+joined);
+    }
+    for(let i=0;i<tk.length;i++){
+      const t=tk[i];if(strict(t)||exists(t))continue;
+      if(t.length>=6)for(let j=3;j<t.length-2;j++){
+       const a=t.slice(0,j),b=t.slice(j);
+       if(exists(a)&&exists(b)&&!protectedTerms.has(a)&&!protectedTerms.has(b))add([...tk.slice(0,i),a,b,...tk.slice(i+1)],1,t+' → '+a+' '+b);
+      }
+    }
+    // Do not substitute an existing word or a protected specification; prefixes are valid.
+    const rareTypo=t=>{const exact=(tokenIndex.get(t)?.size||0)+fresh.filter(r=>r.wordSet.has(t)).length;if(exact<1||exact>2)return false;return fuzzyWords(t).some(x=>(tokenIndex.get(x.word)?.size||0)>=Math.max(4,exact*4));};
+    const unknown=tk.map((t,i)=>!strict(t)&&((!exists(t)&&!findToken(t).size&&!fresh.some(r=>tokenMatches(r,t)))||rareTypo(t))?i:-1).filter(i=>i>=0);
+    if(unknown.length>0&&unknown.length<=2){
+      const knownIndices=tk.map((t,i)=>unknown.includes(i)?-1:i).filter(i=>i>=0);
+      const ctxRows=knownIndices.length?[...matching(knownIndices.map(i=>findToken(tk[i])),dictionary),...fresh.filter(r=>knownIndices.every(i=>tokenMatches(r,tk[i])))]:null;
+      const contextualWords=ctxRows?new Set(ctxRows.flatMap(r=>r.tk)):null;
+      const replacements=unknown.map(i=>{
+        const t=tk[i], found=new Set(fuzzyWords(t).map(x=>x.word));
+        for(const w of freshWords)if(eligible(w)&&oneEdit(t,w))found.add(w);
+        if(found.size===0&&t.length>=8){
+          // Two edits only for long words, same initial and close length; no broad wildcard.
+          for(let n=t.length-2;n<=t.length+2;n++)for(const w of fuzzyBuckets.get(n)||[])
+            if(w[0]===t[0]&&editDistance(t,w)===2){found.add(w);if(found.size>12)break;}
+        }
+        return [...found].filter(w=>!contextualWords||contextualWords.has(w)).slice(0,13).map(w=>({word:w,d:oneEdit(t,w)?1:2}));
+      });
+      if(replacements.every(r=>r.length>0&&r.length<=12)){
+        let beam=[{words:tk.slice(),cost:0,description:[]}];
+        for(let j=0;j<unknown.length;j++){const next=[];for(const v of beam)for(const x of replacements[j]){const w=v.words.slice();w[unknown[j]]=x.word;next.push({words:w,cost:v.cost+x.d,description:[...v.description,tk[unknown[j]]+' → '+x.word]});}beam=next.sort((a,b)=>a.cost-b.cost).slice(0,40);}
+        for(const v of beam)add(v.words,v.cost,v.description.join(' · '));
+      }
+    }
+    const hits=[];let best=Infinity;const seen=new Set();
+    for(const v of variants.sort((a,b)=>a.cost-b.cost)){
+      if(v.cost>best)break;const key=v.words.join(' ');if(seen.has(key))continue;seen.add(key);
+      const matchingRows=[...matching(v.words.map(findToken),dictionary),...fresh.filter(r=>v.words.every(w=>tokenMatches(r,w)))];
+      if(!matchingRows.length)continue;best=v.cost;hits.push({...v,rows:matchingRows});
+    }
+    if(hits.length===1)return hits[0];
+    if(hits.length>1)return {alternatives:hits.slice(0,6).map(v=>v.words.join(' '))};
+    return null;
+  }
   function searchByName(raw,dictionary,imgFor,revision) {
     lastCorrection='';lastAlternatives=[];lastPartial=false;
     const expandedQuery=navarroTeeQuery(raw);
@@ -596,6 +654,11 @@ function navarroTeeQuery(raw){
         }
       }
     }
+    if(!selected.length){
+      const recovered=recoverFlexible(tk,dictionary,fresh);
+      if(recovered?.rows){tk.splice(0,tk.length,...recovered.words);selected=recovered.rows;lastCorrection=recovered.description;lastAlternatives=[];}
+      else if(recovered?.alternatives?.length)lastAlternatives=recovered.alternatives;
+    }
     // Alternativa comercial explícita: misma marca y demás especificaciones, nunca otra medida.
     // Solo se ofrecen adhesivos relacionados si la consulta identifica una sola familia y una marca conocida.
     const relatedFamily=tk.includes('PEGAZULEJO')&&!tk.includes('PEGAPISO')?'PEGAPISO':tk.includes('PEGAPISO')&&!tk.includes('PEGAZULEJO')?'PEGAZULEJO':'';
@@ -605,7 +668,7 @@ function navarroTeeQuery(raw){
       const ids=new Set(selected.map(row=>row.id));
       selected.push(...related.filter(row=>!ids.has(row.id)).map(row=>({...row,relatedFamily,relatedTokens:alternate})));
     }
-    if(!selected.length){selected=partialMatches(tk,groups,fresh,dictionary);lastPartial=selected.length>0;}
+    if(!selected.length&&!lastAlternatives.length){selected=partialMatches(tk,groups,fresh,dictionary);lastPartial=selected.length>0;}
     const q={tk,normalized,phrase:tk.join(' ')};
     // No ocultar productos del Grupo Truper: mostrar todos los nombres relacionados.
     // La procedencia prevalece sobre la relevancia para que los genéricos siempre
@@ -627,7 +690,7 @@ function navarroTeeQuery(raw){
     });
   }
   window.NAVARRO_BUSCADOR_COMPLETO = Object.freeze({
-    version:'3308-genericos-prioridad',
+    version:'3342-flexible',
     partial:()=>lastPartial,
     correction:()=>lastCorrection,
     alternatives:()=>lastAlternatives.slice(),
