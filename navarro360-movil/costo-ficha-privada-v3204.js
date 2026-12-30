@@ -32,10 +32,26 @@ const precisionOf=x=>x&&x.cents!==null&&Number.isSafeInteger(x.cents)?validPreci
 const costMoney=x=>precisionOf(x)===null?'sin costo':new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',minimumFractionDigits:2,maximumFractionDigits:4}).format(precisionOf(x)/10000);
 const inputCost=x=>precisionOf(x)===null?'':String(precisionOf(x)/10000);
 const COST_URL='https://navarro-recepcion-pedidos.ferrematerialesnavar.chatgpt.site/costos-caja';
-function sourceOf(code){return memory.get(code)??null;}
+// Persist only an unresolved marker scoped to the already linked box/device. It carries
+// no monetary amount and does not authorize a write. A fresh authenticated result clears it.
+const conflictKey=(ctx,code)=>'navarro-costo-conflicto-v134:'+ctx.box+':'+ctx.deviceId+':'+code;
+function unresolvedMarker(ctx,code){
+ if(!ctx||!valid(code))return null;
+ try{const m=JSON.parse(localStorage.getItem(conflictKey(ctx,code))||'null');
+  return m&&/^[a-f0-9]{64}$/.test(m.revision||'')&&Number.isSafeInteger(m.at)?{code,cents:null,source:'conflict',conflict:true,revision:m.revision,markerAt:m.at,until:0,persisted:true}:null;
+ }catch{return null;}
+}
+function rememberConflict(ctx,row){
+ if(!ctx||!valid(row.code)||!row.revision)return;
+ try{const k=conflictKey(ctx,row.code),prior=unresolvedMarker(ctx,row.code);
+  if(remoteConflict(row)){if(prior?.revision!==row.revision)localStorage.setItem(k,JSON.stringify({revision:row.revision,at:Date.now()}));}
+  else if(!prior||Number.isSafeInteger(row.requestedAt)&&row.requestedAt>prior.markerAt)localStorage.removeItem(k);
+ }catch{}
+}
+function sourceOf(code,ctx){const row=memory.get(code),m=unresolvedMarker(ctx,code);if(m)return remoteConflict(row)&&row.revision===m.revision?row:m;return row??null;}
 async function panelCosts(ctx,codes,operation={},signal){
  if(!ctx||ctxFor(ctx.box)?.key!==ctx.key)throw Error('Solo una caja vinculada puede consultar costos.');
- const requestOrder=++costRequest;
+ const requestOrder=++costRequest,requestedAt=Date.now();
  const deadline=signal?null:new AbortController();
  const timer=deadline?setTimeout(()=>deadline.abort(),9000):null;
  let r,b;
@@ -49,16 +65,20 @@ async function panelCosts(ctx,codes,operation={},signal){
  const expected=new Set(codes),seen=new Set();
  if(b?.ok!==true||b.precisionVersion!==1||b.box!==ctx.box||!Array.isArray(b.rows)||b.rows.length!==codes.length||!b.rows.every(row=>{
    if(!expected.has(row?.code)||seen.has(row.code)||!/^[a-f0-9]{64}$/.test(row.revision||''))return false;
-   seen.add(row.code);return row.cents===null||Number.isSafeInteger(row.cents)&&row.cents>=0&&row.cents<=100000000000&&(row.costPrecision===undefined&&row.cents>0||validPrecision(row.costPrecision,row.cents));
+   seen.add(row.code);
+   if(row.source==='conflict'||row.conflict===true)return row.source==='conflict'&&row.conflict===true&&row.cents===null&&Array.isArray(row.candidates)&&row.candidates.length>=2&&row.candidates.length<=8&&row.candidates.every(c=>c&&['card','note'].includes(c.source)&&Number.isSafeInteger(c.cents)&&c.cents>=0&&c.cents<=100000000000&&(c.costPrecision===undefined||validPrecision(c.costPrecision,c.cents)));
+   return row.cents===null||Number.isSafeInteger(row.cents)&&row.cents>=0&&row.cents<=100000000000&&(row.costPrecision===undefined&&row.cents>0||validPrecision(row.costPrecision,row.cents));
  }))throw Error('El Panel no confirmó los costos solicitados.');
- return b.rows.map(row=>({...row,requestOrder}));
+ return b.rows.map(row=>({...row,requestOrder,requestedAt}));
 }
-function applyRemote(rows,ttl=180000){
+const remoteConflict=row=>!!row?.revision&&row.cents===null&&(row.source==='conflict'||row.conflict===true);
+function applyRemote(rows,ttl=180000,ctx=null){
  for(const row of rows){
-  const old=memory.get(row.code);
+  const old=sourceOf(row.code,ctx);
   if((old?.requestOrder??0)>(row.requestOrder??0))continue;
   // A fallback must not overwrite a confirmed Panel purchase or manual edit.
-  if(!row.revision&&old?.revision&&old.cents!==null&&old.source!=='windows'&&old.until>Date.now())continue;
+  if(!row.revision&&(remoteConflict(old)||old?.revision&&old.cents!==null&&old.source!=='windows'&&old.until>Date.now()))continue;
+  rememberConflict(ctx,row);
   memory.delete(row.code);memory.set(row.code,{...row,until:Date.now()+ttl});
  }
  while(memory.size>600)memory.delete(memory.keys().next().value);dirty=true;schedule();
@@ -70,7 +90,7 @@ async function remote(ctx,codes){
  const req=new AbortController();controller=req;busy=true;
  const panelDeadline=setTimeout(()=>req.abort(),9000);
  try{
-  applyRemote(await panelCosts(ctx,codes,{},req.signal));connectivity='panel';
+  applyRemote(await panelCosts(ctx,codes,{},req.signal),180000,ctx);connectivity='panel';
  }catch(err){
    if(owner!==ctx.key)return;
    if(err.status===403){connectivity='unavailable';retryAt=Date.now()+15000;return;}
@@ -98,12 +118,13 @@ async function remote(ctx,codes){
      if(!Number.isSafeInteger(cents)||cents<1||cents>99999999||!['SIFO','Truper','MANUAL','Manual'].includes(origin))return;
      rows.push({code,cents,source:'windows',origin,revision:null,requestOrder});
     }
-    applyRemote(rows,45000);
+    applyRemote(rows,45000,ctx);
    }catch{}finally{clearTimeout(windowsDeadline);}
  }
  finally{clearTimeout(panelDeadline);controller=null;busy=false;dirty=true;schedule();}
 }
 function displayCost(local,remote){
+ if(remoteConflict(remote))return {cents:null,source:'',conflict:true};
  if(remote?.revision&&remote.cents!==null&&remote.source!=='windows')return {cents:remote.cents,costPrecision:remote.costPrecision,source:''};
  if(local?.cents!=null)return {cents:local.cents,costPrecision:local.costPrecision,source:' · solo esta caja'};
  return {cents:remote?.cents??null,costPrecision:remote?.costPrecision,source:remote?.source==='windows'&&remote?.origin?' · '+remote.origin:''};
@@ -151,16 +172,16 @@ async function flush(ctx){
   if(!q.expected){
    const rows=await panelCosts(ctx,[code]);
    if(pending(ctx,code)?.id!==q.id)return;
-   applyRemote(rows);
+   applyRemote(rows,180000,ctx);
    const [row]=rows;
    if(precisionOf(row)===precisionOf(q)){changed(ctx,code,q,false);return;}
    // Without a confirmed baseline, do not replace a different existing cost.
-   if(row.cents!==null){changed(ctx,code,q,true);return;}
+   if(row.cents!==null||remoteConflict(row)){changed(ctx,code,q,true);return;}
    q={...q,expected:row.revision};queueCost(ctx,code,q);
   }
-  const rows=await panelCosts(ctx,[code],{op:'write',id:q.id,cents:q.cents,costPrecision:precisionOf(q),expected:q.expected});
+  const rows=await panelCosts(ctx,[code],{op:'write',id:q.id,cents:q.cents,costPrecision:precisionOf(q),expected:q.expected,...(q.confirmConflict===true?{confirmConflict:true}:{})});
   if(precisionOf(rows[0])!==precisionOf(q))throw Error('No se confirmó el costo exacto.');
-  applyRemote(rows);changed(ctx,code,q,false);
+  applyRemote(rows,180000,ctx);changed(ctx,code,q,false);
  }catch(err){
   if(ctxFor(ctx.box)?.key!==ctx.key)return;
   if(err.status===409){memory.delete(code);retryAt=0;changed(ctx,code,q,true);}
@@ -181,7 +202,7 @@ function paint(){
   const info=card.querySelector('.product-info');
   let btn=card.querySelector('.nv-costo-ficha');
   if((!price&&!info)||!valid(code)){btn?.remove();continue;}
-  const imported=sourceOf(code),queued=pending(ctx,code);
+  const imported=sourceOf(code,ctx),queued=pending(ctx,code);
   let x;try{x=api.costoFicha(code);}catch{x={cents:null};}
   if(ctx&&(!imported||imported.until<Date.now())){
    const r=card.getBoundingClientRect();
@@ -197,7 +218,7 @@ function paint(){
   btn.dataset.costoCode=code;
   btn.dataset.costoImportado=String(precisionOf(imported)??'');
   const shown=displayCost(x,imported),{cents:cost,source}=shown;
-  const text=queued?'Costo de compra · '+costMoney(queued)+(queued.review?' · Revisar diferencia':' · Pendiente de sincronizar'):cost==null?(imported?.revision?'Capturar costo de compra':navigator.onLine===false||connectivity==='unavailable'?'Costo de compra · Sin confirmar':'Consultando costo de compra…'):'Costo de compra · '+costMoney(shown)+source+' ✎';
+  const text=remoteConflict(imported)?'Costo de compra · Pendiente de confirmar'+(queued?' · Revisar captura guardada':'') :queued?'Costo de compra · '+costMoney(queued)+(queued.review?' · Revisar diferencia':' · Pendiente de sincronizar'):cost==null?(imported?.revision?'Capturar costo de compra':navigator.onLine===false||connectivity==='unavailable'?'Costo de compra · Sin confirmar':'Consultando costo de compra…'):'Costo de compra · '+costMoney(shown)+source+' ✎';
   if(btn.textContent!==text)btn.textContent=text;
  }
  void flush(ctx);
@@ -223,27 +244,30 @@ function open(code,name){
  const form=el('form',null,dialog),h=el('h2','Costo de compra',form);h.id='nv-costo-title';
  el('p',name||('Código '+code),form);
  const input=el('input',null,el('label','Costo de compra por unidad (MXN)',form));input.inputMode='decimal';input.autocomplete='off';input.maxLength=11;input.required=true;
- const imported=sourceOf(code),queued=pending(ctx,code);
+ const imported=sourceOf(code,ctx),queued=pending(ctx,code);
  const initial=queued??displayCost(prior,imported);
  input.value=inputCost(initial);
  el('p','Se sincroniza con Proveedores. No cambia el precio de venta.',form);
- const error=el('p',queued?.review?'Hay un costo distinto en el Panel. Consultando el importe actual…':'',form);
+ const error=el('p',remoteConflict(imported)?'El Panel encontró costos distintos sin orden confirmado. Captura el costo correcto y guarda solo después de comprobarlo.':queued?.review?'Hay un costo distinto en el Panel. Consultando el importe actual…':'',form);
  error.setAttribute('role','status');
  const actions=el('div',null,form);actions.className='nv-costo-actions';
  const cancel=el('button','Cancelar',actions);cancel.type='button';cancel.onclick=()=>dialog.close();
  const save=el('button','Guardar costo',actions);save.type='submit';
- const state={box,code,ctxKey:ctx?.key||'',revision:queued?.expected??imported?.revision??null,edited:false,review:!!queued?.review};active=state;
- if(state.review){state.revision=null;save.disabled=true;}
+ const state={box,code,ctxKey:ctx?.key||'',revision:queued?.expected??imported?.revision??null,edited:false,review:!!queued?.review,conflict:remoteConflict(imported)};active=state;
+ if(state.review||remoteConflict(imported)){state.revision=null;save.disabled=true;}
  input.addEventListener('input',()=>{state.edited=true;});
  const read=async()=>{
    if(!ctx||navigator.onLine===false)return;
    try{
     const rows=await panelCosts(ctx,[code]);
     if(active!==state)return;
-    applyRemote(rows);
-    const [row]=rows;state.revision=row.revision;
+    applyRemote(rows,180000,ctx);
+    const [row]=rows;state.revision=row.revision;state.conflict=remoteConflict(row);
     if(!state.edited&&!queued){input.value=inputCost(displayCost(prior,row));}
-    if(state.review){
+    if(remoteConflict(row)){
+     error.textContent='Costo pendiente de confirmar: '+(Array.isArray(row.candidates)?row.candidates.map(c=>(c.source==='card'?'Ficha':c.source==='note'?'Nota':'Referencia')+' '+costMoney(c)).join(' · '):'referencias distintas')+'. Comprueba el costo y guarda explícitamente; no se eligió uno automáticamente.';
+     save.disabled=false;
+    }else if(state.review||remoteConflict(imported)){
      error.textContent='Costo actual en el Panel: '+costMoney(row)+'. Guarda solo si quieres reemplazarlo.';
      save.disabled=false;
     }
@@ -260,8 +284,8 @@ function open(code,name){
   try{
    const current=pending(ctx,code);
    if(current?.review&&!state.review){error.textContent='El costo del Panel cambió. Cierra y vuelve a abrir la tarjeta para revisarlo.';return;}
-   if(!current||precisionOf(current)!==parsed.costPrecision||current.review){
-    queueCost(ctx,code,{...parsed,id:crypto.randomUUID(),expected:state.revision});
+   if(!current||precisionOf(current)!==parsed.costPrecision||current.review||state.conflict){
+    queueCost(ctx,code,{...parsed,id:crypto.randomUUID(),expected:state.revision,...(state.conflict&&state.revision?{confirmConflict:true}:{})});
    }
    nextSync=0;dialog.close();void flush(ctx);
   }catch(err){error.textContent=err.message||'No se pudo guardar el costo en este dispositivo.';}
