@@ -1487,10 +1487,18 @@ add.hidden=active===URREA_CATALOG;copy.hidden=active!=='truper';
     (n.matches?.('article[data-card],.product-info,.product-bottom,h3')||n.querySelector?.('article[data-card],h3')))))scheduleCards();
  }).observe(cards,{childList:true,subtree:true});
  function show(){
-  if(!linked()||window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()||d.open||document.querySelector('dialog[open]'))return;
+  if(!linked()||d.open||document.querySelector('dialog[open]')||document.getElementById('nv-ce-v2')?.inert)return;
+  if([...document.querySelectorAll('[role=dialog],[aria-modal=true]')].some(n=>n.id!=='drawer'&&!n.closest('[hidden],[aria-hidden=true]')&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'&&getComputedStyle(n).display!=='none'))return;
+  // La sincronización de ventas en segundo plano no bloquea la apertura del bloc.
+  // Los diálogos reales y el carrito modal siguen protegidos.
   // El carrito fijo es una columna de trabajo, no un diálogo modal.
   const visibleCart=document.querySelector('#drawer.open');
-  if(visibleCart&&(window.NAVARRO_CARRITO_MOSTRADOR_V3084?.activo?.()!==true||visibleCart.getAttribute('aria-modal')==='true'))return;
+  if(visibleCart){
+   const dock=window.NAVARRO_CARRITO_MOSTRADOR_V3084;
+   if(dock?.activo?.()!==true)return;
+   dock.activar(true); // Normaliza el rol no modal aunque otro módulo lo haya dejado obsoleto.
+   if(visibleCart.getAttribute('aria-modal')==='true')return;
+  }
   const c=credentials();if(!c){alert('Abre Faltantes en una caja ya vinculada con Windows.');return}
   try{
    if(panelNamesDevice&&!sameDevice(panelNamesDevice)){panelNames=[];panelNamesDevice=null;}

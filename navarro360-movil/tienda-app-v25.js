@@ -822,14 +822,14 @@ window.NAVARRO_CARRITO_MOSTRADOR_V3084=Object.freeze({
  activo:()=>cartDocked,
  activar(value){
   const drawer=q('#drawer'),root=document.documentElement,next=value===true;
-  if(next===cartDocked)return true;
+  if(next===cartDocked){if(next){drawer.setAttribute('role','complementary');drawer.removeAttribute('aria-modal');q('#overlay').hidden=true;}return true;}
   if(next&&(!assignedRegister()||!matchMedia('(min-width:1024px) and (hover:hover) and (pointer:fine)').matches))return false;
   if(next&&window.NAVARRO_PRINT_SILENCIOSA?.ocupado?.()===true)return false;
   if(next){
    if(drawer.classList.contains('open'))closeCart();
    cartDocked=true;root.classList.add('nv3084-docked');root.classList.remove('nv3073-cart-open');q('#overlay').hidden=true;
    drawer.classList.add('open');drawer.setAttribute('aria-hidden','false');drawer.setAttribute('role','complementary');drawer.removeAttribute('aria-modal');
-   q('#cart-close').setAttribute('aria-label','Salir del modo mostrador');q('#cart-close').title='Salir del modo mostrador';
+   q('#cart-close').setAttribute('aria-label','Volver al buscador principal');q('#cart-close').title='Volver al buscador principal';
    renderCart();drawer.scrollTop=0;
   }else{
    cartDocked=false;root.classList.remove('nv3084-docked');drawer.classList.remove('open');drawer.setAttribute('aria-hidden','true');drawer.setAttribute('role','dialog');drawer.setAttribute('aria-modal','true');q('#overlay').hidden=true;
@@ -1520,7 +1520,7 @@ function nextProductField(preferred){
   if(el.readOnly)window.NAVARRO_REANUDAR_BUSQUEDA_V3090?.(el);
   return !el.readOnly;
  };
- if(modalCart){const el=q('#nv3080-cart-search');return available(el)?el:null}
+ if(modalCart)return null; // En PC F2 cierra el cajón temporal y vuelve al buscador principal.
  if(preferred&&['search','search-mobile'].includes(preferred.id)&&available(preferred))return preferred;
  return [q('#search'),q('#search-mobile')].find(available)||null;
 }

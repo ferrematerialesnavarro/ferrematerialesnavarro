@@ -40,7 +40,7 @@ function init(){
   try{const r=draft().restore(old);say(r?.ok?'Último cambio revertido.':r?.reason||'No se pudo revertir.');}catch(e){say(e.message)}finally{undoing=false;refresh()}
  }
  function refreshRecent(){
-  recent.replaceChildren();if(input.value.trim()||!recentIds.length)return;
+  recent.replaceChildren();if(!input.isConnected||input.value.trim()||!recentIds.length)return;
   el('small','Últimos agregados en esta sesión:',recent);
   for(const id of recentIds){const p=window.NAVARRO_PRECIOS_CATALOGO?.get?.(id);if(p)button(p.name,recent,()=>add(p,1))}
  }
@@ -79,26 +79,29 @@ function init(){
  const dock=()=>window.NAVARRO_CARRITO_MOSTRADOR_V3084;
  const bar=el('div',null);bar.id='nv3084-toolbar';bar.hidden=true;
  const searchHost=$('search')?.closest('.search-wrap');if(searchHost)searchHost.before(bar);else products.before(bar);
- const toggle=button('☰ Activar modo mostrador',bar,()=>setCounter(!counter,true));toggle.id='nv3080-counter-toggle';
+ const toggle=el('strong','Modo mostrador automático',bar);toggle.id='nv3080-counter-toggle';toggle.setAttribute('role','status');
  el('small','F2 Buscar · F4 Domicilio · F8 Efectivo · ← → Forma de pago · F9 Terminar sin imprimir',bar);
  const header=$('cart-title')?.parentElement;
  const shortcuts=el('div',null);shortcuts.id='nv3084-jumps';shortcuts.hidden=true;header?.append(shortcuts);
  button('Productos ↑',shortcuts,()=>drawer.scrollTo({top:0,behavior:'auto'}));
  button('Cobrar ↓',shortcuts,()=>{const t=$('nv-ce-v2');if(t&&!t.hidden)t.scrollIntoView({block:'start'})});
- const wide=matchMedia('(min-width:1024px) and (hover:hover) and (pointer:fine)');let counter=false,preferred=true;
+ const wide=matchMedia('(min-width:1024px) and (hover:hover) and (pointer:fine)'), desktop=matchMedia('(min-width:768px) and (hover:hover) and (pointer:fine)');let counter=false,retry=0;
+ const otherDialogOpen=()=>[...document.querySelectorAll('dialog[open],[role=dialog],[aria-modal=true]')].some(n=>n!==drawer&&!n.closest('[hidden],[aria-hidden=true]')&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden'&&getComputedStyle(n).display!=='none');
+ function syncSearchMount(){
+  if(desktop.matches){if(field.isConnected){input.value='';results.replaceChildren();recent.replaceChildren();field.remove();results.remove();recent.remove();}}
+  else if(!field.isConnected){tools.prepend(field);tools.append(results,recent);}
+ }
  // Cada apertura empieza en mostrador para una caja vinculada de escritorio.
- // Salir es temporal en esta pestaña, por si se necesita más espacio.
- function setCounter(v,remember=false){
+ // Se mantiene activo mientras sea una caja vinculada y quepa la columna.
+ function setCounter(v){
   const next=!!v&&wide.matches&&allowed();
   if(!dock()?.activar(next))return false;
-  counter=next;if(remember)preferred=next;
-  toggle.textContent=counter?'Salir de modo mostrador':'☰ Activar modo mostrador';toggle.setAttribute('aria-pressed',String(counter));
+  counter=next;
+  toggle.textContent=counter?'✓ Modo mostrador activo':'Modo mostrador · preparando';
   tools.hidden=!allowed();shortcuts.hidden=!counter;
-  if(counter&&remember)window.NAVARRO_CURSOR_CAJA_V3089?.enfocar?.($('search'));
-  if(!counter&&remember)toggle.focus({preventScroll:true});
   return true;
  }
- window.addEventListener('navarro:salir-mostrador-v3084',()=>setCounter(false,true));
+ window.addEventListener('navarro:salir-mostrador-v3084',()=>{if(wide.matches&&allowed()){window.NAVARRO_CURSOR_CAJA_V3089?.enfocar?.($('search'));return;}setCounter(false)});
  const list=el('details',null);list.id='nv3080-list-tool';products.before(list);
  el('summary','Cotizar lista de materiales',list);el('p','Una línea por material. Ejemplo: 10 x cemento gris. Revisa cada coincidencia antes de agregar.',list);
  const paste=el('textarea',null,list);paste.rows=4;paste.maxLength=4000;paste.placeholder='10 x cemento gris\n5 x codo CPVC 1/2';
@@ -125,9 +128,16 @@ function init(){
   try{if(navigator.vibrate)navigator.vibrate(e.detail.error?[45,50,45]:40);if(audio?.state==='running'){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=e.detail.error?260:880;g.gain.value=.06;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+.12)}}catch{}
  });
  function refresh(){
-  const permitted=allowed();scanView.hidden=!permitted||!window.NAVARRO_FICHA_ESCANEO_V3092?.ultimo?.();tools.hidden=!permitted;bar.hidden=!permitted||!wide.matches;toggle.hidden=bar.hidden;list.hidden=!permitted;
+  syncSearchMount();const permitted=allowed();scanView.hidden=!permitted||!window.NAVARRO_FICHA_ESCANEO_V3092?.ultimo?.();tools.hidden=!permitted;bar.hidden=!permitted||!wide.matches;toggle.hidden=bar.hidden;list.hidden=!permitted;
   if(!permitted){forget();recentIds=[];input.value='';results.replaceChildren();recent.replaceChildren();listRows.replaceChildren();paste.value='';}
-  if(counter&&(!permitted||!wide.matches))setCounter(false);else if(!counter&&preferred&&permitted&&wide.matches&&!drawer.classList.contains('open')&&!document.querySelector('dialog[open],[role=dialog][aria-modal=true]:not([hidden]):not([aria-hidden=true])'))setCounter(true);
+  counter=dock()?.activo?.()===true;
+  if(counter&&(!permitted||!wide.matches))setCounter(false);
+  else if(permitted&&wide.matches){
+   if(!counter&&!otherDialogOpen())setCounter(true);
+   else if(counter)shortcuts.hidden=false;
+   if(!counter&&!retry)retry=setTimeout(()=>{retry=0;refresh()},750);
+  }
+  if((!permitted||!wide.matches)&&retry){clearTimeout(retry);retry=0;}
   tools.hidden=!permitted;
   const d=readDraft();
   if(!d){forget();observed=null;return}
@@ -141,13 +151,12 @@ function init(){
  }
  document.addEventListener('keydown',e=>{
   if(!allowed()||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||document.querySelector('.nv3079-modal,#nav-cart-quantity-overlay:not([hidden]),#nav-scan-overlay:not([hidden])'))return;
-  if(!wide.matches||!['F2','F4','F8','F9'].includes(e.key)||document.querySelector('#nv23-mask:not([hidden]),#nv-draft-overlay:not([hidden]),dialog[open]'))return;
+  if(!desktop.matches||!['F2','F4','F8','F9'].includes(e.key)||document.querySelector('#nv23-mask:not([hidden]),#nv-draft-overlay:not([hidden]),dialog[open]'))return;
   if(e.defaultPrevented||busy()||$('nv-ce-v2')?.inert)return;
   // Los diálogos ajenos al carrito conservan sus teclas. No cerrar ni finalizar desde un atajo.
-  const activeDialog=[...document.querySelectorAll('[role="dialog"],[aria-modal="true"]')].some(x=>x!==drawer&&!x.hidden&&x.getAttribute('aria-hidden')!=='true'&&x.getClientRects().length&&getComputedStyle(x).visibility!=='hidden'&&getComputedStyle(x).display!=='none');
-  if(activeDialog)return;
+  if(otherDialogOpen())return;
   e.preventDefault();
-  if(e.key==='F2'){const target=counter?$('search'):drawer.classList.contains('open')?input:$('search');window.NAVARRO_CURSOR_CAJA_V3089?.enfocar?.(target)}
+  if(e.key==='F2'){if(drawer.classList.contains('open')&&!dock()?.activo?.())$('cart-close')?.click();window.NAVARRO_CURSOR_CAJA_V3089?.enfocar?.($('search'))}
   if(e.key==='F4'||e.key==='F8'||e.key==='F9'){
    if(!drawer.classList.contains('open')&&!dock()?.activo?.())$('cart-top')?.click();
    const target=e.key==='F4'?$('nv-cobro-domicilio'):e.key==='F8'?$('nv-ce-v2')?.querySelector('[data-nv-payment-method="cash"]'):$('nv-no-print');
@@ -161,7 +170,7 @@ function init(){
    target.focus({preventScroll:true});
   }
  });
- wide.addEventListener?.('change',refresh);window.addEventListener('pageshow',refresh);window.addEventListener('navarro:stock-refresh',refresh);
+ wide.addEventListener?.('change',refresh);desktop.addEventListener?.('change',refresh);window.addEventListener('pageshow',refresh);window.addEventListener('navarro:stock-refresh',refresh);
  window.addEventListener('navarro:cart-updated-v3079',()=>queueMicrotask(refresh));
  window.addEventListener('navarro:puente-estado',refresh);
  document.addEventListener('close',()=>queueMicrotask(refresh),true);
