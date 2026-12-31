@@ -768,7 +768,8 @@ function showCatalogSearchStatus(show){
  const hasPic=Number.isInteger(ix);
  const posX=hasPic?(ix%atlas.columns)*atlas.size:0;
  const posY=hasPic?Math.floor(ix/atlas.columns)*atlas.size:0;
- const approvedPhoto=(p.photo&&(/^(?:data:image\/jpeg;base64,[A-Za-z0-9+/=]+|\.\/altas-publicas-v25\/img\/[a-f0-9-]+\.jpg)$/.test(p.photo)))?p.photo:'';
+ const candidatePhoto=p.photo||window.NAVARRO_CAMPANA_FOTOS_V1?.[p.id]||'';
+ const approvedPhoto=(/^(?:data:image\/jpeg;base64,[A-Za-z0-9+/=]+|\.\/altas-publicas-v25\/img\/[a-f0-9-]+\.jpg|\.\/campana-fotos-v1\/\d+\.webp|\.\/assets\/navarro-publicada-\d+\.jpg)$/.test(candidatePhoto))?candidatePhoto:'';
  const pic=approvedPhoto?`<img src="${approvedPhoto}" alt="${esc(p.name)}" loading="lazy" style="max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;border-radius:12px">`:
    hasPic?`<span class="product-sprite" role="img" aria-label="Imagen del catálogo" style="background-position:-${posX}px -${posY}px;background-size:${atlas.columns*atlas.size}px ${atlas.rows*atlas.size}px"></span>`:
    `<span class="product-symbol" aria-hidden="true">${p.cat==='Herramientas'?(toolIcons[p.sub]||'🛠️'):(icons[p.cat]||'📦')}</span>`;
