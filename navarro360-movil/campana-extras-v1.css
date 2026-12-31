@@ -1,0 +1,15 @@
+.collection-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:12px 0 22px}
+.collection-card{display:block;background:white;border:1px solid #d5dfe5;border-radius:14px;padding:14px;text-decoration:none;color:#16354b}
+.collection-card strong{display:block;color:#15583e;font-size:17px}.collection-card small{display:block;color:#516878;margin-top:4px}
+.collection-card[aria-current=page]{border:2px solid #17623f;background:#eff8f1}
+.collection-tools,.quote-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}
+.ex-button,.add-quote{cursor:pointer;border:1px solid #17623f;background:#17623f;color:white;border-radius:10px;padding:9px 13px;font-weight:700;text-decoration:none}
+.ex-button.secondary,.add-quote.secondary{background:white;color:#17623f}.ex-button:disabled,.add-quote:disabled{opacity:.55;cursor:not-allowed}
+.add-quote{width:100%;font-size:13px;padding:9px 5px}.quote-float{position:fixed;bottom:14px;right:14px;z-index:5;box-shadow:0 4px 18px #09244544}
+#quote-dialog{width:min(560px,calc(100% - 20px));max-height:88dvh;border:1px solid #c7d6df;border-radius:18px;padding:18px;color:#132b43;background:white;overflow:auto}
+#quote-dialog::backdrop{background:#071a36a0}.quote-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.quote-head h2{margin:0;font-size:23px}
+.quote-row{border-bottom:1px solid #dce4e9;padding:12px 0;display:grid;gap:7px}.quote-row strong{font-size:15px}.quote-row label{font-size:13px;color:#506575}.quote-row input{width:100px;border:1px solid #b6c6d0;border-radius:8px;padding:8px}
+#quote-total{font-size:22px;font-weight:800}.quote-note{color:#506575;font-size:13px}#quote-text{width:100%;min-height:130px;border:1px solid #b6c6d0;border-radius:8px;padding:8px}
+#share-fallback{width:100%;border:1px solid #b6c6d0;border-radius:8px;padding:9px}
+body{padding-bottom:60px}.collection-title{font-size:23px;margin:18px 0 0}.quote-actions a[aria-disabled=true]{pointer-events:none;opacity:.5}
+.card .actions a{background:white;color:#17623f}
