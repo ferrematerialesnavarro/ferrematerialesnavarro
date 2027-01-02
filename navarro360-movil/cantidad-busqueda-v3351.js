@@ -19,12 +19,23 @@ function parse(raw){
  }else return null;
  if(qty<2||qty>9999)return null;
  if(['X','×'].includes(plain(parts[used]||'')))used++;
+ let explicitPieces=false;
  if(/^(?:PIEZAS?|PZAS?|UNIDADES?)$/.test(plain(parts[used]||''))){
-  used++;if(plain(parts[used]||'')==='DE')used++;
+  explicitPieces=true;used++;if(plain(parts[used]||'')==='DE')used++;
  }
- const query=parts.slice(used).join(' ').trim();
+ let query=parts.slice(used).join(' ').trim();
  const first=plain(parts[used]||'').replace(/[.,:;]+$/,'');
- if(!query||!/^\p{L}/u.test(first)||measures.test(first)||/^(?:DE|DEL|POR|PARA|Y|SOBRE|ENTRE)$/.test(first))return null;
+ const next=plain(parts[used+1]||'');
+ // "METRO DE CABLE", "KILO DE CLAVO" and "SERIE DE LUCES" are product
+ // names too. Only accept these words when followed by a name, not a size.
+ const namePrefix=/^(?:METRO|KILO|KILOGRAMO|LITRO|SERIE)$/.test(first)&&/^(?:DE|CABLE|CUERDA)$/.test(next);
+ const unitWords={METROS:['METRO','m'],KILOS:['KILO','kg'],KILOGRAMOS:['KILO','kg'],LITROS:['LITRO','L']};
+ const unit=unitWords[first];
+ if(unit&&next==='DE'&&parts[used+2]&&/^\p{L}/u.test(parts[used+2])){
+  const noun=parts.slice(used+2).join(' ');
+  return {quantity:qty,query:unit[0]+' DE '+noun,unit:unit[1],noun};
+ }
+ if(!query||(!/^\p{L}/u.test(first)&&!(explicitPieces&&/^\d/.test(first)))||(measures.test(first)&&!namePrefix)||/^(?:DE|DEL|POR|PARA|Y|SOBRE|ENTRE)$/.test(first))return null;
  return {quantity:qty,query};
 }
 const literal=(name,raw)=>{
@@ -32,7 +43,7 @@ const literal=(name,raw)=>{
  const needle=norm(raw),hay=norm(name);
  if(!needle)return false;
  const escaped=needle.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
- return new RegExp('(?:^|[^A-Z0-9])'+escaped+'(?:$|[^A-Z0-9])').test(hay);
+ return new RegExp('^'+escaped+'(?:$|[^A-Z0-9])').test(hay);
 };
 // Use the existing cart validators and persistence; never touch stock or prices.
 function add(id,quantity){
@@ -46,5 +57,6 @@ function add(id,quantity){
   return live.replace({...cart,[id]:next});
  }catch(e){return {ok:false,reason:e?.message||'No se pudo agregar la cantidad.'};}
 }
-root.NAVARRO_CANTIDAD_BUSQUEDA_V3351=Object.freeze({parse,literal,add});
+const label=(quantity,unit)=>String(quantity)+(unit?' '+unit:'');
+root.NAVARRO_CANTIDAD_BUSQUEDA_V3351=Object.freeze({parse,literal,add,label});
 })(typeof window!=='undefined'?window:globalThis);

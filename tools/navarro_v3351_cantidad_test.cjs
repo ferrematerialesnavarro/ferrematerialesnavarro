@@ -35,7 +35,12 @@ const origin=new URL(url).origin;
     }
     for(const q of ['4 pulgadas','20 AWG cable','1/2 codo','7500464240798','2 x 4'])
      assert.equal(await page.evaluate(q=>window.NAVARRO_CANTIDAD_BUSQUEDA_V3351.parse(q),q),null,q);
-    for(const [query,quantity] of [['4 codos',4],['5 cementos',5]]){
+    for(const [query,unit] of [['4 metros de cable duplex 20','m'],['5 kilos de alambre recocido','kg'],['3 litros de pintura','L']]){
+     await field.fill(query);
+     const result=await page.evaluate(q=>{const s=window.NAVARRO_CATALOGO_V3083.searchSnapshot(q);return {unit:s.requestedUnit,qty:s.requestedQuantity,count:s.rows.length}},query);
+     assert.equal(result.unit,unit,query);assert.ok(result.count>0,query);checks++;
+    }
+    for(const [query,quantity] of [['4 codos',4],['5 cementos',5],['4 metros de cable duplex 20',4]]){
      await field.fill(query);
      const btn=page.locator('#products [data-nv3351-qty]').first();
      await btn.waitFor({state:'attached',timeout:15000});
@@ -59,5 +64,5 @@ const origin=new URL(url).origin;
    }finally{await ctx.close();}
   }
  }finally{await browser.close();}
- console.log('V3351: '+checks+' comprobaciones aprobadas (PC/móvil, invitado/caja simulada).');
+ console.log('Cantidad en buscador: '+checks+' comprobaciones aprobadas (PC/móvil, invitado/caja simulada).');
 })().catch(e=>{console.error(e);process.exit(1)});
