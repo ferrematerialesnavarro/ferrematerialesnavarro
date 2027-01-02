@@ -786,6 +786,7 @@ function suggest(raw){
  const snapshot=window.NAVARRO_CATALOGO_V3083?.searchSnapshot?.(raw);
  if(snapshot&&!snapshot.ready)return [];
  const consistent=snapshot?.rows??window.NAVARRO_CATALOGO_V3083?.search?.(raw)??buscador.searchByName(raw,suggestDictionary,()=>null);
+ if(snapshot?.requestedQuantity)return consistent.slice(0,50).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name)}));
  const correction=snapshot?.correction??(buscador.correction?.()||'');
  if(consistent.some(p=>p.searchRelated))return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name),related:p.searchRelated||''}));
  if(snapshot?.partial??buscador.partial?.())return consistent.slice(0,6).map(p=>({type:'product',id:p.id,name:p.name,generic:!!aprobados.isApproved(p.id,p.name),partial:p.searchPartial||[]}));
@@ -844,7 +845,8 @@ function init(){
    // Agregar la sugerencia sin reemplazar la consulta por su código.
    const add=window.NAVARRO_ESCANER_AGREGAR;
    if(typeof add!=='function'){window.alert('El carrito aún no está listo.');return;}
-   let result;try{result=add(choice.id)}catch(e){window.alert(e.message||'No se pudo agregar.');return;}
+   const requested=window.NAVARRO_CANTIDAD_BUSQUEDA_V3351?.parse(field.value)?(window.NAVARRO_CATALOGO_V3083?.searchSnapshot?.(field.value)?.requestedQuantity||0):0;
+   let result;try{result=requested?window.NAVARRO_CANTIDAD_BUSQUEDA_V3351?.add(choice.id,requested):add(choice.id)}catch(e){window.alert(e.message||'No se pudo agregar.');return;}
    if(!result?.ok){if(result?.reason)window.alert(result.reason);return;}
    try{sessionStorage.setItem('navarro_ultimo_producto_v1',String(choice.id))}catch{}
    if(window.NAVARRO_CURSOR_CAJA_V3089?.fijarFicha?.(choice.id,field)||window.NAVARRO_CURSOR_CAJA_V3089?.preparar?.(field)){hide();return;}
@@ -863,6 +865,7 @@ function init(){
   if(inlineCards(active)){hide();return;}
   if(!active||document.activeElement!==active||composing){hide();return;}
   options=suggest(active.value);selected=-1;
+  const requested=window.NAVARRO_CANTIDAD_BUSQUEDA_V3351?.parse(active.value)?(window.NAVARRO_CATALOGO_V3083?.searchSnapshot?.(active.value)?.requestedQuantity||0):0;
   if(!options.length){hide();return;}
   popup.innerHTML=options.map((x,i)=>{
    const word=x.type==='word';
@@ -874,7 +877,7 @@ function init(){
     '<span class="nv61-symbol" aria-hidden="true">'+(word?'⌕':'+')+'</span>'+
     '<span class="nv61-main"><span class="nv61-name">'+esc(word?x.text:x.name)+'</span>'+
     '<span class="nv61-extra">'+secondary+'</span></span>'+
-    (word?'':'<span class="nv61-action"><strong>'+esc(detail.price)+'</strong><span class="nv61-add">+ Agregar</span></span>')+'</button>'+(bulk?'<button type="button" class="nv3079-bulk" data-nv3079-bulk="'+i+'" aria-label="Agregar varias unidades">+ Cant.</button>':'')+'</div>';
+    (word?'':'<span class="nv61-action"><strong>'+esc(detail.price)+'</strong><span class="nv61-add">'+(requested&&window.NAVARRO_COBRO_RAPIDO_V3079?.canBulk?.(x.id)?'Agregar '+requested:requested?'Revisar importe':'+ Agregar')+'</span></span>')+'</button>'+(bulk?'<button type="button" class="nv3079-bulk" data-nv3079-bulk="'+i+'" aria-label="Agregar varias unidades">+ Cant.</button>':'')+'</div>';
   }).join('');
   shownFor=active;shownQuery=active.value;popup.hidden=false;active.setAttribute('aria-expanded','true');position();
  }
